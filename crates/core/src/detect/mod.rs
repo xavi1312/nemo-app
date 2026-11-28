@@ -1,6 +1,9 @@
 //! Rule-based detection of personal data in extracted text.
 
+mod resolve;
 mod rules;
+
+pub use resolve::resolve_overlaps;
 
 use regex::Regex;
 

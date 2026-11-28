@@ -6,4 +6,4 @@
 pub mod detect;
 pub mod validate;
 
-pub use detect::{Category, Confidence, DetectError, Hit, RuleSet};
+pub use detect::{Category, Confidence, DetectError, Hit, RuleSet, resolve_overlaps};
