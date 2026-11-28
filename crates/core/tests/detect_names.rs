@@ -1,0 +1,181 @@
+//! Person name detection and full detector tests. Every name is invented or
+//! a very common first name or surname.
+
+// Test helpers may panic: a failed expectation is a failed test.
+#![allow(clippy::expect_used)]
+
+use nemo_core::{Category, Confidence, Detector, Hit};
+
+fn detect(text: &str) -> Vec<Hit> {
+    Detector::new().expect("detector builds").detect(text)
+}
+
+fn people(text: &str) -> Vec<(String, Confidence)> {
+    detect(text)
+        .into_iter()
+        .filter(|h| h.category == Category::Person)
+        .map(|h| (h.value, h.confidence))
+        .collect()
+}
+
+#[track_caller]
+fn assert_person(text: &str, value: &str, confidence: Confidence) {
+    let found = people(text);
+    assert!(
+        found.iter().any(|(v, c)| v == value && *c == confidence),
+        "expected person {value:?} with {confidence:?} in {text:?}, got {found:?}"
+    );
+}
+
+#[track_caller]
+fn assert_no_person(text: &str) {
+    let found = people(text);
+    assert!(
+        found.is_empty(),
+        "expected no person in {text:?}, got {found:?}"
+    );
+}
+
+// --- scoring -------------------------------------------------------------
+
+#[test]
+fn given_name_and_surname_reach_the_threshold() {
+    // 2 + 2 = 4.
+    assert_person(
+        "Lo firmó Juan Pérez ayer.",
+        "Juan Pérez",
+        Confidence::Medium,
+    );
+}
+
+#[test]
+fn given_name_alone_is_uncertain() {
+    // 2 < 4.
+    assert_person("ayer vino Juan a la oficina", "Juan", Confidence::Low);
+}
+
+#[test]
+fn title_plus_surname_reaches_the_threshold() {
+    // 3 + 2 = 5.
+    assert_person("el Sr. Pérez llegó tarde", "Pérez", Confidence::Medium);
+    assert_person(
+        "atendida por la Dra. Martínez",
+        "Martínez",
+        Confidence::Medium,
+    );
+}
+
+#[test]
+fn title_with_unknown_name_is_uncertain() {
+    // 3 < 4.
+    assert_person("el Sr. Zorbaldo llegó", "Zorbaldo", Confidence::Low);
+}
+
+#[test]
+fn label_plus_given_name_reaches_the_threshold() {
+    // 3 + 2 = 5.
+    assert_person(
+        "Paciente: Laura Zorbaldo",
+        "Laura Zorbaldo",
+        Confidence::Medium,
+    );
+}
+
+#[test]
+fn label_with_unknown_name_is_uncertain() {
+    // 3 < 4.
+    assert_person(
+        "Titular: Zorbaldo Quintanilla",
+        "Zorbaldo Quintanilla",
+        Confidence::Low,
+    );
+}
+
+#[test]
+fn one_word_never_counts_as_given_name_and_surname() {
+    // "Martín" is in both lists, but a single word scores 2, not 4.
+    assert_person("habló con Martín sobre el tema", "Martín", Confidence::Low);
+}
+
+#[test]
+fn particles_join_compound_names() {
+    // 3 (title) + 2 + 2 = 7.
+    assert_person(
+        "Dña. María de la Cruz Martínez compareció",
+        "María de la Cruz Martínez",
+        Confidence::Medium,
+    );
+}
+
+#[test]
+fn catalan_label_and_particle() {
+    assert_person(
+        "Signat per Jordi Puig i Ferrer",
+        "Jordi Puig i Ferrer",
+        Confidence::Medium,
+    );
+}
+
+#[test]
+fn uppercase_names_are_detected() {
+    assert_person("PACIENTE: LAURA GARCÍA", "LAURA GARCÍA", Confidence::Medium);
+}
+
+// --- what is not a name -----------------------------------------------------
+
+#[test]
+fn common_capitalized_words_are_not_names() {
+    assert_no_person("Contrato de arrendamiento. Ayer el Juzgado lo firmó en Madrid.");
+    assert_no_person("Lunes, 3 de mayo");
+}
+
+#[test]
+fn capitalized_words_without_any_signal_are_ignored() {
+    assert_no_person("Quintanilla Zorbaldo Ferraz");
+}
+
+#[test]
+fn punctuation_and_line_breaks_split_names() {
+    let found = people("Juan.\nPérez");
+    assert!(
+        found
+            .iter()
+            .all(|(v, _)| v != "Juan.\nPérez" && !v.contains('\n')),
+        "names must not span punctuation or lines: {found:?}"
+    );
+}
+
+#[test]
+fn more_than_five_name_words_is_not_a_name() {
+    assert_no_person("Juan Pedro Pablo Luis Carlos Martínez");
+}
+
+// --- full detector -----------------------------------------------------------
+
+#[test]
+fn company_beats_a_name_inside_it() {
+    let hits = detect("contrato con Construcciones García S.L. hoy");
+    assert!(hits.iter().any(|h| h.rule_id == "company"));
+    assert!(hits.iter().all(|h| h.category != Category::Person));
+}
+
+#[test]
+fn overlapping_rules_produce_a_single_hit() {
+    // phone_es and phone_intl both match this span.
+    let hits = detect("llamar al +34 612345678");
+    let contact: Vec<_> = hits
+        .iter()
+        .filter(|h| h.category == Category::Contact)
+        .collect();
+    assert_eq!(contact.len(), 1, "got {contact:?}");
+}
+
+#[test]
+fn detector_keeps_uncertain_hits_that_overlap_nothing() {
+    let hits = detect("DNI 12345678A y teléfono 612 345 678");
+    assert!(
+        hits.iter()
+            .any(|h| h.rule_id == "dni" && h.confidence == Confidence::Low)
+    );
+    assert!(hits.iter().any(|h| h.rule_id == "phone_es"));
+}

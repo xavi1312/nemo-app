@@ -1,0 +1,228 @@
+//! Person name detection by dictionary and context.
+//!
+//! A candidate is a sequence of 1 to 5 capitalized words (lowercase particles
+//! such as `de`, `la` or `i` may join them). It is scored:
+//! - +2 if a word is a known given name;
+//! - +2 if another word is a known surname;
+//! - +3 if a title (`Sr.`, `Dra.`…) precedes it;
+//! - +3 if a label (`paciente:`, `firmado por`…) precedes it.
+//!
+//! Candidates scoring 0 are ignored. Below [`NAME_THRESHOLD`] they are
+//! uncertain (`Low`, never replaced); from it on they are `Medium`.
+
+use std::collections::HashSet;
+
+use regex::Regex;
+
+use super::{Category, Confidence, DetectError, Hit};
+use crate::text::fold;
+
+/// Minimum score for a name to be replaced.
+pub const NAME_THRESHOLD: u8 = 4;
+
+pub(super) const RULE_ID: &str = "person_name";
+
+const MAX_NAME_WORDS: usize = 5;
+const GIVEN_NAME_POINTS: u8 = 2;
+const SURNAME_POINTS: u8 = 2;
+const TITLE_POINTS: u8 = 3;
+const LABEL_POINTS: u8 = 3;
+/// How many characters before a name are searched for a label.
+const LABEL_WINDOW_CHARS: usize = 40;
+
+const GIVEN_NAMES: &str = include_str!("../../data/given_names.txt");
+const SURNAMES: &str = include_str!("../../data/surnames.txt");
+const COMMON_WORDS: &str = include_str!("../../data/common_words.txt");
+
+/// Lowercase words allowed inside a name: `María de la Cruz`, `Puig i Ferrer`.
+const PARTICLES: &[&str] = &["de", "del", "la", "las", "los", "y", "i"];
+/// Folded titles. They add points but are never part of the name.
+const TITLES: &[&str] = &[
+    "sr", "sra", "srta", "d", "dna", "dª", "dr", "dra", "don", "dona",
+];
+
+/// A word: letters, optionally joined by an apostrophe, middle dot or hyphen.
+const WORD_PATTERN: &str = r"\p{L}(?:[\p{L}\p{M}]|['’·-]\p{L})*";
+const LABEL_PATTERN: &str = r"(?i)\b(?:paciente|pacient|titular|firmad[oa]\s+por|firmat\s+per|signat\s+per|nombre(?:\s+y\s+apellidos)?|nom(?:\s+i\s+cognoms)?|apellidos|cognoms|demandante|demandad[oa]|testigo|representante|otorgante|interesad[oa]|solicitante|sol·licitant|beneficiari[oa]|atendid[oa]\s+por|at[eè]s[a]?\s+per)\s*:?\s*$";
+
+pub(super) struct NameDetector {
+    word: Regex,
+    label: Regex,
+    given_names: HashSet<String>,
+    surnames: HashSet<String>,
+    common_words: HashSet<String>,
+}
+
+struct Token<'t> {
+    start: usize,
+    end: usize,
+    text: &'t str,
+    folded: String,
+}
+
+impl NameDetector {
+    pub(super) fn new() -> Result<Self, DetectError> {
+        let compile = |pattern| {
+            Regex::new(pattern).map_err(|source| DetectError::InvalidPattern {
+                rule_id: RULE_ID,
+                source: Box::new(source),
+            })
+        };
+        Ok(Self {
+            word: compile(WORD_PATTERN)?,
+            label: compile(LABEL_PATTERN)?,
+            given_names: load_list(GIVEN_NAMES),
+            surnames: load_list(SURNAMES),
+            common_words: load_list(COMMON_WORDS),
+        })
+    }
+
+    pub(super) fn detect(&self, text: &str) -> Vec<Hit> {
+        let tokens: Vec<Token<'_>> = self
+            .word
+            .find_iter(text)
+            .map(|m| Token {
+                start: m.start(),
+                end: m.end(),
+                text: m.as_str(),
+                folded: fold(m.as_str()),
+            })
+            .collect();
+
+        let mut hits = Vec::new();
+        let mut i = 0;
+        while i < tokens.len() {
+            if !self.is_name_word(&tokens[i]) {
+                i += 1;
+                continue;
+            }
+            let words = self.extend_sequence(text, &tokens, i);
+            let last = words[words.len() - 1];
+            if words.len() <= MAX_NAME_WORDS
+                && let Some(hit) = self.score(text, &tokens, &words)
+            {
+                hits.push(hit);
+            }
+            i = last + 1;
+        }
+        hits
+    }
+
+    /// Indexes of the name words in the sequence that starts at `first`.
+    fn extend_sequence(&self, text: &str, tokens: &[Token<'_>], first: usize) -> Vec<usize> {
+        let mut words = vec![first];
+        let mut current = first;
+        loop {
+            let mut next = current + 1;
+            while next < tokens.len()
+                && PARTICLES.contains(&tokens[next].text)
+                && is_space_gap(text, &tokens[next - 1], &tokens[next])
+            {
+                next += 1;
+            }
+            if next < tokens.len()
+                && is_space_gap(text, &tokens[next - 1], &tokens[next])
+                && self.is_name_word(&tokens[next])
+            {
+                words.push(next);
+                current = next;
+            } else {
+                return words;
+            }
+        }
+    }
+
+    fn score(&self, text: &str, tokens: &[Token<'_>], words: &[usize]) -> Option<Hit> {
+        let first = &tokens[words[0]];
+        let last = &tokens[words[words.len() - 1]];
+
+        let given: Vec<usize> = words
+            .iter()
+            .copied()
+            .filter(|&w| self.given_names.contains(&tokens[w].folded))
+            .collect();
+        let surnames: Vec<usize> = words
+            .iter()
+            .copied()
+            .filter(|&w| self.surnames.contains(&tokens[w].folded))
+            .collect();
+        // A single word can count as a given name or a surname, never both.
+        let both = given.iter().any(|g| surnames.iter().any(|s| s != g));
+        let dictionary = if both {
+            GIVEN_NAME_POINTS + SURNAME_POINTS
+        } else if !given.is_empty() {
+            GIVEN_NAME_POINTS
+        } else if !surnames.is_empty() {
+            SURNAME_POINTS
+        } else {
+            0
+        };
+
+        let title = words[0]
+            .checked_sub(1)
+            .map(|t| &tokens[t])
+            .filter(|t| TITLES.contains(&t.folded.as_str()) && is_title_gap(text, t, first));
+        let label_end = title.map_or(first.start, |t| t.start);
+        let has_label = self.label.is_match(window_before(text, label_end));
+
+        let score = dictionary
+            + if title.is_some() { TITLE_POINTS } else { 0 }
+            + if has_label { LABEL_POINTS } else { 0 };
+        if score == 0 {
+            return None;
+        }
+        Some(Hit {
+            start: first.start,
+            end: last.end,
+            value: text[first.start..last.end].to_owned(),
+            rule_id: RULE_ID,
+            category: Category::Person,
+            confidence: if score >= NAME_THRESHOLD {
+                Confidence::Medium
+            } else {
+                Confidence::Low
+            },
+        })
+    }
+
+    /// Capitalized, at least two letters, and neither a common word nor a title.
+    fn is_name_word(&self, token: &Token<'_>) -> bool {
+        token.text.chars().next().is_some_and(char::is_uppercase)
+            && token.text.chars().count() >= 2
+            && !self.common_words.contains(&token.folded)
+            && !TITLES.contains(&token.folded.as_str())
+    }
+}
+
+/// Parses a data file: one entry per line, `#` comments and blank lines ignored.
+fn load_list(data: &str) -> HashSet<String> {
+    data.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(fold)
+        .collect()
+}
+
+/// True when only spaces or tabs separate the two tokens.
+fn is_space_gap(text: &str, a: &Token<'_>, b: &Token<'_>) -> bool {
+    let gap = &text[a.end..b.start];
+    !gap.is_empty() && gap.chars().all(|c| c == ' ' || c == '\t')
+}
+
+/// True for `Sr. Pérez`, `Sr.Pérez` and `Don Juan`.
+fn is_title_gap(text: &str, title: &Token<'_>, name: &Token<'_>) -> bool {
+    let gap = &text[title.end..name.start];
+    let rest = gap.strip_prefix('.').unwrap_or(gap);
+    (gap.starts_with('.') || !rest.is_empty()) && rest.chars().all(|c| c == ' ' || c == '\t')
+}
+
+/// The last [`LABEL_WINDOW_CHARS`] characters before `end`.
+fn window_before(text: &str, end: usize) -> &str {
+    let prefix = &text[..end];
+    let start = prefix
+        .char_indices()
+        .rev()
+        .nth(LABEL_WINDOW_CHARS - 1)
+        .map_or(0, |(i, _)| i);
+    &prefix[start..]
+}

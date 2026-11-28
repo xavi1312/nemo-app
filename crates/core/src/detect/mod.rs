@@ -1,8 +1,10 @@
 //! Rule-based detection of personal data in extracted text.
 
+mod names;
 mod resolve;
 mod rules;
 
+pub use names::NAME_THRESHOLD;
 pub use resolve::resolve_overlaps;
 
 use regex::Regex;
@@ -93,6 +95,30 @@ struct RuleSpec {
 struct Rule {
     spec: &'static RuleSpec,
     regex: Regex,
+}
+
+/// Full detector: pattern rules plus person names, with overlaps resolved.
+pub struct Detector {
+    rules: RuleSet,
+    names: names::NameDetector,
+}
+
+impl Detector {
+    /// Builds every rule and loads the name dictionaries.
+    pub fn new() -> Result<Self, DetectError> {
+        Ok(Self {
+            rules: RuleSet::new()?,
+            names: names::NameDetector::new()?,
+        })
+    }
+
+    /// Returns the surviving hits sorted by position: replaceable hits
+    /// (`Medium`, `High`) and the uncertain ones (`Low`) that overlap none of them.
+    pub fn detect(&self, text: &str) -> Vec<Hit> {
+        let mut hits = self.rules.detect(text);
+        hits.extend(self.names.detect(text));
+        resolve_overlaps(hits)
+    }
 }
 
 /// The compiled set of pattern rules (everything except person names).

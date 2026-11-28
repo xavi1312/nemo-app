@@ -4,6 +4,9 @@
 //! never opens network connections.
 
 pub mod detect;
+mod text;
 pub mod validate;
 
-pub use detect::{Category, Confidence, DetectError, Hit, RuleSet, resolve_overlaps};
+pub use detect::{
+    Category, Confidence, DetectError, Detector, Hit, NAME_THRESHOLD, RuleSet, resolve_overlaps,
+};
