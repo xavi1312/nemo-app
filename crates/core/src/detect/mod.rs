@@ -117,7 +117,7 @@ impl Detector {
     pub fn detect(&self, text: &str) -> Vec<Hit> {
         let mut hits = self.rules.detect(text);
         hits.extend(self.names.detect(text));
-        resolve_overlaps(hits)
+        resolve_overlaps(text, hits)
     }
 }
 

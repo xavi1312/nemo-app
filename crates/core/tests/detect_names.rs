@@ -146,8 +146,44 @@ fn punctuation_and_line_breaks_split_names() {
 }
 
 #[test]
-fn more_than_five_name_words_is_not_a_name() {
-    assert_no_person("Juan Pedro Pablo Luis Carlos Martínez");
+fn more_than_five_name_words_is_uncertain_not_dropped() {
+    assert_person(
+        "Juan Pedro Pablo Luis Carlos Martínez",
+        "Juan Pedro Pablo Luis Carlos Martínez",
+        Confidence::Low,
+    );
+}
+
+#[test]
+fn conjunction_splits_names_that_exceed_the_limit() {
+    let text = "Paciente: Juan Pérez García y Ana López Ruiz";
+    assert_person(text, "Juan Pérez García", Confidence::Medium);
+    assert_person(text, "Ana López Ruiz", Confidence::Medium);
+}
+
+#[test]
+fn uppercase_particles_join_names() {
+    assert_person(
+        "PACIENTE: MARÍA DE LA CRUZ MARTÍNEZ",
+        "MARÍA DE LA CRUZ MARTÍNEZ",
+        Confidence::Medium,
+    );
+}
+
+#[test]
+fn leading_unknown_word_before_a_given_name_is_trimmed() {
+    assert_person("Llamó Juan Pérez ayer", "Juan Pérez", Confidence::Medium);
+    assert_person(
+        "Comparecen Laura García y otros",
+        "Laura García",
+        Confidence::Medium,
+    );
+}
+
+#[test]
+fn unknown_word_without_a_later_given_name_is_kept() {
+    // Zorbaldo may be an unknown given name: keep it rather than leak it.
+    assert_person("Zorbaldo García firmó", "Zorbaldo García", Confidence::Low);
 }
 
 // --- full detector -----------------------------------------------------------

@@ -8,7 +8,9 @@
 //! - +3 if a label (`paciente:`, `firmado por`…) precedes it.
 //!
 //! Candidates scoring 0 are ignored. Below [`NAME_THRESHOLD`] they are
-//! uncertain (`Low`, never replaced); from it on they are `Medium`.
+//! uncertain (`Low`, never replaced); from it on they are `Medium`. A run of
+//! more than 5 name words is split at its conjunctions (`y`, `i`); what is
+//! still too long is reported as uncertain rather than dropped.
 
 use std::collections::HashSet;
 
@@ -34,8 +36,11 @@ const GIVEN_NAMES: &str = include_str!("../../data/given_names.txt");
 const SURNAMES: &str = include_str!("../../data/surnames.txt");
 const COMMON_WORDS: &str = include_str!("../../data/common_words.txt");
 
-/// Lowercase words allowed inside a name: `María de la Cruz`, `Puig i Ferrer`.
+/// Lowercase (or, in uppercase text, uppercase) words allowed inside a name:
+/// `María de la Cruz`, `MARÍA DE LA CRUZ`, `Puig i Ferrer`.
 const PARTICLES: &[&str] = &["de", "del", "la", "las", "los", "y", "i"];
+/// Particles that may also join two different names: `Juan Pérez y Ana López`.
+const CONJUNCTIONS: &[&str] = &["y", "i"];
 /// Folded titles. They add points but are never part of the name.
 const TITLES: &[&str] = &[
     "sr", "sra", "srta", "d", "dna", "dª", "dr", "dra", "don", "dona",
@@ -51,6 +56,30 @@ pub(super) struct NameDetector {
     given_names: HashSet<String>,
     surnames: HashSet<String>,
     common_words: HashSet<String>,
+}
+
+/// A run of name words. Sequences longer than [`MAX_NAME_WORDS`] are split
+/// at their conjunctions, which usually join two different names.
+struct Sequence {
+    words: Vec<usize>,
+    /// Positions in `words` reached through a conjunction.
+    conjunctions: Vec<usize>,
+}
+
+impl Sequence {
+    fn pieces(&self) -> Vec<&[usize]> {
+        if self.words.len() <= MAX_NAME_WORDS || self.conjunctions.is_empty() {
+            return vec![&self.words];
+        }
+        let mut pieces = Vec::new();
+        let mut start = 0;
+        for &split in &self.conjunctions {
+            pieces.push(&self.words[start..split]);
+            start = split;
+        }
+        pieces.push(&self.words[start..]);
+        pieces
+    }
 }
 
 struct Token<'t> {
@@ -96,43 +125,108 @@ impl NameDetector {
                 i += 1;
                 continue;
             }
-            let words = self.extend_sequence(text, &tokens, i);
-            let last = words[words.len() - 1];
-            if words.len() <= MAX_NAME_WORDS
-                && let Some(hit) = self.score(text, &tokens, &words)
-            {
-                hits.push(hit);
+            let sequence = self.extend_sequence(text, &tokens, i);
+            let last = sequence.words[sequence.words.len() - 1];
+            // A label before the first name also applies to the names
+            // coordinated with it: "Paciente: Juan Pérez y Ana López".
+            let mut first_has_label = false;
+            for (n, piece) in sequence.pieces().into_iter().enumerate() {
+                let piece = self.trim_leading(text, &tokens, piece);
+                if let Some((hit, has_label)) =
+                    self.score(text, &tokens, piece, n > 0 && first_has_label)
+                {
+                    hits.push(hit);
+                    if n == 0 {
+                        first_has_label = has_label;
+                    }
+                }
             }
             i = last + 1;
         }
         hits
     }
 
-    /// Indexes of the name words in the sequence that starts at `first`.
-    fn extend_sequence(&self, text: &str, tokens: &[Token<'_>], first: usize) -> Vec<usize> {
-        let mut words = vec![first];
+    /// The name words of the sequence that starts at `first`.
+    fn extend_sequence(&self, text: &str, tokens: &[Token<'_>], first: usize) -> Sequence {
+        let mut sequence = Sequence {
+            words: vec![first],
+            conjunctions: Vec::new(),
+        };
         let mut current = first;
         loop {
             let mut next = current + 1;
+            let mut via_conjunction = false;
             while next < tokens.len()
-                && PARTICLES.contains(&tokens[next].text)
+                && PARTICLES.contains(&tokens[next].folded.as_str())
                 && is_space_gap(text, &tokens[next - 1], &tokens[next])
             {
+                via_conjunction |= CONJUNCTIONS.contains(&tokens[next].folded.as_str());
                 next += 1;
             }
             if next < tokens.len()
                 && is_space_gap(text, &tokens[next - 1], &tokens[next])
                 && self.is_name_word(&tokens[next])
             {
-                words.push(next);
+                if via_conjunction {
+                    sequence.conjunctions.push(sequence.words.len());
+                }
+                sequence.words.push(next);
                 current = next;
             } else {
-                return words;
+                return sequence;
             }
         }
     }
 
-    fn score(&self, text: &str, tokens: &[Token<'_>], words: &[usize]) -> Option<Hit> {
+    /// Drops leading words that are not in the dictionaries when a given name
+    /// follows: in "Llamó Juan Pérez" the name starts at "Juan". A title before
+    /// the first word means it is part of the name, so nothing is dropped.
+    fn trim_leading<'w>(
+        &self,
+        text: &str,
+        tokens: &[Token<'_>],
+        words: &'w [usize],
+    ) -> &'w [usize] {
+        if self.title_before(text, tokens, words[0]).is_some() {
+            return words;
+        }
+        let mut words = words;
+        while let [first, rest @ ..] = words {
+            let known = |w: &usize| {
+                self.given_names.contains(&tokens[*w].folded)
+                    || self.surnames.contains(&tokens[*w].folded)
+            };
+            let given_follows = rest
+                .iter()
+                .any(|w| self.given_names.contains(&tokens[*w].folded));
+            if known(first) || !given_follows {
+                break;
+            }
+            words = rest;
+        }
+        words
+    }
+
+    /// The title token right before `word`, if any: "Sr." in "Sr. Pérez".
+    fn title_before<'a, 't>(
+        &self,
+        text: &str,
+        tokens: &'a [Token<'t>],
+        word: usize,
+    ) -> Option<&'a Token<'t>> {
+        word.checked_sub(1)
+            .map(|t| &tokens[t])
+            .filter(|t| TITLES.contains(&t.folded.as_str()) && is_title_gap(text, t, &tokens[word]))
+    }
+
+    /// Scores a candidate. Returns the hit and whether a label preceded it.
+    fn score(
+        &self,
+        text: &str,
+        tokens: &[Token<'_>],
+        words: &[usize],
+        inherited_label: bool,
+    ) -> Option<(Hit, bool)> {
         let first = &tokens[words[0]];
         let last = &tokens[words[words.len() - 1]];
 
@@ -158,12 +252,9 @@ impl NameDetector {
             0
         };
 
-        let title = words[0]
-            .checked_sub(1)
-            .map(|t| &tokens[t])
-            .filter(|t| TITLES.contains(&t.folded.as_str()) && is_title_gap(text, t, first));
+        let title = self.title_before(text, tokens, words[0]);
         let label_end = title.map_or(first.start, |t| t.start);
-        let has_label = self.label.is_match(window_before(text, label_end));
+        let has_label = inherited_label || self.label.is_match(window_before(text, label_end));
 
         let score = dictionary
             + if title.is_some() { TITLE_POINTS } else { 0 }
@@ -171,18 +262,21 @@ impl NameDetector {
         if score == 0 {
             return None;
         }
-        Some(Hit {
+        // Too long to be a single name: report it for review, never drop it.
+        let confidence = if score >= NAME_THRESHOLD && words.len() <= MAX_NAME_WORDS {
+            Confidence::Medium
+        } else {
+            Confidence::Low
+        };
+        let hit = Hit {
             start: first.start,
             end: last.end,
             value: text[first.start..last.end].to_owned(),
             rule_id: RULE_ID,
             category: Category::Person,
-            confidence: if score >= NAME_THRESHOLD {
-                Confidence::Medium
-            } else {
-                Confidence::Low
-            },
-        })
+            confidence,
+        };
+        Some((hit, has_label))
     }
 
     /// Capitalized, at least two letters, and neither a common word nor a title.
