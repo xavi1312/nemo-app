@@ -14,12 +14,27 @@ fn assert_detects(text: &str, rule_id: &str, value: &str) {
     let hits = detect(text);
     let found = hits
         .iter()
-        .any(|h| h.rule_id == rule_id && h.value == value);
+        .any(|h| h.rule_id == rule_id && h.value == value && h.confidence > Confidence::Low);
     assert!(
         found,
         "expected rule `{rule_id}` to detect {value:?} in {text:?}, got {:?}",
         hits.iter()
             .map(|h| (h.rule_id, &h.value))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[track_caller]
+fn assert_uncertain(text: &str, rule_id: &str, value: &str) {
+    let hits = detect(text);
+    let found = hits
+        .iter()
+        .any(|h| h.rule_id == rule_id && h.value == value && h.confidence == Confidence::Low);
+    assert!(
+        found,
+        "expected rule `{rule_id}` to flag {value:?} as uncertain in {text:?}, got {:?}",
+        hits.iter()
+            .map(|h| (h.rule_id, &h.value, h.confidence))
             .collect::<Vec<_>>()
     );
 }
@@ -67,8 +82,10 @@ fn hits_are_sorted_by_position() {
 fn dni() {
     assert_detects("con DNI 12345678Z y domicilio", "dni", "12345678Z");
     assert_detects("DNI: 87654321-X", "dni", "87654321-X");
-    // Wrong control letter: discarded.
-    assert_not_detected("con DNI 12345678A", "dni");
+    // Wrong control letter with an unmistakable shape: uncertain, not dropped.
+    assert_uncertain("con DNI 12345678A", "dni", "12345678A");
+    // A lowercase letter after a space is too ambiguous to flag.
+    assert_not_detected("pagó 12345678 a Juan", "dni");
     assert_not_detected("referencia 123456789Z", "dni");
 }
 
@@ -76,14 +93,16 @@ fn dni() {
 fn nie() {
     assert_detects("NIE X1234567L", "nie", "X1234567L");
     assert_detects("NIE Y-0000000-Z", "nie", "Y-0000000-Z");
-    assert_not_detected("NIE X1234567A", "nie");
+    assert_uncertain("NIE X1234567A", "nie", "X1234567A");
+    assert_not_detected("código x1234567 b", "nie");
 }
 
 #[test]
 fn cif() {
     assert_detects("CIF B12345674", "cif", "B12345674");
     assert_detects("NIF Q1234567D", "cif", "Q1234567D");
-    assert_not_detected("CIF B12345675", "cif");
+    assert_uncertain("CIF B12345675", "cif", "B12345675");
+    assert_not_detected("ref b12345675", "cif");
 }
 
 #[test]
@@ -192,7 +211,13 @@ fn iban() {
         "iban",
         "ES82 0000 0000 0000 0000 0000",
     );
-    assert_not_detected("IBAN ES83 0000 0000 0000 0000 0000", "iban");
+    assert_uncertain(
+        "IBAN ES83 0000 0000 0000 0000 0000",
+        "iban",
+        "ES83 0000 0000 0000 0000 0000",
+    );
+    // Lowercase country codes are not unmistakable.
+    assert_not_detected("es83 0000 0000 0000 0000 0000", "iban");
 }
 
 #[test]

@@ -88,7 +88,7 @@ Cada detección es un `Hit { start, end, value, rule_id, category, confidence }`
 `confidence` es un enum de tres niveles, no un número:
 - `High`: la coincidencia ha pasado una validación (letra de control, módulo 97, Luhn) o es un formato inequívoco (email, JWT, clave PEM).
 - `Medium`: coincide con el patrón, pero no tiene validación posible (teléfono, matrícula, dirección…).
-- `Low`: nombres con puntuación por debajo del umbral (`uncertain`); no se sustituyen.
+- `Low`: dudosas (`uncertain`): nombres con puntuación por debajo del umbral e identificadores dudosos. No se sustituyen.
 
 Solo se usa para desempatar solapamientos de igual longitud y para marcar las dudosas.
 
@@ -105,7 +105,8 @@ Solo se usa para desempatar solapamientos de igual longitud y para marcar las du
 | `technical` | IPv4, rutas de usuario (`C:\Users\…`, `/home/…`) | — |
 
 Reglas generales:
-- Una coincidencia que no pasa la validación **se descarta**. Así un número de 8 cifras con una letra incorrecta no es un DNI.
+- Una coincidencia que no pasa la validación **se descarta**, salvo que tenga una forma inconfundible.
+- **Identificadores dudosos**: si una coincidencia tiene la forma inconfundible de un DNI, NIE, CIF o IBAN (letras de control o código de país en mayúsculas, sin ambigüedad) pero el control no cuadra, no se descarta. Se registra como dudosa (`confidence: Low`), no se sustituye y aparece en «Revisar» del informe, sin mostrar el valor. Un DNI mal copiado sigue siendo de una persona. El NSS y las tarjetas no entran aquí: un número de 12 a 19 cifras puede ser cualquier cosa.
 - Si dos detecciones se solapan, gana la más larga; si son iguales de largas, la de mayor confianza.
 - **Nombres**: se buscan secuencias de 1 a 5 palabras que empiecen por mayúscula. Cada una se puntúa:
   - +2 si contiene un nombre del diccionario.
@@ -173,7 +174,7 @@ El informe sirve para que el usuario sepa qué se ha hecho, qué tiene que revis
    - detecciones por categoría;
    - número de entidades distintas (por ejemplo, «14 personas distintas en 9 ficheros»).
 3. **Revisar** (va arriba, porque es lo importante):
-   - **Detecciones dudosas no sustituidas**. Para cada una: fichero, línea y columna **en el texto extraído**, categoría, motivo (por ejemplo, `low score: 2/4, no title or label`) y un fragmento de contexto en el que el valor dudoso aparece como `«?»`. La ubicación permite al usuario abrir el original y decidir.
+   - **Detecciones dudosas no sustituidas**. Para cada una: fichero, línea y columna **en el texto extraído**, categoría, motivo (por ejemplo, `low score: 2/4, no title or label` o `checksum failed: dni`) y un fragmento de contexto en el que el valor dudoso aparece como `«?»`. La ubicación permite al usuario abrir el original y decidir.
    - **Avisos de categorías especiales**: si se han detectado datos de salud, se avisa de que son una categoría especial del art. 9 RGPD y conviene revisar el texto libre del documento.
    - **Ficheros sin ninguna detección**. No es un error, pero un informe médico o un contrato sin detecciones es sospechoso: suele ser señal de un PDF escaneado o de un formato mal extraído.
 4. **Detalle por fichero**: una tabla con la entrada (ruta relativa), la salida, el estado (`ok`, `failed`, `needs OCR`, `skipped`, `renamed`) y el número de detecciones por categoría.

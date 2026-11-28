@@ -81,6 +81,10 @@ struct RuleSpec {
     /// When validation fails, retry after dropping trailing whitespace-separated
     /// chunks, so a greedy match that swallowed a following word is not lost.
     trim_on_failure: bool,
+    /// When validation fails but this returns `true`, the shape is unmistakable
+    /// (for example a DNI with a wrong letter) and the match is kept as an
+    /// uncertain hit instead of being dropped.
+    uncertain_shape: Option<fn(&str) -> bool>,
 }
 
 struct Rule {
@@ -129,14 +133,23 @@ impl Rule {
     fn find<'t>(&'t self, text: &'t str) -> impl Iterator<Item = Hit> + 't {
         self.regex.captures_iter(text).filter_map(move |caps| {
             let m = caps.name("v").or_else(|| caps.get(0))?;
-            let end = self.validated_end(text, m.start(), m.end())?;
+            let (end, confidence) = match self.validated_end(text, m.start(), m.end()) {
+                Some(end) => (end, self.spec.confidence),
+                None => {
+                    let looks_valid = self.spec.uncertain_shape?;
+                    if !looks_valid(m.as_str()) {
+                        return None;
+                    }
+                    (m.end(), Confidence::Low)
+                }
+            };
             Some(Hit {
                 start: m.start(),
                 end,
                 value: text[m.start()..end].to_owned(),
                 rule_id: self.spec.id,
                 category: self.spec.category,
-                confidence: self.spec.confidence,
+                confidence,
             })
         })
     }
