@@ -7,3 +7,5 @@ edition.workspace = true
 workspace = true
 
 [dependencies]
+regex = "1.13.2"
+thiserror = "2.0.21"
