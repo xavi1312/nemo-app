@@ -311,14 +311,14 @@ fn has_cif_letter_control(value: &str) -> bool {
 }
 
 /// IBAN shape: uppercase country code, two check digits, uppercase
-/// alphanumeric body and a plausible length (exactly 24 for Spain).
+/// alphanumeric body and a plausible length: the registry length for known
+/// countries, 15 to 34 characters otherwise.
 fn has_iban_shape(value: &str) -> bool {
     let compact: String = value.chars().filter(|c| *c != ' ').collect();
     let bytes = compact.as_bytes();
-    let length_ok = if compact.starts_with("ES") {
-        compact.len() == 24
-    } else {
-        (15..=34).contains(&compact.len())
+    let length_ok = match compact.get(..2).and_then(validate::iban_length) {
+        Some(len) => compact.len() == len,
+        None => (15..=34).contains(&compact.len()),
     };
     length_ok
         && bytes[..2].iter().all(u8::is_ascii_uppercase)

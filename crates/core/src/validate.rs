@@ -136,7 +136,26 @@ pub fn is_valid_nss(raw: &str) -> bool {
     base % 97 == control
 }
 
-/// IBAN of any country (module 97). Spanish IBANs must have 24 characters.
+/// Registry length of the IBAN for common countries, or `None` if unknown.
+pub(crate) fn iban_length(country: &str) -> Option<usize> {
+    let len = match country {
+        "NO" => 15,
+        "BE" => 16,
+        "DK" | "FI" | "NL" => 18,
+        "AT" | "LU" => 20,
+        "CH" => 21,
+        "DE" | "GB" | "IE" => 22,
+        "AD" | "ES" | "SE" => 24,
+        "PT" => 25,
+        "FR" | "GR" | "IT" => 27,
+        "PL" => 28,
+        _ => return None,
+    };
+    Some(len)
+}
+
+/// IBAN of any country (module 97). Common countries must match their registry
+/// length; the rest only need 15 to 34 characters.
 pub fn is_valid_iban(raw: &str) -> bool {
     let s = compact(raw);
     if !(15..=34).contains(&s.len()) || !s.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -150,7 +169,7 @@ pub fn is_valid_iban(raw: &str) -> bool {
     {
         return false;
     }
-    if s.starts_with("ES") && s.len() != 24 {
+    if iban_length(&s[..2]).is_some_and(|len| s.len() != len) {
         return false;
     }
 
@@ -172,9 +191,10 @@ pub fn is_valid_iban(raw: &str) -> bool {
 }
 
 /// Payment card number: 13 to 19 digits that pass the Luhn checksum.
+/// Card numbers never start with 0, which also rules out all-zero strings.
 pub fn is_valid_luhn(raw: &str) -> bool {
     let s = compact(raw);
-    if !(13..=19).contains(&s.len()) || !all_digits(&s) {
+    if !(13..=19).contains(&s.len()) || !all_digits(&s) || s.starts_with('0') {
         return false;
     }
     let sum: u32 = s
@@ -282,6 +302,8 @@ mod tests {
         assert!(!is_valid_iban("ES820000000000000000000"));
         assert!(!is_valid_iban("GB82WEST1234569876543!"));
         assert!(!is_valid_iban("1282WEST12345698765432"));
+        // Known countries must match their registry length (GB is 22).
+        assert!(!is_valid_iban("GB82WEST1234569876543"));
     }
 
     #[test]
@@ -306,5 +328,8 @@ mod tests {
         assert!(!is_valid_luhn("4111111111111112"));
         assert!(!is_valid_luhn("411111111111"));
         assert!(!is_valid_luhn("41111111111111111111"));
+        // Card numbers never start with 0; this also rules out all zeros.
+        assert!(!is_valid_luhn("0000000000000000"));
+        assert!(!is_valid_luhn("0000 0000 0000 0000"));
     }
 }

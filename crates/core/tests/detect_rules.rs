@@ -228,6 +228,12 @@ fn iban() {
     );
     // Lowercase country codes are not unmistakable.
     assert_not_detected("es83 0000 0000 0000 0000 0000", "iban");
+    // Non-Spanish IBANs use their country length too, so the trailing word is dropped.
+    assert_uncertain(
+        "IBAN AT12 3456 7890 1234 5678 BANK",
+        "iban",
+        "AT12 3456 7890 1234 5678",
+    );
     // Wrong lengths are not IBAN-shaped: too short, or a Spanish code that is not 24 long.
     assert_not_detected("ref AB12 CDEF GHIJ", "iban");
     assert_not_detected("pedido ES12 3456 7890 1234", "iban");
@@ -242,6 +248,8 @@ fn card() {
         "5555-5555-5555-4444",
     );
     assert_not_detected("tarjeta 4111 1111 1111 1112", "card");
+    // All zeros pass Luhn but are never a card number.
+    assert_not_detected("referencia 0000 0000 0000 0000", "card");
 }
 
 #[test]
