@@ -1,0 +1,15 @@
+[package]
+name = "nemo-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "nemo"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
