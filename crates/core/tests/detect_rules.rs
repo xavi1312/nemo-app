@@ -101,7 +101,11 @@ fn nie() {
 fn cif() {
     assert_detects("CIF B12345674", "cif", "B12345674");
     assert_detects("NIF Q1234567D", "cif", "Q1234567D");
-    assert_uncertain("CIF B12345675", "cif", "B12345675");
+    // A letter control is the unmistakable part of a CIF: B never uses one.
+    assert_uncertain("CIF B1234567D", "cif", "B1234567D");
+    // Letter plus 8 digits is also the shape of invoices and references.
+    assert_not_detected("CIF B12345675", "cif");
+    assert_not_detected("factura B12345678", "cif");
     assert_not_detected("ref b12345675", "cif");
 }
 
@@ -216,8 +220,17 @@ fn iban() {
         "iban",
         "ES83 0000 0000 0000 0000 0000",
     );
+    // The uncertain span does not swallow a trailing word either.
+    assert_uncertain(
+        "IBAN ES83 0000 0000 0000 0000 0000 BANK",
+        "iban",
+        "ES83 0000 0000 0000 0000 0000",
+    );
     // Lowercase country codes are not unmistakable.
     assert_not_detected("es83 0000 0000 0000 0000 0000", "iban");
+    // Wrong lengths are not IBAN-shaped: too short, or a Spanish code that is not 24 long.
+    assert_not_detected("ref AB12 CDEF GHIJ", "iban");
+    assert_not_detected("pedido ES12 3456 7890 1234", "iban");
 }
 
 #[test]

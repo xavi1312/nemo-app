@@ -6,6 +6,12 @@
 const DNI_LETTERS: &[u8; 23] = b"TRWAGMYFPDXBNJZSQVHLCKE";
 const CIF_CONTROL_LETTERS: &[u8; 10] = b"JABCDEFGHI";
 
+/// Removes separators and uppercases the remaining characters. Returns `None`
+/// for non-ASCII input, so callers can slice by byte offsets safely.
+fn compact_ascii(raw: &str) -> Option<String> {
+    raw.is_ascii().then(|| compact(raw))
+}
+
 /// Removes separators and uppercases the remaining characters.
 fn compact(raw: &str) -> String {
     raw.chars()
@@ -24,7 +30,9 @@ fn dni_letter(number: u32) -> u8 {
 
 /// Spanish DNI: 8 digits followed by a control letter.
 pub fn is_valid_dni(raw: &str) -> bool {
-    let s = compact(raw);
+    let Some(s) = compact_ascii(raw) else {
+        return false;
+    };
     if s.len() != 9 {
         return false;
     }
@@ -40,7 +48,9 @@ pub fn is_valid_dni(raw: &str) -> bool {
 
 /// Spanish NIE: X, Y or Z, 7 digits and a control letter.
 pub fn is_valid_nie(raw: &str) -> bool {
-    let s = compact(raw);
+    let Some(s) = compact_ascii(raw) else {
+        return false;
+    };
     if s.len() != 9 {
         return false;
     }
@@ -63,7 +73,9 @@ pub fn is_valid_nie(raw: &str) -> bool {
 
 /// Spanish CIF: organization letter, 7 digits and a control digit or letter.
 pub fn is_valid_cif(raw: &str) -> bool {
-    let s = compact(raw);
+    let Some(s) = compact_ascii(raw) else {
+        return false;
+    };
     if s.len() != 9 {
         return false;
     }
@@ -270,6 +282,16 @@ mod tests {
         assert!(!is_valid_iban("ES820000000000000000000"));
         assert!(!is_valid_iban("GB82WEST1234569876543!"));
         assert!(!is_valid_iban("1282WEST12345698765432"));
+    }
+
+    #[test]
+    fn identity_validators_reject_non_ascii_without_panicking() {
+        // 9 bytes whose last character is multi-byte.
+        assert!(!is_valid_dni("1234567é"));
+        assert!(!is_valid_nie("X123456é"));
+        assert!(!is_valid_cif("B123456é"));
+        assert!(!is_valid_nss("2812345678é"));
+        assert!(!is_valid_iban("ES820000000000000000000é"));
     }
 
     #[test]

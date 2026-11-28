@@ -79,7 +79,7 @@ struct RuleSpec {
     pattern: &'static str,
     validate: Option<fn(&str) -> bool>,
     /// When validation fails, retry after dropping trailing whitespace-separated
-    /// chunks, so a greedy match that swallowed a following word is not lost.
+    /// chunks (see `Rule::candidate_ends`).
     trim_on_failure: bool,
     /// When validation fails but this returns `true`, the shape is unmistakable
     /// (for example a DNI with a wrong letter) and the match is kept as an
@@ -133,16 +133,7 @@ impl Rule {
     fn find<'t>(&'t self, text: &'t str) -> impl Iterator<Item = Hit> + 't {
         self.regex.captures_iter(text).filter_map(move |caps| {
             let m = caps.name("v").or_else(|| caps.get(0))?;
-            let (end, confidence) = match self.validated_end(text, m.start(), m.end()) {
-                Some(end) => (end, self.spec.confidence),
-                None => {
-                    let looks_valid = self.spec.uncertain_shape?;
-                    if !looks_valid(m.as_str()) {
-                        return None;
-                    }
-                    (m.end(), Confidence::Low)
-                }
-            };
+            let (end, confidence) = self.classify(text, m.start(), m.end())?;
             Some(Hit {
                 start: m.start(),
                 end,
@@ -154,21 +145,43 @@ impl Rule {
         })
     }
 
-    /// Returns the end of the valid span, or `None` if it fails validation.
-    fn validated_end(&self, text: &str, start: usize, end: usize) -> Option<usize> {
+    /// Returns the end of the hit and its confidence, or `None` if the match
+    /// is dropped. Valid spans win; otherwise an unmistakable shape is kept as
+    /// an uncertain hit.
+    fn classify(&self, text: &str, start: usize, end: usize) -> Option<(usize, Confidence)> {
         let Some(validate) = self.spec.validate else {
-            return Some(end);
+            return Some((end, self.spec.confidence));
         };
-        let mut end = end;
-        loop {
-            if validate(&text[start..end]) {
-                return Some(end);
-            }
-            if !self.spec.trim_on_failure {
+        if let Some(end) = self
+            .candidate_ends(text, start, end)
+            .find(|&e| validate(&text[start..e]))
+        {
+            return Some((end, self.spec.confidence));
+        }
+        let looks_valid = self.spec.uncertain_shape?;
+        self.candidate_ends(text, start, end)
+            .find(|&e| looks_valid(&text[start..e]))
+            .map(|e| (e, Confidence::Low))
+    }
+
+    /// Ends to try for a match: the full match and, for rules that trim on
+    /// failure, each shorter span without its trailing whitespace-separated
+    /// chunk, so a greedy match that swallowed a following word is not lost.
+    fn candidate_ends<'t>(
+        &self,
+        text: &'t str,
+        start: usize,
+        end: usize,
+    ) -> impl Iterator<Item = usize> + 't {
+        let trim = self.spec.trim_on_failure;
+        std::iter::successors(Some(end), move |&end| {
+            if !trim {
                 return None;
             }
-            end = start + text[start..end].trim_end().rfind(char::is_whitespace)?;
-            end = start + text[start..end].trim_end().len();
-        }
+            let span = text[start..end].trim_end();
+            let cut = span.rfind(char::is_whitespace)?;
+            Some(start + span[..cut].trim_end().len())
+        })
+        .filter(move |&e| e > start)
     }
 }

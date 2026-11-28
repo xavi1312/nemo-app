@@ -36,7 +36,7 @@ pub(super) static SPECS: &[RuleSpec] = &[
         pattern: r"\b[ABCDEFGHJNPQRSUVWabcdefghjnpqrsuvw]-?\d{7}-?[0-9A-Ja-j]\b",
         validate: Some(validate::is_valid_cif),
         trim_on_failure: false,
-        uncertain_shape: Some(has_uppercase_prefix_and_control),
+        uncertain_shape: Some(has_cif_letter_control),
     },
     RuleSpec {
         id: "nss",
@@ -123,7 +123,7 @@ pub(super) static SPECS: &[RuleSpec] = &[
         pattern: r"\b[A-Za-z]{2}\d{2}(?:[ ]?[A-Za-z0-9]{4}){2,7}(?:[ ]?[A-Za-z0-9]{1,4})?\b",
         validate: Some(validate::is_valid_iban),
         trim_on_failure: true,
-        uncertain_shape: Some(has_uppercase_country_code),
+        uncertain_shape: Some(has_iban_shape),
     },
     RuleSpec {
         id: "card",
@@ -302,15 +302,30 @@ fn has_uppercase_prefix_and_letter(value: &str) -> bool {
     value.starts_with(['X', 'Y', 'Z']) && has_uppercase_control_letter(value)
 }
 
-/// CIF with an uppercase organization letter and no lowercase control letter.
-fn has_uppercase_prefix_and_control(value: &str) -> bool {
+/// CIF with an uppercase organization letter and an uppercase control letter
+/// (A to J). A digit control is not enough: one letter plus eight digits is
+/// also the shape of invoice and reference numbers.
+fn has_cif_letter_control(value: &str) -> bool {
     value.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-        && !value.chars().last().is_some_and(|c| c.is_ascii_lowercase())
+        && value.chars().last().is_some_and(|c| matches!(c, 'A'..='J'))
 }
 
-/// IBAN with an uppercase country code.
-fn has_uppercase_country_code(value: &str) -> bool {
-    value.chars().take(2).all(|c| c.is_ascii_uppercase())
+/// IBAN shape: uppercase country code, two check digits, uppercase
+/// alphanumeric body and a plausible length (exactly 24 for Spain).
+fn has_iban_shape(value: &str) -> bool {
+    let compact: String = value.chars().filter(|c| *c != ' ').collect();
+    let bytes = compact.as_bytes();
+    let length_ok = if compact.starts_with("ES") {
+        compact.len() == 24
+    } else {
+        (15..=34).contains(&compact.len())
+    };
+    length_ok
+        && bytes[..2].iter().all(u8::is_ascii_uppercase)
+        && bytes[2..4].iter().all(u8::is_ascii_digit)
+        && bytes[4..]
+            .iter()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
 }
 
 fn has_min_len_4(value: &str) -> bool {
