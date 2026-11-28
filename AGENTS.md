@@ -1,0 +1,49 @@
+# CLAUDE.md
+
+Proyecto **Nemo**: CLI en Rust que anonimiza o seudonimiza documentos sueltos o directorios y los convierte a Markdown para usarlos con un LLM. La especificación completa está en `SPEC.md`; léela antes de empezar cualquier tarea.
+
+## Estructura
+
+Workspace de Cargo:
+
+```
+crates/
+  core/   # paquete `nemo-core`, librería: extracción, detección, sustitución, mapa, informe
+  cli/    # binario `nemo` (paquete `nemo-cli`, clap), solo orquesta llamadas a core
+```
+
+`core` no puede depender de `cli`, ni hacer E/S de terminal, ni leer variables de entorno. En el futuro habrá un crate `gui` (Slint) que usará `core` igual que la CLI. Por eso la API de `core` separa `analyze` y `apply`, informa del progreso con eventos y admite cancelación (ver «API del núcleo» en `SPEC.md`). Ten en cuenta esto desde la fase 1, aunque la CLI no lo aproveche todo.
+
+## Orden de trabajo
+
+Trabaja por fases y no empieces una nueva hasta que la anterior tenga los tests en verde:
+
+1. Validadores (DNI, NIE, CIF, NSS, IBAN, Luhn) y reglas de detección, con tests.
+2. Detección de nombres (diccionario + contexto) y resolución de solapamientos.
+3. Sustitución con tokens coherentes y `revert`.
+4. Extracción: txt/md/csv/tsv/json, después docx, xlsx y pdf.
+5. CLI `process` con ficheros sueltos, recorrido de directorios e informe (`report.md`).
+6. Mapa cifrado con `age` y modo `--pseudonymize`.
+7. CI en GitHub Actions (Linux, macOS, Windows).
+8. Publicación con `cargo-dist` (Homebrew y winget) y el comando `update` con verificación de firma.
+
+## Reglas
+
+- **Sin red**: ningún código puede hacer conexiones de red en tiempo de ejecución, excepto el comando `update`. El código de red vive solo en ese módulo, detrás de una feature de Cargo (`updater`), y `core` nunca depende de él.
+- **Escrituras atómicas**: los ficheros de salida se escriben en un temporal y después se renombran.
+- **Sin datos reales**: en tests, fixtures, ejemplos y comentarios, usa solo datos inventados.
+- **No registrar valores detectados** en logs, errores, panics ni en el informe: solo tipos, recuentos y ubicaciones.
+- **Errores**: `thiserror` en `core` y `anyhow` en `cli`. Nada de `unwrap()` ni `expect()` fuera de los tests.
+- **Expresiones regulares**: usa el crate `regex`. Solo `fancy-regex` si es imprescindible, y justifícalo en un comentario.
+- **Dependencias**: añade solo las necesarias y que sean de Rust puro siempre que sea posible (sin librerías del sistema).
+- **Calidad**: `cargo fmt` y `cargo clippy -- -D warnings` sin avisos antes de dar una tarea por terminada.
+- **Idioma**: todo en inglés: código, identificadores, comentarios, comandos y opciones de la CLI, mensajes, errores, logs, nombres de ficheros generados, informe y tokens. Solo `SPEC.md` y este fichero están en castellano. Las reglas de detección buscan términos en castellano y catalán *dentro* de los documentos, pero se definen con identificadores en inglés.
+- **Dudas**: si una decisión no está en `SPEC.md`, pregunta antes de inventarla.
+
+## Comandos
+
+```
+cargo test --workspace
+cargo clippy --workspace -- -D warnings
+cargo run -p nemo-cli -- process --input tests/fixtures/input --output /tmp/anon
+```

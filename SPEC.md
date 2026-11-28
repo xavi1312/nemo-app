@@ -1,0 +1,304 @@
+# Nemo — Especificación (fase CLI)
+
+Herramienta de línea de comandos, escrita en Rust, que convierte documentos sueltos o directorios enteros en ficheros Markdown con los datos personales sustituidos, listos para pasarlos a un LLM. El objetivo es reducir al máximo los datos problemáticos según el RGPD/LOPDGDD.
+
+Todo se procesa en local. **Procesar o revertir documentos nunca hace ninguna conexión de red.** La única excepción es el comando `update`, que solo se ejecuta cuando el usuario lo pide (ver «Actualizaciones»).
+
+## Idioma
+
+**Todo lo que forma parte del programa está en inglés**:
+- código, identificadores y comentarios;
+- comandos, opciones y variables de entorno;
+- mensajes de la terminal, errores y logs;
+- nombres de los ficheros generados y contenido del informe;
+- tokens de sustitución.
+
+Solo este documento de especificación está en castellano. Los datos que se detectan son españoles, así que las reglas sí buscan términos en castellano y catalán dentro de los documentos (por ejemplo, «paciente:» o «firmado por»), pero los identificadores del código que las definen siguen en inglés.
+
+## Alcance de esta fase
+
+Incluido:
+- Extracción de texto: `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.docx`, `.xlsx`, `.pdf` (solo PDF con texto, sin OCR).
+- Detección por reglas con validación.
+- Detección de nombres por diccionario y contexto (sin NER todavía).
+- Sustitución por tokens coherentes entre ficheros.
+- Modo anonimizar (por defecto) y modo seudonimizar (`--pseudonymize`), con la tabla de equivalencias cifrada.
+- Comando para revertir.
+- Informe de resultados.
+
+Fuera de esta fase: ver «Ideas para el futuro» al final del documento.
+
+## Comandos
+
+```
+nemo process --input <FILE|DIR>... --output <DIR|FILE.md> [--pseudonymize --map <FILE>] [--force] [--verbose]
+nemo revert  --map <FILE> --input <FILE|DIR>... [--output <DIR|FILE>]
+nemo update  [--check]
+nemo --version
+```
+
+### Entrada y salida
+
+- `--input` acepta **ficheros sueltos, directorios o una combinación**, y se puede repetir:
+  ```
+  nemo process --input contract.docx --output ./anon
+  nemo process --input contract.docx --output contract.anon.md
+  nemo process --input ./docs --output ./anon
+  nemo process --input invoice.pdf --input ./reports --output ./anon
+  ```
+- **Fichero suelto**: si `--output` es un directorio, el resultado es `<output>/<name>.md`. Si `--output` termina en `.md` y hay **un único** fichero de entrada, se escribe exactamente en esa ruta. Con varias entradas, `--output` tiene que ser un directorio.
+- **Directorio**: se recorre de forma recursiva y su estructura se replica en `--output`, por ejemplo `docs/a/contract.docx` → `anon/a/contract.md`. Si se pasa más de un directorio, cada uno se coloca en una subcarpeta con su nombre (`anon/docs/…`, `anon/reports/…`) para que no se mezclen.
+- **Colisiones**: si dos entradas acaban con el mismo nombre de salida (incluso diferenciándose solo por mayúsculas), se añade un sufijo (`contract-2.md`) y se indica en el informe.
+- **Informe**: si la salida es un directorio, se escribe `<output>/report.md`. Si es un fichero `.md`, el informe va al lado como `<name>.report.md`. En los dos casos, al acabar se muestra un resumen breve en la terminal. El contenido está detallado en «Informe».
+- **Sobrescribir**: si `--output` ya contiene ficheros, o el fichero de salida ya existe, se aborta, salvo que se pase `--force`.
+- **Directorios anidados**: ninguna ruta de salida puede quedar dentro de una de entrada, ni al revés.
+- Todo lo que se procesa en una misma ejecución, sean ficheros o directorios, comparte la tabla de tokens: la misma persona tiene el mismo token en todas partes.
+
+### Otras reglas
+
+- `--pseudonymize` exige `--map`. El mapa **no puede** estar dentro de `--output`.
+- La contraseña del mapa se pide de forma interactiva, sin mostrarla en pantalla. Como alternativa, se lee de la variable de entorno `NEMO_PASSWORD`, nunca de un argumento.
+- Si el mapa ya existe, se carga y se amplía, para mantener los tokens entre ejecuciones.
+- `revert` sustituye los tokens por los valores originales y avisa de los tokens que no encuentre en el mapa. Igual que `process`, acepta ficheros sueltos o directorios. Si no se indica `--output`, escribe `<name>.reverted.md` al lado del original, sin sobrescribirlo nunca.
+- Códigos de salida:
+  - `0`: todo correcto;
+  - `1`: error que impide la ejecución (argumentos, permisos, contraseña);
+  - `2`: completado, pero con ficheros fallidos o pendientes de OCR;
+  - `130`: cancelado por el usuario (Ctrl+C).
+
+## API del núcleo (pensada para la futura interfaz gráfica)
+
+La CLI es solo una de las interfaces de `core`; la futura interfaz gráfica (Slint) usará la misma API. Por eso, desde la fase 1:
+
+- **Detección y sustitución van separadas**:
+  1. `analyze(input) -> Analysis`: extrae el texto y devuelve todas las detecciones, incluidas las dudosas. No escribe nada.
+  2. El llamante puede modificar el `Analysis`: aceptar un dudoso, descartar una detección o añadir una a mano.
+  3. `apply(analysis, &mut TokenMap) -> Output`: sustituye y genera el Markdown.
+  
+  La CLI ejecuta 1 y 3 seguidos; la interfaz gráfica mostrará el paso 2 para que el usuario revise.
+- **Progreso**: las operaciones largas aceptan un `&dyn ProgressSink` (o un canal) que recibe eventos como `FileStarted { index, total, path }`, `PageProgress { page, total }`, `FileFinished { path, stats }` y `FileFailed { path, error }`. La CLI los muestra con una barra en la terminal (`indicatif`).
+- **Cancelación**: las operaciones largas aceptan un `CancellationToken` (un `Arc<AtomicBool>` basta) que se comprueba entre ficheros y entre páginas. Si se cancela, se terminan de escribir los ficheros que ya estaban en curso, el resto no se toca y la función devuelve `Cancelled`. La salida nunca debe quedar con un fichero escrito a medias: se escribe en un fichero temporal y después se renombra.
+- **Hilos**: `core` debe poder ejecutarse en un hilo aparte de la interfaz. Los tipos públicos tienen que ser `Send`.
+- **Informe**: `core` genera el informe como una estructura de datos (`Report`), y la CLI la convierte a Markdown. Así la interfaz gráfica podrá mostrarlo con su propio formato.
+
+## Detección
+
+Cada detección es un `Hit { start, end, value, rule_id, category, confidence }`, con los offsets en bytes sobre el texto extraído.
+
+`confidence` es un enum de tres niveles, no un número:
+- `High`: la coincidencia ha pasado una validación (letra de control, módulo 97, Luhn) o es un formato inequívoco (email, JWT, clave PEM).
+- `Medium`: coincide con el patrón, pero no tiene validación posible (teléfono, matrícula, dirección…).
+- `Low`: nombres con puntuación por debajo del umbral (`uncertain`); no se sustituyen.
+
+Solo se usa para desempatar solapamientos de igual longitud y para marcar las dudosas.
+
+| Categoría (`category`) | Reglas | Validación |
+|---|---|---|
+| `identity` | DNI, NIE, CIF, NSS, pasaporte, matrícula | Letra o dígito de control (DNI/NIE/CIF), módulo 97 (NSS) |
+| `contact` | email, teléfono (ES e internacional), dirección postal, coordenadas GPS | — |
+| `financial` | IBAN, tarjeta de pago, BIC | Módulo 97 (IBAN), Luhn (tarjeta) |
+| `person` | nombres de persona | Diccionario de nombres y apellidos + contexto (ver abajo) |
+| `organization` | empresas con forma jurídica (S.L., S.A., S.C.P., etc.) | — |
+| `health` | historia clínica / NHC / CIP, códigos CIE-10, texto tras «diagnóstico:», «tratamiento:», etc. | — |
+| `legal` | n.º de expediente, NIG, autos, fecha de nacimiento | — |
+| `secret` | claves de API conocidas, JWT, claves privadas PEM, cadenas de conexión, `password=`/`token=` | — |
+| `technical` | IPv4, rutas de usuario (`C:\Users\…`, `/home/…`) | — |
+
+Reglas generales:
+- Una coincidencia que no pasa la validación **se descarta**. Así un número de 8 cifras con una letra incorrecta no es un DNI.
+- Si dos detecciones se solapan, gana la más larga; si son iguales de largas, la de mayor confianza.
+- **Nombres**: se buscan secuencias de 1 a 5 palabras que empiecen por mayúscula. Cada una se puntúa:
+  - +2 si contiene un nombre del diccionario.
+  - +2 si contiene un apellido.
+  - +3 si va precedida de un tratamiento (Sr., Sra., D., Dña., Dr., Dra.).
+  - +3 si va precedida de una etiqueta (`paciente:`, `titular:`, `firmado por`…).
+  
+  Se descartan las palabras comunes (lista de exclusión). El umbral es **4**: por ejemplo, «Juan Pérez» (2 + 2) se sustituye, pero «Juan» solo (2) no. Si la puntuación queda por debajo del umbral, la detección va al informe como **dudosa** (`uncertain`) y no se sustituye. El diccionario es un fichero de datos dentro del crate, no está incrustado en el código.
+- **Diccionario de nombres**: se construye a partir de las estadísticas públicas de nombres y apellidos del INE (y de Idescat para los catalanes), citando la fuente en un `README` junto a los datos. Formato: ficheros de texto UTF-8, una entrada por línea, ya normalizada (minúsculas, sin acentos): `data/given_names.txt`, `data/surnames.txt` y `data/common_words.txt` (lista de exclusión). Antes de incluirlos hay que confirmar las condiciones de reutilización de cada fuente.
+- **Etiquetas de salud** (`diagnóstico:`, `tratamiento:`…): se sustituye el texto desde la etiqueta hasta el final de la línea.
+- Cada regla tiene la protección de que el crate `regex` siempre tarda un tiempo lineal. Solo se usa `fancy-regex` donde sea imprescindible, y nunca con patrones que proporcione el usuario.
+
+## Sustitución
+
+- **Tokens numerados por tipo**, en inglés: `[PERSON_01]`, `[ORG_01]`, `[EMAIL_03]`, `[PHONE_02]`, `[ADDRESS_01]`… Los identificadores españoles conservan su sigla, porque es su nombre propio: `[DNI_01]`, `[NIE_01]`, `[NSS_01]`, `[IBAN_01]`.
+- **Coherencia**: el mismo valor normalizado (en minúsculas, sin acentos, sin espacios ni guiones) recibe **el mismo token en todos los ficheros** de una ejecución, y entre ejecuciones si se usa el mismo mapa.
+- **Numeración determinista**: los ficheros se ordenan por ruta antes de asignar tokens y, dentro de cada fichero, las detecciones se numeran por orden de aparición. Así la misma entrada produce siempre los mismos tokens, aunque la extracción se haga en paralelo. Cada tipo de token tiene su propio contador, con dos dígitos como mínimo (`[PERSON_01]` … `[PERSON_99]`, `[PERSON_100]`).
+- **Tipos de token por regla**:
+
+  | Categoría | Regla | Token |
+  |---|---|---|
+  | `identity` | DNI / NIE / CIF / NSS | `[DNI_01]` / `[NIE_01]` / `[CIF_01]` / `[NSS_01]` |
+  | `identity` | pasaporte / matrícula | `[PASSPORT_01]` / `[PLATE_01]` |
+  | `contact` | email / teléfono / dirección / coordenadas | `[EMAIL_01]` / `[PHONE_01]` / `[ADDRESS_01]` / `[GPS_01]` |
+  | `financial` | IBAN / tarjeta / BIC | `[IBAN_01]` / `[CARD_01]` / `[BIC_01]` |
+  | `person` | nombre | `[PERSON_01]` |
+  | `organization` | empresa | `[ORG_01]` |
+  | `health` | NHC / CIP / CIE-10 / texto tras etiqueta | `[NHC_01]` / `[CIP_01]` / `[ICD10_01]` / `[HEALTH_01]` |
+  | `legal` | expediente y autos / NIG / fecha de nacimiento | `[CASE_01]` / `[NIG_01]` / `[BIRTHDATE_01]` |
+  | `secret` | cualquier secreto | `[SECRET_01]` |
+  | `technical` | IPv4 / ruta de usuario | `[IP_01]` / `[USERNAME_01]` |
+
+  En `password=`/`token=` solo se sustituye el valor, no la clave. En las rutas de usuario solo se sustituye el nombre de usuario: `C:\Users\[USERNAME_01]\Documents`.
+- **No se usan hashes** del valor como token. Si en el futuro hace falta, será con HMAC-SHA256 y una clave secreta, nunca con un hash sin clave.
+
+## Mapa (modo seudonimizar)
+
+- Contenido: `token → { value, kind, category }`, más metadatos (versión y fecha).
+- Se serializa en JSON y se cifra con el crate `age`, con una frase de contraseña (scrypt).
+- En modo anonimizar, el mapa solo existe en memoria y se descarta al acabar.
+
+## Extracción
+
+- **docx**: `zip` + `quick-xml`. Párrafos, títulos (convertidos a `#`), listas (`-`) y tablas (en Markdown), además de cabeceras, pies de página y notas.
+- **xlsx**: `calamine`. Una sección `## <nombre de la hoja>` por hoja, con su tabla en Markdown.
+- **pdf**: evaluar `pdf-extract` (Rust puro) frente a `pdfium-render`. En esta fase hay que dar prioridad a no tener dependencias del sistema. Si un PDF no tiene texto, se registra en el informe como `needs OCR`.
+- **csv/tsv**: detectar automáticamente el separador (`,` `;` `\t`) y la codificación (UTF-8 con o sin BOM, o Windows-1252), y convertirlo en una tabla Markdown.
+- **Normalización**: saltos de línea a LF, eliminar los caracteres de anchura cero y reducir las líneas en blanco consecutivas.
+- **Límites contra zip bombs**: máximo 2000 entradas, 60 MB por entrada y 150 MB descomprimidos en total.
+- Si un fichero falla (formato no soportado, corrupto o bloqueado), **no se detiene la ejecución**: se registra en el informe y se sigue con el siguiente.
+
+## Informe
+
+El informe sirve para que el usuario sepa qué se ha hecho, qué tiene que revisar y qué ha fallado, **sin que el propio informe contenga datos personales**. Puede acabar subido al LLM junto con el resto de la salida, así que nunca incluye valores detectados ni rutas de usuario completas.
+
+### Secciones
+
+1. **Encabezado**:
+   - versión de la herramienta, fecha y hora;
+   - modo (`anonymize` o `pseudonymize`) y opciones usadas;
+   - entradas, con rutas relativas al directorio desde donde se ejecuta y sin el nombre de usuario;
+   - si hay mapa, se indica que se ha usado, **pero no su ruta**.
+2. **Resumen**:
+   - ficheros procesados, omitidos, fallidos y pendientes de OCR;
+   - detecciones por categoría;
+   - número de entidades distintas (por ejemplo, «14 personas distintas en 9 ficheros»).
+3. **Revisar** (va arriba, porque es lo importante):
+   - **Detecciones dudosas no sustituidas**. Para cada una: fichero, línea y columna **en el texto extraído**, categoría, motivo (por ejemplo, `low score: 2/4, no title or label`) y un fragmento de contexto en el que el valor dudoso aparece como `«?»`. La ubicación permite al usuario abrir el original y decidir.
+   - **Avisos de categorías especiales**: si se han detectado datos de salud, se avisa de que son una categoría especial del art. 9 RGPD y conviene revisar el texto libre del documento.
+   - **Ficheros sin ninguna detección**. No es un error, pero un informe médico o un contrato sin detecciones es sospechoso: suele ser señal de un PDF escaneado o de un formato mal extraído.
+4. **Detalle por fichero**: una tabla con la entrada (ruta relativa), la salida, el estado (`ok`, `failed`, `needs OCR`, `skipped`, `renamed`) y el número de detecciones por categoría.
+5. **Errores y omisiones**: el fichero y el motivo, como formato no soportado, fichero corrupto, bloqueado por otro programa, límite de tamaño superado o PDF sin texto.
+6. **Renombrados**: colisiones resueltas con sufijo (`contract.docx` → `contract-2.md`).
+7. **Aviso final**: la herramienta reduce el riesgo, pero no garantiza la anonimización; hay que revisar los documentos antes de compartirlos.
+
+### Ejemplo
+
+```markdown
+# Nemo report
+
+- Version: 0.1.0 · 2026-11-28 14:53
+- Mode: pseudonymize (map used)
+- Inputs: docs/, invoice.pdf
+
+## Summary
+
+| Files | Count |
+|---|---|
+| Processed | 18 |
+| Failed | 1 |
+| Needs OCR | 2 |
+
+| Category | Detections | Distinct |
+|---|---|---|
+| person | 57 | 14 |
+| identity | 23 | 11 |
+| contact | 31 | 12 |
+| health | 6 | 6 |
+
+## Needs review
+
+### Uncertain detections (not replaced)
+
+| File | Line:Col | Category | Reason | Context |
+|---|---|---|---|---|
+| docs/report-03.md | 12:31 | person | low score: 2/4, no title or label | "…visited by «?» on Monday…" |
+
+### Special categories
+
+- Health data detected in 4 files (art. 9 GDPR). Review free text.
+
+### Files without detections
+
+- docs/scan-2024.pdf (possibly scanned)
+
+## Files
+
+| Input | Output | Status | person | identity | contact | health |
+|---|---|---|---|---|---|---|
+| docs/contract.docx | docs/contract.md | ok | 4 | 2 | 3 | 0 |
+
+## Errors
+
+- docs/old.doc: unsupported format (.doc). Save as .docx.
+
+---
+This tool reduces risk but does not guarantee anonymization. Review documents before sharing them.
+```
+
+### Terminal
+
+Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría), el número de detecciones dudosas y la ruta del informe. Con `--verbose`, muestra también el progreso de cada fichero, igualmente sin mostrar ningún valor.
+
+## Actualizaciones
+
+- **Publicación**: cada versión se publica en GitHub Releases mediante `cargo-dist`, que genera:
+  - los ejecutables para Windows, macOS y Linux;
+  - los instaladores;
+  - la fórmula de Homebrew (en un *tap* propio);
+  - el manifiesto para winget.
+  
+  El usuario puede actualizar con `brew upgrade` o `winget upgrade`.
+- **`nemo update`**: comando propio con el crate `self_update` que:
+  1. consulta la última versión en GitHub Releases;
+  2. descarga el ejecutable de su plataforma;
+  3. **verifica la firma** (minisign o zipsign, con la clave pública incrustada en el binario);
+  4. solo entonces sustituye el ejecutable actual.
+  
+  Si la firma no es válida, aborta sin tocar nada.
+- `--check` solo informa de si hay una versión nueva, sin descargar nada.
+- **Nunca se comprueban versiones automáticamente**: ni al arrancar ni al ejecutar `process` o `revert`. El comando `update` solo envía la petición de versión a GitHub; nunca envía datos de documentos ni del sistema.
+- Si la herramienta se instaló con un gestor de paquetes (Homebrew o winget), `update` lo detecta y recomienda usar ese gestor, para no dejar la instalación desincronizada.
+- **Más adelante**: el modelo NER y los diccionarios tendrán una versión propia, independiente del ejecutable, para poder actualizarlos por separado.
+
+## Requisitos no funcionales
+
+- Multiplataforma: Windows, macOS y Linux. Se compila un ejecutable para cada uno.
+- Rutas: compatibles con Windows (separador `\`, tildes y espacios, más de 260 caracteres) y con sistemas de ficheros que no distinguen mayúsculas. Si dos ficheros de salida coinciden sin tener en cuenta las mayúsculas, se añade un sufijo.
+- Sin telemetría. Sin red, salvo el comando `update`. Nunca se escribe fuera de `--output` y `--map`.
+- Ni los logs (`--verbose`) ni el informe muestran **nunca** valores detectados, solo tipos, recuentos y ubicaciones.
+
+## Tests
+
+- Fixtures en `tests/fixtures/` con **datos ficticios**: DNI, NIE e IBAN inventados pero válidos, nombres y direcciones inventados.
+- Tests unitarios por validador, con casos válidos e inválidos, y por regla.
+- Tests de integración: ejecutar `process` sobre las fixtures y comparar la salida con unos ficheros esperados (tests de snapshot con `insta`).
+- Test de ida y vuelta: `process --pseudonymize` seguido de `revert` debe devolver el texto extraído original **una vez normalizado** (minúsculas, sin acentos). El mapa guarda una sola forma por token (la primera que aparece), así que «JUAN PEREZ» puede volver como «Juan Pérez».
+- Tests de entrada y salida:
+  - un fichero suelto hacia un directorio;
+  - un fichero suelto hacia un `.md` concreto;
+  - varios directorios;
+  - una mezcla de ficheros y directorios;
+  - colisiones de nombre, incluidas las que solo difieren en mayúsculas;
+  - rechazo de rutas anidadas y de una salida `.md` con varias entradas.
+- Test del informe: ningún valor de las fixtures (DNI, nombres, emails…) puede aparecer en `report.md`.
+- Test de cancelación: si se cancela a mitad de un directorio, no debe quedar ningún fichero de salida escrito a medias.
+- Test de red: comprobar que `process` y `revert` no abren ninguna conexión. Basta con que el código de red solo exista en el módulo de `update` y que una feature de Cargo permita compilar sin él.
+- Test de actualización: un binario con una firma inválida debe rechazarse.
+- CI en GitHub Actions con una matriz `ubuntu-latest`, `macos-latest` y `windows-latest`: `cargo fmt --check`, `cargo clippy -D warnings` y `cargo test`.
+
+## Ideas para el futuro
+
+**No forman parte del alcance actual. No hay que implementarlas ni preparar código específico para ellas.** Se listan solo para tenerlas en cuenta en el diseño general:
+
+- **NER local con ONNX** (`ort` + `tokenizers`) para detectar nombres, organizaciones y lugares que las reglas no detectan.
+- **Reversión exacta**: guardar en el mapa todas las formas originales de cada valor (por ejemplo, con tokens de variante como `[PERSON_01.2]`) para que `revert` devuelva el texto exacto.
+- **Generalización (`--generalize`)**, desactivada por defecto:
+  - en texto libre: edades a rangos, municipios a comarca o provincia, fechas a mes o año;
+  - en tablas: k-anonimato;
+  - configuración por columnas con `--columns rules.toml`.
+- **OCR** para PDF escaneados e imágenes (preferiblemente `ocrs`, en Rust puro).
+- **Interfaz gráfica con Slint**, sobre la misma API de `core`, con revisión de los casos dudosos antes de exportar.
+- **Salida en Word (.docx)** que conserve la maqueta del original, como alternativa a Markdown cuando el destino es una persona y no un LLM.
+- **Revisión con un LLM local** (por ejemplo, vía Ollama) como segunda pasada para buscar datos personales que se hayan escapado. Nunca con un LLM remoto.
+- **Versiones propias para el modelo NER y los diccionarios**, que se puedan actualizar sin cambiar de versión del ejecutable.
+- **Traducción de los mensajes y del informe** (castellano, catalán) con un sistema de i18n. Por defecto, en inglés.
