@@ -13,7 +13,8 @@
 //! Known limitation: `lopdf` inflates streams without a size limit, so a PDF
 //! built to decompress to gigabytes can exhaust memory, which no in-process
 //! guard can catch. Callers that process untrusted batches should extract
-//! PDFs in a separate, memory-limited process.
+//! PDFs in a separate process with a time limit and a cap on its output (the
+//! CLI does).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 

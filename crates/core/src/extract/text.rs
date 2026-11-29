@@ -6,7 +6,7 @@ use super::{ExtractError, Format, table};
 
 /// Characters that are invisible but can split words and hide values:
 /// zero-width characters and the soft hyphen.
-const ZERO_WIDTH: &[char] = &[
+const INVISIBLE_CHARS: &[char] = &[
     '\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}', '\u{AD}',
 ];
 /// Records sampled to choose the CSV separator.
@@ -35,7 +35,10 @@ pub(crate) fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut blank_run = 0;
     for line in text.split('\n') {
-        let line: String = line.chars().filter(|c| !ZERO_WIDTH.contains(c)).collect();
+        let line: String = line
+            .chars()
+            .filter(|c| !INVISIBLE_CHARS.contains(c))
+            .collect();
         if line.trim().is_empty() {
             blank_run += 1;
             if blank_run == 1 && !out.is_empty() {

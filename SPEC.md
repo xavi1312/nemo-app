@@ -175,7 +175,7 @@ Reglas generales:
 - **Ficheros protegidos**: un docx o xlsx con contraseña (contenedor OLE en vez de zip) se registra como protegido.
 - **Límites**: se cuentan los bytes realmente descomprimidos, nunca los que declara la cabecera del zip. En xlsx se comprueban todas las entradas antes de que `calamine` las abra.
 - **Privacidad de los mensajes**: los errores de extracción solo dicen el tipo de fallo, nunca contenido del documento. La CLI no debe instalar un logger que reenvíe los logs de las dependencias, y debe silenciar el mensaje de los *panics* atrapados, porque ambos podrían incluir texto del documento.
-- **Limitación conocida (bombas PDF)**: `lopdf` descomprime los flujos del PDF sin límite de tamaño, así que un PDF preparado para inflarse a varios GB puede agotar la memoria. Un fallo de memoria aborta el proceso y no se puede atrapar dentro de él. En la fase 5, la CLI extraerá cada PDF en un proceso hijo con memoria limitada: si revienta, solo muere ese proceso y el fichero se registra como fallido.
+- **Limitación conocida (bombas PDF)**: `lopdf` descomprime los flujos del PDF sin límite de tamaño, así que un PDF preparado para inflarse a varios GB puede agotar la memoria. Un fallo de memoria aborta el proceso y no se puede atrapar dentro de él. Por eso la CLI extrae cada PDF en un proceso hijo (ver «Decisiones de la CLI»): si revienta, solo muere ese proceso y el fichero se registra como fallido.
 
 ## Informe
 
@@ -263,9 +263,11 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
 ### Decisiones de la CLI
 
 - **Códigos de salida**: un argumento incorrecto también sale con `1` (no con el `2` que usa `clap` por defecto, que aquí significa «completado con problemas»). Los ficheros omitidos por formato no soportado no cuentan como problema: solo los fallidos y los pendientes de OCR dan `2`.
-- **PDF en un proceso aparte**: cada PDF se extrae con `nemo extract-worker <ruta>` (subcomando oculto). Si el proceso hijo revienta o tarda más de 5 minutos, solo muere él y el fichero se registra como fallido. No se fija un límite duro de memoria (no es portable entre sistemas); el aislamiento y el tiempo máximo evitan que un PDF hostil tumbe la ejecución entera. El hijo descarta su stderr y silencia sus *panics*.
+- **PDF en un proceso aparte**: cada PDF se extrae con `nemo extract-worker <ruta>` (subcomando oculto). Si el proceso hijo revienta, tarda más de 5 minutos o produce más de 64 MiB de texto, se detiene y el fichero se registra como fallido; el límite de texto evita que el proceso padre se quede sin memoria con un PDF que se infla a un texto enorme. No se fija un límite duro de memoria en el hijo (no es portable entre sistemas). El hijo descarta su stderr y silencia sus *panics*.
 - **Panics**: la CLI instala un *panic hook* que solo dice que ha habido un error interno, sin el mensaje, que podría citar contenido del documento. No se instala ningún logger.
-- **Ctrl+C**: cancela entre ficheros (o entre páginas de un PDF), termina de escribir el fichero en curso y sale con `130` sin escribir informe.
+- **Ctrl+C**: el primero cancela entre ficheros (o entre páginas de un PDF), termina de escribir el fichero en curso y sale con `130` sin escribir informe. Un segundo Ctrl+C sale en el acto con `130`; como las salidas se escriben de forma atómica, no queda ninguna a medias (como mucho, un fichero temporal oculto).
+- **Errores de escritura**: si no se puede escribir la salida de un fichero (disco lleno, permisos, un fichero que ocupa el lugar de una carpeta), ese fichero se registra como fallido y se sigue con los demás. Los ficheros temporales usan un nombre corto (`.nemo-<pid>-<n>.tmp`) para no superar el límite de longitud de nombre aunque la salida tenga un nombre muy largo.
+- **El informe nunca sustituye una entrada**: si la ruta del informe coincide con un fichero de entrada, se rechaza la ejecución, también con `--force`.
 - **Informe**: la fecha se escribe en UTC. La cabecera indica las opciones usadas (`--force`, `--verbose`) y las entradas tal como se pasaron, relativas al directorio de trabajo. En «Errores» también se avisa de las páginas o hojas que no se pudieron leer.
 - **Progreso**: en una terminal se muestra una barra en stderr; con `--verbose`, una línea por fichero con el número de sustituciones y de dudosas. Los nombres de los ficheros sí aparecen (igual que en el informe), nunca los valores detectados.
 ## Actualizaciones

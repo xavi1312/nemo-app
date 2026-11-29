@@ -53,7 +53,17 @@ fn process(
     sink: &dyn ProgressSink,
     cancel: &CancellationToken,
 ) -> Result<Report, RunError> {
-    let plan = plan(inputs, &s.path("anon"), &s.0, false).expect("plans");
+    process_with(s, inputs, sink, cancel, false)
+}
+
+fn process_with(
+    s: &Sandbox,
+    inputs: &[PathBuf],
+    sink: &dyn ProgressSink,
+    cancel: &CancellationToken,
+    force: bool,
+) -> Result<Report, RunError> {
+    let plan = plan(inputs, &s.path("anon"), &s.0, force).expect("plans");
     let detector = Detector::new().expect("detector");
     let mut map = TokenMap::new();
     run(&plan, &detector, &mut map, &extract_file, cancel, sink)
@@ -288,4 +298,39 @@ fn empty_pdf() -> Vec<u8> {
         .as_bytes(),
     );
     out
+}
+
+#[test]
+fn a_file_that_cannot_be_written_fails_alone() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"uno");
+    s.write("docs/sub/b.txt", b"dos");
+    s.write("docs/z.txt", b"tres");
+    // A file where the output needs a directory makes that one write fail.
+    s.write("anon/sub", b"in the way");
+    let report = process_with(
+        &s,
+        &[s.path("docs")],
+        &NoProgress,
+        &CancellationToken::new(),
+        true,
+    )
+    .expect("the run goes on");
+    assert!(matches!(
+        file(&report, "docs/sub/b.txt").status,
+        FileStatus::Failed { .. }
+    ));
+    assert_eq!(s.read("anon/z.md"), "tres\n");
+    assert!(report.has_problems());
+}
+
+#[test]
+fn very_long_file_names_can_still_be_written() {
+    // The temporary file name must not be longer than the output name.
+    let s = Sandbox::new();
+    // 250 + ".txt" fits the usual 255-byte limit; a longer temp name would not.
+    let name = format!("docs/{}.txt", "n".repeat(250));
+    s.write(&name, b"hola");
+    let report = process_dir(&s);
+    assert_eq!(report.files[0].status, FileStatus::Ok);
 }

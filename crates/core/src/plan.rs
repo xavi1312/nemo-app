@@ -86,6 +86,13 @@ pub fn plan(
     } else {
         output.join(REPORT_FILE)
     };
+    // Writing the report must never replace an input, even with `force`.
+    if let Some(input) = inputs.iter().find(|i| **i == report_path) {
+        return Err(PlanError::Nested {
+            output: report_path,
+            input: input.clone(),
+        });
+    }
     if !force {
         check_not_overwriting(&output, &report_path, markdown)?;
     }

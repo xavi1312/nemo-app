@@ -40,19 +40,13 @@ pub fn render(report: &Report, header: &Header) -> String {
 }
 
 fn summary(out: &mut String, report: &Report) {
-    let count = |f: fn(&FileStatus) -> bool| report.files.iter().filter(|r| f(&r.status)).count();
+    let counts = report.status_counts();
     out.push_str("\n## Summary\n\n| Files | Count |\n|---|---|\n");
     let rows = [
-        (
-            "Processed",
-            count(|s| matches!(s, FileStatus::Ok | FileStatus::Renamed)),
-        ),
-        (
-            "Skipped",
-            count(|s| matches!(s, FileStatus::Skipped { .. })),
-        ),
-        ("Failed", count(|s| matches!(s, FileStatus::Failed { .. }))),
-        ("Needs OCR", count(|s| matches!(s, FileStatus::NeedsOcr))),
+        ("Processed", counts.processed),
+        ("Skipped", counts.skipped),
+        ("Failed", counts.failed),
+        ("Needs OCR", counts.needs_ocr),
     ];
     for (label, n) in rows {
         let _ = writeln!(out, "| {label} | {n} |");
@@ -128,11 +122,7 @@ fn review(out: &mut String, report: &Report) {
     let empty: Vec<&FileReport> = report
         .files
         .iter()
-        .filter(|f| {
-            matches!(f.status, FileStatus::Ok | FileStatus::Renamed)
-                && f.counts.is_empty()
-                && f.uncertain.is_empty()
-        })
+        .filter(|f| f.status.is_processed() && f.counts.is_empty() && f.uncertain.is_empty())
         .collect();
     if empty.is_empty() {
         out.push_str("None.\n");
@@ -243,15 +233,15 @@ fn status(status: &FileStatus) -> &'static str {
 
 /// Short summary for the terminal: counts only, never values.
 pub fn terminal_summary(report: &Report, report_path: &str) -> String {
-    let count = |f: fn(&FileStatus) -> bool| report.files.iter().filter(|r| f(&r.status)).count();
-    let processed = count(|s| matches!(s, FileStatus::Ok | FileStatus::Renamed));
-    let failed = count(|s| matches!(s, FileStatus::Failed { .. }));
-    let ocr = count(|s| matches!(s, FileStatus::NeedsOcr));
-    let skipped = count(|s| matches!(s, FileStatus::Skipped { .. }));
+    let counts = report.status_counts();
     let mut out = format!(
-        "Processed {processed} of {} {}: {failed} failed, {ocr} need OCR, {skipped} skipped.\n",
+        "Processed {} of {} {}: {} failed, {} need OCR, {} skipped.\n",
+        counts.processed,
         report.files.len(),
-        plural(report.files.len(), "file", "files")
+        plural(report.files.len(), "file", "files"),
+        counts.failed,
+        counts.needs_ocr,
+        counts.skipped
     );
     let detections: BTreeMap<Category, usize> = report.detections();
     if detections.is_empty() {

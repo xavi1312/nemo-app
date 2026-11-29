@@ -258,3 +258,14 @@ fn inputs_outside_the_base_are_shown_relative_without_the_home() {
     let plan = plan(&[input], &s.path("anon"), &base, false).expect("plans");
     assert_eq!(slash(&plan.files[0].relative_input), "../far/away/a.txt");
 }
+
+#[test]
+fn an_input_that_is_the_report_path_is_rejected() {
+    // With --force, writing the report would destroy this input.
+    let s = Sandbox::new();
+    let input = s.file("out.report.md");
+    assert!(matches!(
+        run(&s, &[input], "out.md", true),
+        Err(PlanError::Nested { .. })
+    ));
+}

@@ -34,9 +34,20 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     let cancel = CancellationToken::new();
     {
         let cancel = cancel.clone();
-        // Ctrl+C asks the run to stop between files; outputs already being
-        // written are finished, the rest are not touched.
-        ctrlc::set_handler(move || cancel.cancel()).context("cannot install the Ctrl+C handler")?;
+        let presses = AtomicUsize::new(0);
+        // The first Ctrl+C asks the run to stop between files: the output in
+        // progress is finished and the rest are not touched. A second one
+        // exits at once; outputs are written atomically, so none is left
+        // half-written (at most a hidden temporary file).
+        ctrlc::set_handler(move || {
+            if presses.fetch_add(1, Ordering::SeqCst) == 0 {
+                cancel.cancel();
+                eprintln!("nemo: stopping after the current file (Ctrl+C again to stop now)");
+            } else {
+                std::process::exit(i32::from(EXIT_CANCELLED));
+            }
+        })
+        .context("cannot install the Ctrl+C handler")?;
     }
 
     let progress = TerminalProgress::new(args.verbose);

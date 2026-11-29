@@ -156,7 +156,8 @@ pub fn extract_file(
 /// the process panic hook, which by default prints it to stderr and may echo
 /// document text: interfaces must install a silent panic hook before
 /// extracting. A PDF built to decompress to gigabytes can still exhaust
-/// memory; batch callers should extract PDFs in a separate process.
+/// memory; batch callers should extract PDFs in a separate process with a
+/// time limit and a cap on its output.
 pub fn extract_bytes(
     format: Format,
     bytes: &[u8],

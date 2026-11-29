@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::detect::{Category, Confidence, Detector, Hit, resolve_overlaps};
 use crate::extract::{ExtractError, Extracted, Format};
@@ -18,6 +19,8 @@ use crate::substitute::{Analysis, TokenMap, analyze_text, apply, token_kind};
 
 /// Characters of context shown on each side of an uncertain hit.
 const CONTEXT_CHARS: usize = 30;
+/// Makes temporary file names unique within the process.
+static TEMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 /// Placeholder for the uncertain value in the context.
 pub const UNCERTAIN_MARK: &str = "«?»";
 
@@ -44,6 +47,20 @@ impl Report {
         self.files
             .iter()
             .any(|f| matches!(f.status, FileStatus::Failed { .. } | FileStatus::NeedsOcr))
+    }
+
+    /// How many files ended in each kind of status.
+    pub fn status_counts(&self) -> StatusCounts {
+        let mut counts = StatusCounts::default();
+        for file in &self.files {
+            match file.status {
+                FileStatus::Ok | FileStatus::Renamed => counts.processed += 1,
+                FileStatus::Skipped { .. } => counts.skipped += 1,
+                FileStatus::Failed { .. } => counts.failed += 1,
+                FileStatus::NeedsOcr => counts.needs_ocr += 1,
+            }
+        }
+        counts
     }
 
     /// Detections replaced in this run, per category.
@@ -77,6 +94,16 @@ pub struct FileReport {
     pub format: Option<Format>,
 }
 
+/// Number of files per kind of status.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StatusCounts {
+    /// Written, with or without a rename.
+    pub processed: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub needs_ocr: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileStatus {
     Ok,
@@ -90,6 +117,13 @@ pub enum FileStatus {
     Failed {
         reason: String,
     },
+}
+
+impl FileStatus {
+    /// True when an output was written (status `ok` or `renamed`).
+    pub fn is_processed(&self) -> bool {
+        matches!(self, Self::Ok | Self::Renamed)
+    }
 }
 
 /// An uncertain detection, located in the extracted text.
@@ -228,7 +262,14 @@ fn process_file(
             return Ok(file);
         }
     };
-    write_atomically(&planned.output, &output.text)?;
+    // A write failure (full disk, permissions, a file in the way) only fails
+    // this file; the run goes on.
+    if let Err(RunError::Write { kind, .. }) = write_atomically(&planned.output, &output.text) {
+        file.status = FileStatus::Failed {
+            reason: format!("cannot write the output ({kind})"),
+        };
+        return Ok(file);
+    }
 
     used_tokens.extend(output.tokens);
     file.counts = output.counts;
@@ -269,9 +310,10 @@ pub fn write_atomically(path: &Path, content: &str) -> Result<(), RunError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(error)?;
     }
-    let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
-    tmp_name.push(".nemo-tmp");
-    let tmp = path.with_file_name(tmp_name);
+    // A short, unique name: appending to the output name could exceed the
+    // file system's name length limit when the output name is already long.
+    let n = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(".nemo-{}-{n}.tmp", std::process::id()));
     let result = (|| {
         let mut file = fs::File::create(&tmp)?;
         file.write_all(content.as_bytes())?;
