@@ -61,6 +61,10 @@ pub struct Hit {
     pub rule_id: &'static str,
     pub category: Category,
     pub confidence: Confidence,
+    /// Why an uncertain (`Low`) hit was not replaced, for the review report:
+    /// `low score: 2/4, no title or label`, `checksum failed: dni`. Never
+    /// contains the detected value. `None` for replaceable hits.
+    pub reason: Option<String>,
 }
 
 /// Errors raised while building the detection rules.
@@ -170,6 +174,8 @@ impl Rule {
                 rule_id: self.spec.id,
                 category: self.spec.category,
                 confidence,
+                reason: (confidence == Confidence::Low)
+                    .then(|| format!("checksum failed: {}", self.spec.id)),
             })
         })
     }

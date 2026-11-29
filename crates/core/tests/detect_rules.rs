@@ -411,3 +411,17 @@ fn user_path() {
     assert_detects("/Users/jdoe/Desktop", "user_path", "jdoe");
     assert_not_detected("/usr/local/bin", "user_path");
 }
+
+#[test]
+fn uncertain_identifiers_explain_the_failed_checksum() {
+    let hit = detect("con DNI 12345678A")
+        .into_iter()
+        .find(|h| h.rule_id == "dni")
+        .expect("dni hit");
+    assert_eq!(hit.reason.as_deref(), Some("checksum failed: dni"));
+    let valid = detect("con DNI 12345678Z")
+        .into_iter()
+        .find(|h| h.rule_id == "dni")
+        .expect("dni hit");
+    assert_eq!(valid.reason, None);
+}

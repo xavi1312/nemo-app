@@ -293,3 +293,31 @@ fn geographic_surnames_still_count_as_surnames() {
     );
     assert_person("Lo firmó Ana Sierra ayer", "Ana Sierra", Confidence::Medium);
 }
+
+fn reason_of(text: &str, value: &str) -> Option<String> {
+    detect(text)
+        .into_iter()
+        .find(|h| h.value == value)
+        .and_then(|h| h.reason)
+}
+
+#[test]
+fn uncertain_names_explain_their_score() {
+    assert_eq!(
+        reason_of("ayer vino Juan a la oficina", "Juan").as_deref(),
+        Some("low score: 2/4, no title or label")
+    );
+    assert_eq!(
+        reason_of("el Sr. Zorbaldo llegó", "Zorbaldo").as_deref(),
+        Some("low score: 3/4")
+    );
+    assert_eq!(
+        reason_of("Llamó Juan Pérez ayer", "Llamó").as_deref(),
+        Some("left out of the name that follows it")
+    );
+}
+
+#[test]
+fn replaced_names_have_no_reason() {
+    assert_eq!(reason_of("Lo firmó Juan Pérez ayer.", "Juan Pérez"), None);
+}

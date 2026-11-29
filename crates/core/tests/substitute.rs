@@ -162,6 +162,7 @@ fn a_manual_hit_overlapping_others_is_resolved() {
         rule_id: "phone_es",
         category: Category::Contact,
         confidence: Confidence::High,
+        reason: None,
     });
     let out = apply(&analysis, &mut TokenMap::new()).expect("valid analysis");
     assert_eq!(out.text, "llamar al [PHONE_01]");
@@ -178,6 +179,7 @@ fn an_invalid_span_is_an_error() {
             rule_id: "person_name",
             category: Category::Person,
             confidence: Confidence::High,
+            reason: None,
         }],
     };
     let err = apply(&analysis, &mut TokenMap::new()).expect_err("span splits a character");

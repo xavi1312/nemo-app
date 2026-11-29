@@ -98,6 +98,7 @@ mod tests {
             rule_id,
             category: Category::Identity,
             confidence,
+            reason: None,
         }
     }
 
@@ -214,6 +215,7 @@ mod tests {
                 } else {
                     Confidence::Medium
                 },
+                reason: None,
             })
             .collect();
         // A quadratic scan would need ~10^10 comparisons; the loose bound only

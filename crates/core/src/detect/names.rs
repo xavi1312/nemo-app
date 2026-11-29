@@ -284,10 +284,24 @@ impl NameDetector {
             return None;
         }
         // Too long to be a single name: report it for review, never drop it.
-        let confidence = if score >= NAME_THRESHOLD && words.len() <= MAX_NAME_WORDS {
-            Confidence::Medium
+        let too_long = words.len() > MAX_NAME_WORDS;
+        let (confidence, reason) = if too_long {
+            (
+                Confidence::Low,
+                Some("too many words for one name".to_owned()),
+            )
+        } else if score < NAME_THRESHOLD {
+            let context = if title.is_none() && !has_label {
+                ", no title or label"
+            } else {
+                ""
+            };
+            (
+                Confidence::Low,
+                Some(format!("low score: {score}/{NAME_THRESHOLD}{context}")),
+            )
         } else {
-            Confidence::Low
+            (Confidence::Medium, None)
         };
         let hit = Hit {
             start: first.start,
@@ -296,6 +310,7 @@ impl NameDetector {
             rule_id: RULE_ID,
             category: Category::Person,
             confidence,
+            reason,
         };
         Some((hit, has_label))
     }
@@ -318,6 +333,7 @@ fn uncertain_person(text: &str, first: &Token<'_>, last: &Token<'_>) -> Hit {
         rule_id: RULE_ID,
         category: Category::Person,
         confidence: Confidence::Low,
+        reason: Some("left out of the name that follows it".to_owned()),
     }
 }
 
