@@ -29,7 +29,10 @@ const MAX_SIGNATURE_BYTES: u64 = 8 * 1024;
 const MAX_BINARY_BYTES: u64 = 200 * 1024 * 1024;
 /// Largest release metadata response accepted.
 const MAX_METADATA_BYTES: u64 = 1024 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(60);
+/// Time allowed to open a connection.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Time allowed for a whole request, long enough for a slow archive download.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// Target triple this executable was built for.
 const TARGET: &str = env!("NEMO_TARGET");
@@ -84,7 +87,12 @@ fn execute(check_only: bool) -> anyhow::Result<()> {
     let signature = download(&agent, signature_url, MAX_SIGNATURE_BYTES)?;
     let signature =
         String::from_utf8(signature).map_err(|_| anyhow!("the signature file is not text"))?;
-    verify(&archive, &signature, RELEASE_PUBLIC_KEY)?;
+    verify(
+        &archive,
+        &signature,
+        RELEASE_PUBLIC_KEY,
+        &signed_comment(&release.tag_name, &name),
+    )?;
 
     let binary = extract_binary(&name, &archive)?;
     replace_executable(&exe, &binary)?;
@@ -153,15 +161,32 @@ fn archive_name(target: &str) -> anyhow::Result<String> {
     Ok(format!("{PACKAGE}-{target}.{extension}"))
 }
 
+/// Trusted comment each release signature must carry: it binds the signature
+/// to one release and one archive, so an older signed archive cannot be
+/// passed off as the latest one. The signing job uses the same format.
+fn signed_comment(tag: &str, archive: &str) -> String {
+    format!("{PACKAGE} {tag} {archive}")
+}
+
 /// Checks `data` against a minisign signature made with `public_key_base64`.
-fn verify(data: &[u8], signature: &str, public_key_base64: &str) -> anyhow::Result<()> {
+fn verify(
+    data: &[u8],
+    signature: &str,
+    public_key_base64: &str,
+    expected_comment: &str,
+) -> anyhow::Result<()> {
     let key = minisign_verify::PublicKey::from_base64(public_key_base64)
         .map_err(|_| anyhow!("the embedded release key is invalid"))?;
     let signature = minisign_verify::Signature::decode(signature)
         .map_err(|_| anyhow!("the release signature is malformed"))?;
     key.verify(data, &signature, false).map_err(|_| {
         anyhow!("the release signature does not match; the download was not installed")
-    })
+    })?;
+    // The trusted comment is covered by the signature verified above.
+    if signature.trusted_comment() != expected_comment {
+        bail!("the signature belongs to another release; the download was not installed");
+    }
+    Ok(())
 }
 
 /// Takes the `nemo` executable out of a release archive.
@@ -288,7 +313,8 @@ fn asset_url<'a>(release: &'a Release, name: &str) -> anyhow::Result<&'a str> {
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_global(Some(TIMEOUT))
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_global(Some(REQUEST_TIMEOUT))
         .user_agent(concat!("nemo/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
@@ -331,25 +357,42 @@ mod tests {
         minisign::KeyPair::generate_unencrypted_keypair().expect("keypair")
     }
 
+    const COMMENT: &str = "nemo-cli v9.9.9 nemo-cli-x86_64-unknown-linux-gnu.tar.xz";
+
     fn sign(keys: &minisign::KeyPair, data: &[u8]) -> String {
-        minisign::sign(Some(&keys.pk), &keys.sk, Cursor::new(data), None, None)
-            .expect("signs")
-            .into_string()
+        sign_with_comment(keys, data, COMMENT)
+    }
+
+    fn sign_with_comment(keys: &minisign::KeyPair, data: &[u8], comment: &str) -> String {
+        minisign::sign(
+            Some(&keys.pk),
+            &keys.sk,
+            Cursor::new(data),
+            Some(comment),
+            None,
+        )
+        .expect("signs")
+        .into_string()
     }
 
     #[test]
     fn a_valid_signature_is_accepted() {
         let keys = keypair();
         let data = b"release archive";
-        assert!(verify(data, &sign(&keys, data), &keys.pk.to_base64()).is_ok());
+        assert!(verify(data, &sign(&keys, data), &keys.pk.to_base64(), COMMENT).is_ok());
     }
 
     #[test]
     fn a_tampered_archive_is_rejected() {
         let keys = keypair();
         let signature = sign(&keys, b"release archive");
-        let err =
-            verify(b"release archive!", &signature, &keys.pk.to_base64()).expect_err("rejected");
+        let err = verify(
+            b"release archive!",
+            &signature,
+            &keys.pk.to_base64(),
+            COMMENT,
+        )
+        .expect_err("rejected");
         assert!(err.to_string().contains("does not match"), "{err}");
     }
 
@@ -357,14 +400,44 @@ mod tests {
     fn a_signature_from_another_key_is_rejected() {
         let signer = keypair();
         let data = b"release archive";
-        assert!(verify(data, &sign(&signer, data), &keypair().pk.to_base64()).is_err());
+        assert!(
+            verify(
+                data,
+                &sign(&signer, data),
+                &keypair().pk.to_base64(),
+                COMMENT
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_signature_for_another_release_is_rejected() {
+        // A validly signed older archive must not be accepted as the latest one.
+        let keys = keypair();
+        let data = b"release archive";
+        let old = sign_with_comment(
+            &keys,
+            data,
+            "nemo-cli v0.1.0 nemo-cli-x86_64-unknown-linux-gnu.tar.xz",
+        );
+        let err = verify(data, &old, &keys.pk.to_base64(), COMMENT).expect_err("rejected");
+        assert!(err.to_string().contains("another release"), "{err}");
+    }
+
+    #[test]
+    fn the_expected_comment_names_the_tag_and_the_archive() {
+        assert_eq!(
+            signed_comment("v9.9.9", "nemo-cli-x86_64-unknown-linux-gnu.tar.xz"),
+            COMMENT
+        );
     }
 
     #[test]
     fn garbage_signatures_and_keys_are_rejected() {
         let keys = keypair();
-        assert!(verify(b"x", "not a signature", &keys.pk.to_base64()).is_err());
-        assert!(verify(b"x", &sign(&keys, b"x"), "not a key").is_err());
+        assert!(verify(b"x", "not a signature", &keys.pk.to_base64(), COMMENT).is_err());
+        assert!(verify(b"x", &sign(&keys, b"x"), "not a key", COMMENT).is_err());
     }
 
     #[test]

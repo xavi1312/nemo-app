@@ -38,6 +38,9 @@ jobs:
       - name: Test
         # Run every test binary even if one fails, to see all failures at once.
         run: cargo test --workspace --no-fail-fast
+      - name: Lint without the updater
+        if: runner.os == 'Linux'
+        run: cargo clippy -p nemo-cli --no-default-features --all-targets -- -D warnings
       - name: Network isolation
         # Only the `updater` feature of the CLI may pull in network crates.
         if: runner.os == 'Linux'
