@@ -4,6 +4,7 @@
 //! characters and no runs of blank lines.
 
 mod docx;
+mod pdf;
 mod table;
 mod text;
 mod xlsx;
@@ -24,6 +25,7 @@ pub enum Format {
     Json,
     Docx,
     Xlsx,
+    Pdf,
 }
 
 impl Format {
@@ -38,6 +40,7 @@ impl Format {
             "json" => Self::Json,
             "docx" => Self::Docx,
             "xlsx" => Self::Xlsx,
+            "pdf" => Self::Pdf,
             _ => return None,
         };
         Some(format)
@@ -53,6 +56,7 @@ impl Format {
             Self::Json => "json",
             Self::Docx => "docx",
             Self::Xlsx => "xlsx",
+            Self::Pdf => "pdf",
         }
     }
 }
@@ -126,20 +130,21 @@ pub fn extract_bytes(
     format: Format,
     bytes: &[u8],
     cancel: &CancellationToken,
-    _progress: &dyn ProgressSink,
+    progress: &dyn ProgressSink,
 ) -> Result<Extracted, ExtractError> {
     if cancel.is_cancelled() {
         return Err(ExtractError::Cancelled);
     }
-    let text = match format {
-        Format::Txt | Format::Markdown => text::decode(bytes),
-        Format::Csv | Format::Tsv => text::delimited(bytes, format),
-        Format::Json => text::json(bytes)?,
-        Format::Docx => docx::extract(bytes)?,
-        Format::Xlsx => xlsx::extract(bytes)?,
+    let (text, needs_ocr) = match format {
+        Format::Txt | Format::Markdown => (text::decode(bytes), false),
+        Format::Csv | Format::Tsv => (text::delimited(bytes, format), false),
+        Format::Json => (text::json(bytes)?, false),
+        Format::Docx => (docx::extract(bytes)?, false),
+        Format::Xlsx => (xlsx::extract(bytes)?, false),
+        Format::Pdf => pdf::extract(bytes, cancel, progress)?,
     };
     Ok(Extracted {
         text: text::normalize(&text),
-        needs_ocr: false,
+        needs_ocr,
     })
 }
