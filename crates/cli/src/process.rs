@@ -156,7 +156,7 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     let report_path = relative_to(&plan.report_path, &cwd);
     print!(
         "{}",
-        report::terminal_summary(&report, &report_path.to_string_lossy())
+        report::terminal_summary(&report, &slashed(&report_path))
     );
     Ok(if report.has_problems() {
         ExitCode::from(EXIT_PROBLEMS)
@@ -281,6 +281,11 @@ fn display_input(input: &Path, cwd: &Path) -> String {
     shown
 }
 
+/// A path with `/` separators on every system, as in the report.
+fn slashed(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
 /// Progress on stderr: a bar on a terminal, or one line per file with
 /// `--verbose`. Shows paths and counts, never detected values.
 struct TerminalProgress {
@@ -331,7 +336,7 @@ impl ProgressSink for TerminalProgress {
                 if let Some(bar) = &self.bar {
                     bar.set_length(total as u64);
                     bar.set_position(index as u64 - 1);
-                    bar.set_message(path.to_string_lossy().into_owned());
+                    bar.set_message(slashed(&path));
                 }
             }
             ProgressEvent::FileFinished {
@@ -343,7 +348,7 @@ impl ProgressSink for TerminalProgress {
                     eprintln!(
                         "{} {}: {replaced} replaced, {uncertain} uncertain",
                         self.prefix(),
-                        path.display()
+                        slashed(&path)
                     );
                 }
                 if let Some(bar) = &self.bar {
@@ -352,7 +357,7 @@ impl ProgressSink for TerminalProgress {
             }
             ProgressEvent::FileFailed { path, error } => {
                 if self.verbose {
-                    eprintln!("{} {}: {error}", self.prefix(), path.display());
+                    eprintln!("{} {}: {error}", self.prefix(), slashed(&path));
                 }
                 if let Some(bar) = &self.bar {
                     bar.inc(1);
