@@ -19,7 +19,9 @@ pub use detect::{
 };
 pub use extract::{ExtractError, Extracted, Format, decode_text, extract_bytes, extract_file};
 pub use map_file::{LoadedMap, MapError, load_map, save_map};
-pub use plan::{Plan, PlanError, PlannedFile, REPORT_FILE, collect_files, plan, relative_to};
+pub use plan::{
+    Plan, PlanError, PlannedFile, REPORT_FILE, collect_files, plan, relative_to, resolve_path,
+};
 pub use progress::{CancellationToken, NoProgress, ProgressEvent, ProgressSink};
 pub use run::{
     Extractor, FileReport, FileStatus, Report, RunError, StatusCounts, UNCERTAIN_MARK,

@@ -288,6 +288,14 @@ fn absolute(base: &Path, path: &Path) -> PathBuf {
 }
 
 /// Canonicalizes the longest existing ancestor and appends the rest, so
+/// paths that do not exist yet compare correctly with canonical inputs (on
+/// Windows, canonical paths carry the `\\?\` prefix). Relative paths are
+/// taken from `base`.
+pub fn resolve_path(base: &Path, path: &Path) -> PathBuf {
+    resolve(&absolute(base, path))
+}
+
+/// Canonicalizes the longest existing ancestor and appends the rest, so
 /// paths that do not exist yet compare correctly with canonical inputs.
 fn resolve(path: &Path) -> PathBuf {
     let mut existing = path.to_path_buf();

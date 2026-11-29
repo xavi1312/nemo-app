@@ -33,4 +33,5 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
-        run: cargo test --workspace
+        # Run every test binary even if one fails, to see all failures at once.
+        run: cargo test --workspace --no-fail-fast

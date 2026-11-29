@@ -9,7 +9,7 @@ use anyhow::{Context, anyhow, bail};
 use indicatif::{ProgressBar, ProgressStyle};
 use nemo_core::{
     CancellationToken, Detector, Plan, PlanError, ProgressEvent, ProgressSink, RunError,
-    SecretString, TokenMap, load_map, plan, relative_to, run as run_plan, save_map,
+    SecretString, TokenMap, load_map, plan, relative_to, resolve_path, run as run_plan, save_map,
     write_atomically,
 };
 
@@ -192,7 +192,8 @@ fn on_interrupt(previous_presses: usize, map_pending: bool) -> Interrupt {
 
 /// Loads the map at `map_path`, or prepares a new one if it does not exist.
 fn open_map(map_path: &Path, cwd: &Path, plan: &Plan) -> anyhow::Result<(MapTarget, TokenMap)> {
-    let path = resolve(&absolute(cwd, map_path));
+    // Resolved like the plan paths, so the location checks compare like with like.
+    let path = resolve_path(cwd, map_path);
     check_map_location(&path, plan)?;
     let lock = MapLock::acquire(&path)?;
     if path.exists() {
@@ -231,25 +232,6 @@ fn check_map_location(map: &Path, plan: &Plan) -> anyhow::Result<()> {
         bail!("the map cannot be an input, an output or the report");
     }
     Ok(())
-}
-
-fn absolute(base: &Path, path: &Path) -> PathBuf {
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        base.join(path)
-    }
-}
-
-/// Canonicalizes the parent directory when it exists, so the map compares
-/// correctly with the canonical paths of the plan.
-fn resolve(path: &Path) -> PathBuf {
-    match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) => parent
-            .canonicalize()
-            .map_or_else(|_| path.to_path_buf(), |p| p.join(name)),
-        _ => path.to_path_buf(),
-    }
 }
 
 fn plan_message(err: PlanError) -> String {
