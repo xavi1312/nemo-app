@@ -9,8 +9,9 @@
 //!
 //! Candidates scoring 0 are ignored. Below [`NAME_THRESHOLD`] they are
 //! uncertain (`Low`, never replaced); from it on they are `Medium`. A run of
-//! more than 5 name words is split at its conjunctions (`y`, `i`); what is
-//! still too long is reported as uncertain rather than dropped.
+//! more than 5 name words is split at its conjunctions (`y`, `i`), and so is a
+//! conjunction followed by a given name; what is still too long is reported as
+//! uncertain rather than dropped.
 
 use std::collections::HashSet;
 
@@ -58,8 +59,7 @@ pub(super) struct NameDetector {
     common_words: HashSet<String>,
 }
 
-/// A run of name words. Sequences longer than [`MAX_NAME_WORDS`] are split
-/// at their conjunctions, which usually join two different names.
+/// A run of name words, possibly joined by conjunctions.
 struct Sequence {
     words: Vec<usize>,
     /// Positions in `words` reached through a conjunction.
@@ -67,13 +67,12 @@ struct Sequence {
 }
 
 impl Sequence {
-    fn pieces(&self) -> Vec<&[usize]> {
-        if self.words.len() <= MAX_NAME_WORDS || self.conjunctions.is_empty() {
-            return vec![&self.words];
-        }
+    /// Splits the run into names at the conjunctions for which `splits`
+    /// returns `true`.
+    fn pieces(&self, splits: impl Fn(usize) -> bool) -> Vec<&[usize]> {
         let mut pieces = Vec::new();
         let mut start = 0;
-        for &split in &self.conjunctions {
+        for &split in self.conjunctions.iter().filter(|&&c| splits(c)) {
             pieces.push(&self.words[start..split]);
             start = split;
         }
@@ -130,7 +129,17 @@ impl NameDetector {
             // A label before the first name also applies to the names
             // coordinated with it: "Paciente: Juan Pérez y Ana López".
             let mut first_has_label = false;
-            for (n, piece) in sequence.pieces().into_iter().enumerate() {
+            // A conjunction starts a new name when a given name follows it
+            // ("Laura García y Juan Pérez"), but not before a surname ("Puig i
+            // Ferrer"). Runs too long for one name split at every conjunction.
+            let too_long = sequence.words.len() > MAX_NAME_WORDS;
+            let pieces = sequence.pieces(|position| {
+                too_long
+                    || self
+                        .given_names
+                        .contains(&tokens[sequence.words[position]].folded)
+            });
+            for (n, piece) in pieces.into_iter().enumerate() {
                 let (piece, trimmed) = self.trim_leading(text, &tokens, piece);
                 if let (Some(&a), Some(&b)) = (trimmed.first(), trimmed.last()) {
                     hits.push(uncertain_person(text, &tokens[a], &tokens[b]));

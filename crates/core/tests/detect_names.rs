@@ -254,3 +254,20 @@ fn detector_keeps_uncertain_hits_that_overlap_nothing() {
     );
     assert!(hits.iter().any(|h| h.rule_id == "phone_es"));
 }
+
+#[test]
+fn conjunction_before_a_given_name_separates_two_people() {
+    let text = "Firmado por Laura García y Juan Pérez.";
+    assert_person(text, "Laura García", Confidence::Medium);
+    assert_person(text, "Juan Pérez", Confidence::Medium);
+}
+
+#[test]
+fn conjunction_before_a_surname_keeps_one_name() {
+    // Catalan double surname: "i" joins the two surnames of one person.
+    assert_person(
+        "Signat per Pere Puig i Ferrer",
+        "Pere Puig i Ferrer",
+        Confidence::Medium,
+    );
+}
