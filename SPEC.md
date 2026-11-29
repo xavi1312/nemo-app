@@ -141,6 +141,9 @@ Reglas generales:
 
   En `password=`/`token=` solo se sustituye el valor, no la clave. En las rutas de usuario solo se sustituye el nombre de usuario: `C:\Users\[USERNAME_01]\Documents`.
 - **No se usan hashes** del valor como token. Si en el futuro hace falta, será con HMAC-SHA256 y una clave secreta, nunca con un hash sin clave.
+- La coherencia se calcula por tipo de token: el mismo valor normalizado dentro del mismo tipo comparte token. El mapa guarda la primera forma que aparece.
+- Solo se sustituyen las detecciones `Medium` y `High`; las dudosas quedan en el texto tal cual. Una detección añadida a mano con una regla desconocida usa un tipo según su categoría (`[ID_01]`, `[CONTACT_01]`…).
+- `revert` reconoce como token cualquier `[TIPO_NN]` (tipo en mayúsculas y al menos dos dígitos). Los que no están en el mapa se dejan igual y se avisan. Ojo: si el documento original ya contenía algo con forma de token, `revert` también intentará sustituirlo.
 
 ## Mapa (modo seudonimizar)
 
