@@ -37,7 +37,9 @@ jobs:
           path: archives
           merge-multiple: true
       - name: Install minisign
-        run: sudo apt-get install --yes --no-install-recommends minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends minisign
       - name: Sign
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
