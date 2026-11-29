@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/xavi1312/nemo-app/compare/v0.1.0...v0.1.1) (2026-11-29)
+
+
+### Documentation
+
+* license under PolyForm Noncommercial 1.0.0 ([#3](https://github.com/xavi1312/nemo-app/issues/3)) ([eed1707](https://github.com/xavi1312/nemo-app/commit/eed17071d49d455001aae80b8bfc33adff4bdfe2))
+* show the installer commands in the README ([e870c0d](https://github.com/xavi1312/nemo-app/commit/e870c0dfa7d09e503cb6870cb0b1bf693d30c6c2))
+
 ## 0.1.0 (2026-11-29)
 
 
