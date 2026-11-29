@@ -6,6 +6,7 @@
   "bump-minor-pre-major": true,
   "draft": true,
   "force-tag-creation": true,
+  "initial-version": "0.1.0",
   "changelog-sections": [
     { "type": "feat", "section": "Features" },
     { "type": "fix", "section": "Bug Fixes" },
@@ -32,7 +33,17 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name=='nemo-core' || @.name=='nemo-cli' || @.name=='nemo-dictgen')].version"
+          "jsonpath": "$.package[?(@.name=='nemo-cli')].version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name=='nemo-core')].version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name=='nemo-dictgen')].version"
         }
       ]
     }
