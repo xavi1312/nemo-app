@@ -32,4 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag_name }}
-        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"
+        # Dispatched on the tag, not on main: the binaries are built from the
+        # tagged commit even if more commits land on main meanwhile or the
+        # build is re-run later.
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" -f tag="$TAG"
