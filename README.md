@@ -1,0 +1,128 @@
+# nemo
+
+[![CI](https://github.com/xavi1312/nemo-app/actions/workflows/ci.yml/badge.svg)](https://github.com/xavi1312/nemo-app/actions/workflows/ci.yml)
+
+**nemo** turns documents into Markdown with the personal data replaced, so
+they can be shared with an LLM with as little personal data as possible
+(GDPR / Spanish LOPDGDD). Everything runs locally: processing and reverting
+documents never open a network connection.
+
+```text
+Paciente: Laura Ferzogui Nadal      →  Paciente: [PERSON_01]
+DNI: 12345678Z                      →  DNI: [DNI_01]
+Teléfono: 612 345 678               →  Teléfono: [PHONE_01]
+Diagnóstico: angina estable         →  Diagnóstico: [HEALTH_01]
+```
+
+> nemo reduces the risk but does not guarantee anonymization. Always review
+> the output and the report before sharing documents.
+
+## What it detects
+
+Spanish and Catalan documents, by validated rules plus a name dictionary:
+
+| Category | Examples |
+|---|---|
+| identity | DNI, NIE, CIF, NSS (checksums validated), passport, license plate |
+| contact | email, phone (Spanish and international), postal address, GPS |
+| financial | IBAN (checksum), payment card (Luhn), BIC |
+| person | names, by an INE dictionary plus titles (`Sr.`, `Dra.`) and labels (`Paciente:`, `Firmado por`) |
+| organization | companies with a legal form (`S.L.`, `S.A.`, `S.C.P.`…) |
+| health | medical record numbers, CIP, ICD-10 codes, text after `Diagnóstico:`, `Tratamiento:`… |
+| legal | case numbers, NIG, birth dates |
+| secret | API keys, JWT, private keys, connection strings, `password=` values |
+| technical | IPv4 addresses, user names in paths |
+
+Doubtful matches (a name with too little evidence, a DNI with a wrong
+control letter) are **not** replaced: they are listed in the report for you
+to review.
+
+Input formats: `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.docx`, `.xlsx` and
+`.pdf` (with a text layer; scanned PDFs are reported as needing OCR).
+
+## Install
+
+Download the binary for your system from the
+[latest release](https://github.com/xavi1312/nemo-app/releases/latest).
+Each release page also lists one-line installer commands for macOS, Linux
+and Windows.
+
+To build from source (Rust stable):
+
+```sh
+cargo install --git https://github.com/xavi1312/nemo-app nemo-cli
+```
+
+## Usage
+
+Anonymize a file or a whole directory (the structure is mirrored):
+
+```sh
+nemo process --input contract.docx --output ./anon
+nemo process --input ./docs --input invoice.pdf --output ./anon
+```
+
+Each run writes the Markdown outputs and a `report.md` that lists what was
+replaced, what needs review and what failed. The report never contains the
+detected values.
+
+### Pseudonymize and revert
+
+Keep an encrypted map of the replacements to put the original values back
+later, for example into the LLM's answer:
+
+```sh
+nemo process --input ./docs --output ./anon --pseudonymize --map ~/secret.map
+nemo revert --map ~/secret.map --input answer.md      # writes answer.reverted.md
+```
+
+- The map is encrypted with [age](https://age-encryption.org/) and a
+  passphrase, asked without echo or read from `NEMO_PASSWORD`. It is never
+  taken from a command-line argument.
+- The same value keeps its token across runs that share a map.
+- The map can never be inside `--output`.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Everything was processed |
+| 1 | The run could not start (arguments, permissions, password) |
+| 2 | Completed, but some files failed or need OCR |
+| 130 | Cancelled with Ctrl+C |
+
+## Development
+
+The full specification (in Spanish) is in [`SPEC.md`](SPEC.md).
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all --check
+cargo run -p nemo-cli -- process --input tests/fixtures/input --output /tmp/anon
+```
+
+The workspace has a `core` library (detection, substitution, extraction,
+map) and the `nemo` command-line interface. All test data is invented.
+
+## Releases and versioning
+
+nemo follows [Semantic Versioning](https://semver.org/), driven by
+[Conventional Commits](https://www.conventionalcommits.org/) with no manual
+version picking and no AI involved:
+
+1. Every push to `main` updates a release pull request opened by
+   [release-please](https://github.com/googleapis/release-please), with the
+   next version (`feat` → minor, `fix` → patch, a breaking change → major;
+   minor while below 1.0.0) and the generated `CHANGELOG.md` entry.
+2. Merging it tags `vX.Y.Z` and creates a draft GitHub Release.
+3. [cargo-dist](https://github.com/axodotdev/cargo-dist) builds the binaries
+   for macOS, Linux and Windows, attaches them and publishes the release.
+
+## License
+
+Not decided yet. Until a license is added, all rights are reserved.
+
+The name dictionaries are derived from statistics of the Instituto Nacional
+de Estadística (INE), reused under CC BY 4.0; see
+[`crates/core/data/README.md`](crates/core/data/README.md).
