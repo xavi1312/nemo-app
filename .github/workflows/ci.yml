@@ -1,7 +1,10 @@
 name: CI
 
+# Pushes to main and pull requests. Branch pushes are covered by their pull
+# request, so they are not run twice.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
