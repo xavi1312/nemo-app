@@ -259,6 +259,15 @@ This tool reduces risk but does not guarantee anonymization. Review documents be
 
 Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría), el número de detecciones dudosas y la ruta del informe. Con `--verbose`, muestra también el progreso de cada fichero, igualmente sin mostrar ningún valor.
 
+
+### Decisiones de la CLI
+
+- **Códigos de salida**: un argumento incorrecto también sale con `1` (no con el `2` que usa `clap` por defecto, que aquí significa «completado con problemas»). Los ficheros omitidos por formato no soportado no cuentan como problema: solo los fallidos y los pendientes de OCR dan `2`.
+- **PDF en un proceso aparte**: cada PDF se extrae con `nemo extract-worker <ruta>` (subcomando oculto). Si el proceso hijo revienta o tarda más de 5 minutos, solo muere él y el fichero se registra como fallido. No se fija un límite duro de memoria (no es portable entre sistemas); el aislamiento y el tiempo máximo evitan que un PDF hostil tumbe la ejecución entera. El hijo descarta su stderr y silencia sus *panics*.
+- **Panics**: la CLI instala un *panic hook* que solo dice que ha habido un error interno, sin el mensaje, que podría citar contenido del documento. No se instala ningún logger.
+- **Ctrl+C**: cancela entre ficheros (o entre páginas de un PDF), termina de escribir el fichero en curso y sale con `130` sin escribir informe.
+- **Informe**: la fecha se escribe en UTC. La cabecera indica las opciones usadas (`--force`, `--verbose`) y las entradas tal como se pasaron, relativas al directorio de trabajo. En «Errores» también se avisa de las páginas o hojas que no se pudieron leer.
+- **Progreso**: en una terminal se muestra una barra en stderr; con `--verbose`, una línea por fichero con el número de sustituciones y de dudosas. Los nombres de los ficheros sí aparecen (igual que en el informe), nunca los valores detectados.
 ## Actualizaciones
 
 - **Publicación**: cada versión se publica en GitHub Releases mediante `cargo-dist`, que genera:
@@ -311,6 +320,7 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
 **No forman parte del alcance actual. No hay que implementarlas ni preparar código específico para ellas.** Se listan solo para tenerlas en cuenta en el diseño general:
 
 - **NER local con ONNX** (`ort` + `tokenizers`) para detectar nombres, organizaciones y lugares que las reglas no detectan.
+- **Cabeceras de tabla como etiquetas**: en CSV y xlsx, usar la cabecera de la columna (`nombre`, `paciente`, `titular`…) como etiqueta de sus celdas, para que «Ana Zorbaldo» en la columna `nombre` sume los puntos de una etiqueta.
 - **Reversión exacta**: guardar en el mapa todas las formas originales de cada valor (por ejemplo, con tokens de variante como `[PERSON_01.2]`) para que `revert` devuelva el texto exacto.
 - **Generalización (`--generalize`)**, desactivada por defecto:
   - en texto libre: edades a rangos, municipios a comarca o provincia, fechas a mes o año;

@@ -1,13 +1,79 @@
 //! `nemo` command-line interface. Only orchestrates calls into `nemo-core`.
 
-use clap::Parser;
+mod clock;
+mod process;
+mod report;
+mod worker;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Args, Parser, Subcommand};
+
+/// Exit code for a run that completed with failed files or files needing OCR.
+pub const EXIT_PROBLEMS: u8 = 2;
+/// Exit code when the user cancels with Ctrl+C.
+pub const EXIT_CANCELLED: u8 = 130;
 
 /// Anonymize or pseudonymize documents and convert them to Markdown.
 #[derive(Debug, Parser)]
 #[command(name = "nemo", version, about)]
-struct Cli {}
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
 
-fn main() -> anyhow::Result<()> {
-    let _cli = Cli::parse();
-    Ok(())
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Replace personal data in files or directories and write Markdown.
+    Process(ProcessArgs),
+    /// Extract one PDF in an isolated process (used internally).
+    #[command(name = "extract-worker", hide = true)]
+    ExtractWorker { path: PathBuf },
+}
+
+#[derive(Debug, Args)]
+pub struct ProcessArgs {
+    /// Files or directories to process. Can be repeated.
+    #[arg(long = "input", value_name = "FILE|DIR", required = true, num_args = 1..)]
+    pub inputs: Vec<PathBuf>,
+    /// Output directory, or a `.md` file when there is a single input file.
+    #[arg(long, value_name = "DIR|FILE.md")]
+    pub output: PathBuf,
+    /// Overwrite existing output.
+    #[arg(long)]
+    pub force: bool,
+    /// Show the progress of each file (never detected values).
+    #[arg(long)]
+    pub verbose: bool,
+}
+
+fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => {
+            let _ = err.print();
+            // Help and version are not errors; bad arguments exit with 1.
+            return if err.use_stderr() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            };
+        }
+    };
+    match cli.command {
+        Command::Process(args) => {
+            install_panic_hook();
+            process::run(&args)
+        }
+        Command::ExtractWorker { path } => worker::serve(&path),
+    }
+}
+
+/// A panic message may quote document content (for example from a parser),
+/// so it is never printed: only a generic line.
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|_| {
+        eprintln!("nemo: internal error (details hidden so no document content is shown)");
+    }));
 }

@@ -16,10 +16,11 @@ pub use detect::{
     Category, Confidence, DetectError, Detector, Hit, NAME_THRESHOLD, RuleSet, resolve_overlaps,
 };
 pub use extract::{ExtractError, Extracted, Format, extract_bytes, extract_file};
-pub use plan::{Plan, PlanError, PlannedFile, REPORT_FILE, plan};
+pub use plan::{Plan, PlanError, PlannedFile, REPORT_FILE, plan, relative_to};
 pub use progress::{CancellationToken, NoProgress, ProgressEvent, ProgressSink};
 pub use run::{
     Extractor, FileReport, FileStatus, Report, RunError, UNCERTAIN_MARK, UncertainItem, run,
+    write_atomically,
 };
 pub use substitute::{
     Analysis, MapEntry, Output, Reverted, SubstituteError, TokenMap, analyze_text, apply, revert,

@@ -259,8 +259,9 @@ fn unsupported_reason(path: &Path) -> String {
 }
 
 /// Writes through a temporary file in the same directory and renames it, so a
-/// reader never sees a half-written output.
-fn write_atomically(path: &Path, content: &str) -> Result<(), RunError> {
+/// reader never sees a half-written output. Missing parent directories are
+/// created.
+pub fn write_atomically(path: &Path, content: &str) -> Result<(), RunError> {
     let error = |err: io::Error| RunError::Write {
         path: path.to_path_buf(),
         kind: err.kind(),

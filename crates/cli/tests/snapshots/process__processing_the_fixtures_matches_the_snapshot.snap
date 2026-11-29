@@ -1,0 +1,105 @@
+---
+source: crates/cli/tests/process.rs
+expression: combined
+---
+===== clientes.md =====
+| nombre | email | telefono |
+|---|---|---|
+| Ana Zorbaldo | [EMAIL_01] | [PHONE_01] |
+| Juan Quirtelo | [EMAIL_02] | [PHONE_02] |
+
+===== config.md =====
+```json
+{"database": "[SECRET_01]", "password": "[SECRET_02]", "owner": "Sr. [PERSON_01]"}
+```
+
+===== contrato.md =====
+# Contrato de arrendamiento
+
+Reunidos en Barcelona, de una parte **[ORG_01]**, con CIF [CIF_01],
+y de otra Don [PERSON_02], con DNI [DNI_01] y domicilio en [ADDRESS_01].
+
+El pago se hará a la cuenta [IBAN_01].
+Contacto: [EMAIL_03]
+
+===== informe-medico.md =====
+INFORME DE ALTA
+
+Paciente: [PERSON_03]
+DNI: [DNI_02]
+Fecha de nacimiento: [BIRTHDATE_01]
+NHC: [NHC_01]
+Teléfono: [PHONE_03]
+
+Motivo de ingreso: dolor torácico. Atendida por el Dr. [PERSON_04].
+Diagnóstico: [HEALTH_01]
+Tratamiento: [HEALTH_02]
+
+Se informa a su hija, Marta, y a su esposo [PERSON_05].
+
+===== notas/sin-datos.md =====
+Lista de la compra: pan, leche y fruta.
+
+===== report.md =====
+# Nemo report
+
+- Version: 0.1.0 · [DATE]
+- Mode: anonymize
+- Inputs: docs/
+
+## Summary
+
+| Files | Count |
+|---|---|
+| Processed | 5 |
+| Skipped | 0 |
+| Failed | 0 |
+| Needs OCR | 0 |
+
+| Category | Detections | Distinct |
+|---|---|---|
+| identity | 3 | 3 |
+| contact | 7 | 7 |
+| financial | 1 | 1 |
+| person | 5 | 5 |
+| organization | 1 | 1 |
+| health | 3 | 3 |
+| legal | 1 | 1 |
+| secret | 2 | 2 |
+
+5 distinct people in 3 files.
+
+## Needs review
+
+### Uncertain detections (not replaced)
+
+| File | Line:Col | Category | Reason | Context |
+|---|---|---|---|---|
+| docs/clientes.csv | 3:3 | person | low score: 2/4, no title or label | "… \| telefono \| \|---\|---\|---\| \| «?» \| [EMAIL_01] \| [PHONE_01]…" |
+| docs/clientes.csv | 4:3 | person | low score: 2/4, no title or label | "…[EMAIL_01] \| [PHONE_01] \| \| «?» \| [EMAIL_02] \| [PHONE_02]…" |
+| docs/informe-medico.txt | 13:23 | person | low score: 2/4, no title or label | "…[HEALTH_02] Se informa a su hija, «?», y a su esposo [PERSON_05]…" |
+
+### Special categories
+
+- Health data detected in 1 file (art. 9 GDPR). Review free text.
+
+### Files without detections
+
+- docs/notas/sin-datos.txt
+
+## Files
+
+| Input | Output | Status | identity | contact | financial | person | organization | health | legal | secret |
+|---|---|---|---|---|---|---|---|---|---|---|
+| docs/clientes.csv | clientes.md | ok | 0 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| docs/config.json | config.md | ok | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 2 |
+| docs/contrato.md | contrato.md | ok | 2 | 2 | 1 | 1 | 1 | 0 | 0 | 0 |
+| docs/informe-medico.txt | informe-medico.md | ok | 1 | 1 | 0 | 3 | 0 | 3 | 1 | 0 |
+| docs/notas/sin-datos.txt | notas/sin-datos.md | ok | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+## Errors
+
+None.
+
+---
+This tool reduces risk but does not guarantee anonymization. Review documents before sharing them.

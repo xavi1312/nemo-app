@@ -1,0 +1,13 @@
+INFORME DE ALTA
+
+Paciente: Laura Ferzogui Nadal
+DNI: 12345678Z
+Fecha de nacimiento: 12/03/1971
+NHC: 00123456
+Teléfono: 612 345 678
+
+Motivo de ingreso: dolor torácico. Atendida por el Dr. Moreno.
+Diagnóstico: angina estable
+Tratamiento: reposo relativo
+
+Se informa a su hija, Marta, y a su esposo Josep Ribas i Costa.

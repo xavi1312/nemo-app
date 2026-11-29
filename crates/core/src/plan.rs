@@ -276,8 +276,8 @@ fn resolve(path: &Path) -> PathBuf {
 
 /// `path` relative to `base` (with `..` if needed), or just the file name when
 /// they share no root. Never the absolute path, which would show the home
-/// directory and so the user name.
-fn relative_to(path: &Path, base: &Path) -> PathBuf {
+/// directory and so the user name. Both paths should be absolute.
+pub fn relative_to(path: &Path, base: &Path) -> PathBuf {
     let path_parts: Vec<Component<'_>> = path.components().collect();
     let base_parts: Vec<Component<'_>> = base.components().collect();
     let common = path_parts

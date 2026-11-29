@@ -109,6 +109,10 @@ pub enum ExtractError {
     Locked,
     #[error("read error ({kind})")]
     Io { kind: io::ErrorKind },
+    /// The extraction was stopped from outside, for example because an
+    /// isolated reader process crashed or ran out of time.
+    #[error("extraction aborted: {reason}")]
+    Aborted { reason: &'static str },
     #[error("cancelled")]
     Cancelled,
 }
