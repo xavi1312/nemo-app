@@ -67,7 +67,7 @@ impl TokenMap {
                 *counter = (*counter).max(number);
             }
             map.by_value
-                .entry((entry.kind.clone(), coherence_key(&entry.value)))
+                .entry((entry.kind.clone(), coherence_key(&entry.kind, &entry.value)))
                 .or_insert_with(|| token.clone());
             map.entries.insert(token, entry);
         }
@@ -76,7 +76,7 @@ impl TokenMap {
 
     /// Returns the token for `value`, creating the next one of `kind` if needed.
     pub fn token_for(&mut self, kind: &str, category: Category, value: &str) -> String {
-        let key = (kind.to_owned(), coherence_key(value));
+        let key = (kind.to_owned(), coherence_key(kind, value));
         if let Some(token) = self.by_value.get(&key) {
             return token.clone();
         }
@@ -113,12 +113,21 @@ impl TokenMap {
     }
 }
 
-/// Values that only differ in case, accents, spaces or hyphens share a token.
-fn coherence_key(value: &str) -> String {
-    fold(value)
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '-')
-        .collect()
+/// Key under which values of `kind` share a token.
+///
+/// By default, values that only differ in case, accents, spaces or hyphens
+/// share it. Secrets and user names are compared exactly, because `Hunter2`
+/// and `hunter2` are different passwords; emails only ignore case, because
+/// `juan-perez@` and `juanperez@` are different addresses.
+fn coherence_key(kind: &str, value: &str) -> String {
+    match kind {
+        "SECRET" | "USERNAME" => value.to_owned(),
+        "EMAIL" => value.to_lowercase(),
+        _ => fold(value)
+            .chars()
+            .filter(|c| !c.is_whitespace() && *c != '-')
+            .collect(),
+    }
 }
 
 fn token_number(token: &str) -> Option<u32> {
@@ -292,8 +301,14 @@ mod tests {
 
     #[test]
     fn coherence_key_ignores_case_accents_spaces_and_hyphens() {
-        assert_eq!(coherence_key("Juan Pérez"), coherence_key("JUAN PEREZ"));
-        assert_eq!(coherence_key("612-345-678"), coherence_key("612 345 678"));
+        assert_eq!(
+            coherence_key("PERSON", "Juan Pérez"),
+            coherence_key("PERSON", "JUAN PEREZ")
+        );
+        assert_eq!(
+            coherence_key("PHONE", "612-345-678"),
+            coherence_key("PHONE", "612 345 678")
+        );
     }
 
     #[test]

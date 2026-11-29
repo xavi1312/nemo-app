@@ -131,13 +131,16 @@ impl NameDetector {
             let mut first_has_label = false;
             // A conjunction starts a new name when a given name follows it
             // ("Laura García y Juan Pérez"), but not before a surname ("Puig i
-            // Ferrer"). Runs too long for one name split at every conjunction.
+            // Ferrer"). A single last word that is also a surname is the second
+            // surname, not a new person ("Puig i Martí"). Runs too long for one
+            // name split at every conjunction.
             let too_long = sequence.words.len() > MAX_NAME_WORDS;
             let pieces = sequence.pieces(|position| {
+                let word = &tokens[sequence.words[position]].folded;
+                let is_last = position + 1 == sequence.words.len();
                 too_long
-                    || self
-                        .given_names
-                        .contains(&tokens[sequence.words[position]].folded)
+                    || (self.given_names.contains(word)
+                        && !(is_last && self.surnames.contains(word)))
             });
             for (n, piece) in pieces.into_iter().enumerate() {
                 let (piece, trimmed) = self.trim_leading(text, &tokens, piece);

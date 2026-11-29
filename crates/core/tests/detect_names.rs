@@ -271,3 +271,25 @@ fn conjunction_before_a_surname_keeps_one_name() {
         Confidence::Medium,
     );
 }
+
+#[test]
+fn second_surname_that_is_also_a_given_name_stays_in_the_name() {
+    // "Martí" is both a given name and a surname: with nothing after it, it is
+    // the second surname, not a new person.
+    assert_person(
+        "Lo firmó Pere Puig i Martí ayer",
+        "Pere Puig i Martí",
+        Confidence::Medium,
+    );
+}
+
+#[test]
+fn geographic_surnames_still_count_as_surnames() {
+    // Over-replacing a place name is acceptable; leaking a surname is not.
+    assert_person(
+        "Lo firmó Juan del Río ayer",
+        "Juan del Río",
+        Confidence::Medium,
+    );
+    assert_person("Lo firmó Ana Sierra ayer", "Ana Sierra", Confidence::Medium);
+}

@@ -227,3 +227,20 @@ fn round_trip_returns_the_original_text_once_normalized() {
     assert!(reverted.unknown_tokens.is_empty());
     assert_eq!(fold(&reverted.text), fold(original));
 }
+
+#[test]
+fn secrets_that_differ_only_in_case_get_different_tokens() {
+    let mut map = TokenMap::new();
+    let out = anonymize("password=Hunter2 y password=hunter2", &mut map);
+    assert_eq!(out, "password=[SECRET_01] y password=[SECRET_02]");
+}
+
+#[test]
+fn emails_ignore_case_but_not_hyphens() {
+    let mut map = TokenMap::new();
+    let out = anonymize(
+        "Ana@Example.com, ana@example.com, juan-perez@example.com y juanperez@example.com",
+        &mut map,
+    );
+    assert_eq!(out, "[EMAIL_01], [EMAIL_01], [EMAIL_02] y [EMAIL_03]");
+}
