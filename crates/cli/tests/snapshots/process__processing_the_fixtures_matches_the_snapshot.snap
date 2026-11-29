@@ -43,7 +43,7 @@ Lista de la compra: pan, leche y fruta.
 ===== report.md =====
 # Nemo report
 
-- Version: 0.1.0 · [DATE]
+- Version: [VERSION] · [DATE]
 - Mode: anonymize
 - Inputs: docs/
 

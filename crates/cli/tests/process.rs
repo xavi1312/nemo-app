@@ -119,7 +119,12 @@ fn processing_the_fixtures_matches_the_snapshot() {
             s.read(&format!("anon/{name}"))
         ));
     }
-    insta::with_settings!({filters => vec![(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC", "[DATE]")]}, {
+    // The date and the version change on every run and every release.
+    let filters = vec![
+        (r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC", "[DATE]"),
+        (r"Version: \d+\.\d+\.\d+\S*", "Version: [VERSION]"),
+    ];
+    insta::with_settings!({filters => filters}, {
         insta::assert_snapshot!(combined);
     });
 }
