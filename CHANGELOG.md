@@ -1,0 +1,49 @@
+# Changelog
+
+## 0.1.0 (2026-11-29)
+
+
+### Features
+
+* **cli:** add --pseudonymize with an encrypted map and revert ([313c642](https://github.com/xavi1312/nemo-app/commit/313c64225844cceaa0894b7a1137094a8cf1e8a1))
+* **cli:** add the process command with report and isolated PDFs ([297f943](https://github.com/xavi1312/nemo-app/commit/297f94349fae0609037eec78f08dad83bee46e9d))
+* **core:** add checksum validators for Spanish identifiers and cards ([5a8182f](https://github.com/xavi1312/nemo-app/commit/5a8182f45ac8b8f4526849dc1ddead0b4fe350bf))
+* **core:** add rule-based detection of personal data ([d5dddbc](https://github.com/xavi1312/nemo-app/commit/d5dddbce4a623ca46d68f3f626fcf1a27108bdf7))
+* **core:** detect person names by dictionary and context ([e8b18b5](https://github.com/xavi1312/nemo-app/commit/e8b18b57d2601fce06b0efd8db9dfb0497bb0755))
+* **core:** explain why uncertain hits were not replaced ([761b0bc](https://github.com/xavi1312/nemo-app/commit/761b0bca4b5424776f424608b740129c8c63e1f0))
+* **core:** extract docx with zip-bomb limits ([b99d382](https://github.com/xavi1312/nemo-app/commit/b99d382cb435c6479e1def4e12c743a8c71d8c80))
+* **core:** extract pdf text page by page ([ded3608](https://github.com/xavi1312/nemo-app/commit/ded3608168e3bc6e59f999e300ca3d8fc625b7e4))
+* **core:** extract txt, md, csv, tsv and json ([fb992ea](https://github.com/xavi1312/nemo-app/commit/fb992ea87cc9997ed0f3773ac97daa828bc486c1))
+* **core:** extract xlsx sheets as Markdown tables ([80b78b8](https://github.com/xavi1312/nemo-app/commit/80b78b8f645266c0a5cae09cfd9a67f4b6dabee6))
+* **core:** flag checksum-failing identifiers as uncertain ([349418c](https://github.com/xavi1312/nemo-app/commit/349418c467c25c18ce30579293b7e123a9fb105e))
+* **core:** plan inputs and outputs for a run ([c2c25a5](https://github.com/xavi1312/nemo-app/commit/c2c25a5bec0cb14ecbea8b70a01f5e102cfd2478))
+* **core:** replace detections with coherent tokens and revert them ([01e1dd4](https://github.com/xavi1312/nemo-app/commit/01e1dd4cfe00ced75934f93a5a7726a1fae9217b))
+* **core:** resolve overlapping detections ([9ebed48](https://github.com/xavi1312/nemo-app/commit/9ebed48f4d78cf496fb9d4d8284e6d3a50f30dc2))
+* **core:** run a plan and collect the report as data ([3ee2017](https://github.com/xavi1312/nemo-app/commit/3ee2017e51159246c72e80dcc37e1fe67451a191))
+* **core:** save and load the token map encrypted with age ([0b1c34f](https://github.com/xavi1312/nemo-app/commit/0b1c34f8318bd27f1b8e323661fd5325cf348d31))
+* **data:** generate name dictionaries from INE statistics ([4ce1355](https://github.com/xavi1312/nemo-app/commit/4ce1355eef34c2f46dd675d723d11a0b08e95711))
+
+
+### Bug Fixes
+
+* **ci:** let release-please compute every version ([54ff907](https://github.com/xavi1312/nemo-app/commit/54ff90757e0a4e56973bea94130b5c5542f9e9e2))
+* **ci:** start releases at 0.1.0 and keep Cargo.lock in sync ([522d1dc](https://github.com/xavi1312/nemo-app/commit/522d1dca0cff13aea6cf389a64e9e8a111c11097))
+* **cli:** keep runs going on write errors and harden the PDF worker ([d3577aa](https://github.com/xavi1312/nemo-app/commit/d3577aa52eb63596b15ab1e01167ba9148ea4160))
+* **cli:** lock the map during a run and explain report clashes ([0e8ca85](https://github.com/xavi1312/nemo-app/commit/0e8ca8598c4c21294266a9c713cb8ebb04e4ab94))
+* **cli:** resolve the map path like the plan paths ([458a8e7](https://github.com/xavi1312/nemo-app/commit/458a8e7245565b85cbbac6651b4c675601a64042))
+* **cli:** save the pseudonymize map even on a second Ctrl+C ([255412e](https://github.com/xavi1312/nemo-app/commit/255412e49ad213c6b16056f6876ddd12704a2c61))
+* **cli:** show paths with forward slashes on every system ([bc95e0e](https://github.com/xavi1312/nemo-app/commit/bc95e0e5f15d1947b4c140037e268d1146fc2a47))
+* **core:** check IBAN country lengths and reject cards starting with 0 ([c962126](https://github.com/xavi1312/nemo-app/commit/c9621263ed962c119648c1e1f87b3908d6fecbf1))
+* **core:** close name and overlap leaks found in review ([2b355f7](https://github.com/xavi1312/nemo-app/commit/2b355f7a3fc00988f3d6598f08746d0f1a82700b))
+* **core:** detect credential values behind a quoted key ([833fdb9](https://github.com/xavi1312/nemo-app/commit/833fdb9148593c7a87272ebea86ae88d968636cb))
+* **core:** keep partial pdf and xlsx results and docx text boxes ([82795b4](https://github.com/xavi1312/nemo-app/commit/82795b43513155ac2c70f3ec81d44a1edd6f1d63))
+* **core:** keep second surnames and distinct secrets apart ([0594595](https://github.com/xavi1312/nemo-app/commit/0594595ff73321da4d7eec2f7b67f97361a74d83))
+* **core:** split names at a conjunction followed by a given name ([00a3e95](https://github.com/xavi1312/nemo-app/commit/00a3e95d0b512feeff150b822ed659b582178c3d))
+* **core:** stop trimming names after labels and keep uncertain neighbours ([76088e0](https://github.com/xavi1312/nemo-app/commit/76088e0405bfc21a8b6dd20d72cc519008262eed))
+* **core:** tighten uncertain identifier shapes and guard validators ([13a3a08](https://github.com/xavi1312/nemo-app/commit/13a3a0864dcce992d197b8834b8e457c122e79bb))
+
+
+### Documentation
+
+* add a README with usage, privacy notes and the release flow ([b854677](https://github.com/xavi1312/nemo-app/commit/b854677f4b5019213e3ad01a072dcf361d7ff0cf))
+* add specification and agent instructions ([a49f3f9](https://github.com/xavi1312/nemo-app/commit/a49f3f9c4f553ef08d81186361d91e897efcfd2d))
