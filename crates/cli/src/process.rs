@@ -54,16 +54,18 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     {
         let cancel = cancel.clone();
         let presses = AtomicUsize::new(0);
-        // The first Ctrl+C asks the run to stop between files: the output in
-        // progress is finished and the rest are not touched. A second one
-        // exits at once; outputs are written atomically, so none is left
-        // half-written (at most a hidden temporary file).
+        let map_pending = target.is_some();
         ctrlc::set_handler(move || {
-            if presses.fetch_add(1, Ordering::SeqCst) == 0 {
-                cancel.cancel();
-                eprintln!("nemo: stopping after the current file (Ctrl+C again to stop now)");
-            } else {
-                std::process::exit(i32::from(EXIT_CANCELLED));
+            match on_interrupt(presses.fetch_add(1, Ordering::SeqCst), map_pending) {
+                Interrupt::Cancel => {
+                    cancel.cancel();
+                    eprintln!("nemo: stopping after the current file (Ctrl+C again to stop now)");
+                }
+                Interrupt::Wait => eprintln!(
+                    "nemo: finishing the current file to save the map; \
+                     the outputs need it to be reverted"
+                ),
+                Interrupt::Exit => std::process::exit(i32::from(EXIT_CANCELLED)),
             }
         })
         .context("cannot install the Ctrl+C handler")?;
@@ -128,6 +130,31 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// What a Ctrl+C does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Interrupt {
+    /// Stop between files: the output in progress is finished.
+    Cancel,
+    /// Keep going until the map is saved.
+    Wait,
+    /// Exit at once. Outputs are written atomically, so none is left
+    /// half-written (at most a hidden temporary file).
+    Exit,
+}
+
+/// The first Ctrl+C cancels between files; a later one exits at once, except
+/// in pseudonymize mode: exiting would skip saving the map, leaving outputs
+/// whose tokens the map on disk does not know (or, with an existing map,
+/// numbers a later run would reuse for other values, so `revert` would put
+/// back the wrong originals).
+fn on_interrupt(previous_presses: usize, map_pending: bool) -> Interrupt {
+    match (previous_presses, map_pending) {
+        (0, _) => Interrupt::Cancel,
+        (_, true) => Interrupt::Wait,
+        (_, false) => Interrupt::Exit,
+    }
 }
 
 /// Loads the map at `map_path`, or prepares a new one if it does not exist.
@@ -297,5 +324,23 @@ impl ProgressSink for TerminalProgress {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Interrupt, on_interrupt};
+
+    #[test]
+    fn the_first_ctrl_c_cancels_between_files() {
+        assert_eq!(on_interrupt(0, false), Interrupt::Cancel);
+        assert_eq!(on_interrupt(0, true), Interrupt::Cancel);
+    }
+
+    #[test]
+    fn a_second_ctrl_c_exits_unless_the_map_must_be_saved() {
+        assert_eq!(on_interrupt(1, false), Interrupt::Exit);
+        assert_eq!(on_interrupt(1, true), Interrupt::Wait);
+        assert_eq!(on_interrupt(5, true), Interrupt::Wait);
     }
 }
