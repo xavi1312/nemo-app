@@ -42,10 +42,22 @@ Input formats: `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.docx`, `.xlsx` and
 
 ## Install
 
-Download the binary for your system from the
-[latest release](https://github.com/xavi1312/nemo-app/releases/latest).
-Each release page also lists one-line installer commands for macOS, Linux
-and Windows.
+macOS and Linux:
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/xavi1312/nemo-app/releases/latest/download/nemo-cli-installer.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/xavi1312/nemo-app/releases/latest/download/nemo-cli-installer.ps1 | iex"
+```
+
+Or download the archive for your system, with its SHA-256 checksum, from the
+[latest release](https://github.com/xavi1312/nemo-app/releases/latest):
+macOS (Apple Silicon and Intel), Linux (x86_64 and ARM64) and Windows
+(x86_64).
 
 To build from source (Rust stable):
 
