@@ -10,7 +10,10 @@ pub use resolve::resolve_overlaps;
 use regex::Regex;
 
 /// Kind of personal data a detection belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum Category {
     Identity,
     Contact,

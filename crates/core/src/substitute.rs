@@ -33,7 +33,7 @@ pub fn analyze_text(detector: &Detector, text: &str) -> Analysis {
 }
 
 /// What a token stands for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MapEntry {
     /// The first form of the value seen in the documents.
     pub value: String,

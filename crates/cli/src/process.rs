@@ -83,7 +83,7 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
         options,
         inputs: args.inputs.iter().map(|i| display_input(i, &cwd)).collect(),
     };
-    write_atomically(&plan.report_path, &report::render(&report, &header))?;
+    write_atomically(&plan.report_path, report::render(&report, &header))?;
 
     let report_path = relative_to(&plan.report_path, &cwd);
     print!(

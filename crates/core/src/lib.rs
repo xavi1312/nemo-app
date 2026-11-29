@@ -5,6 +5,7 @@
 
 pub mod detect;
 pub mod extract;
+pub mod map_file;
 pub mod plan;
 pub mod progress;
 pub mod run;
@@ -12,10 +13,12 @@ pub mod substitute;
 pub mod text;
 pub mod validate;
 
+pub use age::secrecy::SecretString;
 pub use detect::{
     Category, Confidence, DetectError, Detector, Hit, NAME_THRESHOLD, RuleSet, resolve_overlaps,
 };
 pub use extract::{ExtractError, Extracted, Format, extract_bytes, extract_file};
+pub use map_file::{LoadedMap, MapError, load_map, save_map};
 pub use plan::{Plan, PlanError, PlannedFile, REPORT_FILE, plan, relative_to};
 pub use progress::{CancellationToken, NoProgress, ProgressEvent, ProgressSink};
 pub use run::{

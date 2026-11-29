@@ -302,7 +302,7 @@ fn unsupported_reason(path: &Path) -> String {
 /// Writes through a temporary file in the same directory and renames it, so a
 /// reader never sees a half-written output. Missing parent directories are
 /// created.
-pub fn write_atomically(path: &Path, content: &str) -> Result<(), RunError> {
+pub fn write_atomically(path: &Path, content: impl AsRef<[u8]>) -> Result<(), RunError> {
     let error = |err: io::Error| RunError::Write {
         path: path.to_path_buf(),
         kind: err.kind(),
@@ -316,7 +316,7 @@ pub fn write_atomically(path: &Path, content: &str) -> Result<(), RunError> {
     let tmp = path.with_file_name(format!(".nemo-{}-{n}.tmp", std::process::id()));
     let result = (|| {
         let mut file = fs::File::create(&tmp)?;
-        file.write_all(content.as_bytes())?;
+        file.write_all(content.as_ref())?;
         file.sync_all()?;
         fs::rename(&tmp, path)
     })();

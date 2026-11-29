@@ -7,13 +7,14 @@ edition.workspace = true
 workspace = true
 
 [dependencies]
+age = "0.12.1"
 calamine = "0.38.0"
 csv = "1.4.0"
 encoding_rs = "0.8.44"
 pdf-extract = "0.12.1"
 quick-xml = "0.42.0"
 regex = "1.13.2"
-serde = "1.0.229"
+serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
