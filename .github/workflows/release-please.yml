@@ -28,15 +28,25 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
       # release-please bumps the version in Cargo.toml but cannot update
-      # Cargo.lock, so the release pull request gets it from cargo itself.
-      # The step runs again every time release-please rewrites the branch.
+      # Cargo.lock, so the open release pull request (labelled
+      # "autorelease: pending") gets it from cargo on every push to main,
+      # whether or not release-please rewrote its branch this time.
+      - name: Find the open release pull request
+        id: release-pr
+        if: ${{ steps.release.outputs.release_created != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+            --label "autorelease: pending" --json headRefName --jq '.[0].headRefName // ""')
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
       - name: Check out the release pull request
-        if: ${{ steps.release.outputs.prs_created == 'true' && steps.release.outputs.release_created != 'true' }}
+        if: ${{ steps.release-pr.outputs.branch != '' && steps.release.outputs.release_created != 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+          ref: ${{ steps.release-pr.outputs.branch }}
       - name: Refresh Cargo.lock in the release pull request
-        if: ${{ steps.release.outputs.prs_created == 'true' && steps.release.outputs.release_created != 'true' }}
+        if: ${{ steps.release-pr.outputs.branch != '' && steps.release.outputs.release_created != 'true' }}
         run: |
           cargo update --workspace
           if git diff --quiet -- Cargo.lock; then
