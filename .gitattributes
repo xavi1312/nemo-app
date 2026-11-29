@@ -1,0 +1,2 @@
+# LF everywhere, so fixtures, snapshots and expected outputs match on Windows.
+* text=auto eol=lf
