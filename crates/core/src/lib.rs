@@ -5,6 +5,7 @@
 
 pub mod detect;
 pub mod extract;
+pub mod plan;
 pub mod progress;
 pub mod substitute;
 pub mod text;
@@ -14,6 +15,7 @@ pub use detect::{
     Category, Confidence, DetectError, Detector, Hit, NAME_THRESHOLD, RuleSet, resolve_overlaps,
 };
 pub use extract::{ExtractError, Extracted, Format, extract_bytes, extract_file};
+pub use plan::{Plan, PlanError, PlannedFile, REPORT_FILE, plan};
 pub use progress::{CancellationToken, NoProgress, ProgressEvent, ProgressSink};
 pub use substitute::{
     Analysis, MapEntry, Output, Reverted, SubstituteError, TokenMap, analyze_text, apply, revert,

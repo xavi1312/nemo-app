@@ -52,6 +52,9 @@ nemo --version
 - **Informe**: si la salida es un directorio, se escribe `<output>/report.md`. Si es un fichero `.md`, el informe va al lado como `<name>.report.md`. En los dos casos, al acabar se muestra un resumen breve en la terminal. El contenido está detallado en «Informe».
 - **Sobrescribir**: si `--output` ya contiene ficheros, o el fichero de salida ya existe, se aborta, salvo que se pase `--force`.
 - **Directorios anidados**: ninguna ruta de salida puede quedar dentro de una de entrada, ni al revés.
+- Al recorrer directorios se ignoran los ficheros y carpetas ocultos (los que empiezan por `.`, como `.DS_Store` o `.git`) y los enlaces simbólicos, para no entrar en bucles ni salir del directorio indicado.
+- `report.md` está reservado en la raíz de la salida: si una entrada acabaría con ese nombre (por ejemplo `report.txt`), recibe sufijo (`report-2.md`).
+- Las rutas del informe se muestran relativas al directorio de trabajo (con `..` si hace falta); si no comparten raíz (otra unidad en Windows), solo se muestra el nombre del fichero. Nunca se muestra la ruta absoluta, que incluiría el nombre de usuario.
 - Todo lo que se procesa en una misma ejecución, sean ficheros o directorios, comparte la tabla de tokens: la misma persona tiene el mismo token en todas partes.
 
 ### Otras reglas
