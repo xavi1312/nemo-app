@@ -179,3 +179,33 @@ fn password_protected_workbook_is_reported() {
     let err = extract(&ole).expect_err("encrypted");
     assert!(matches!(err, ExtractError::Encrypted));
 }
+
+#[test]
+fn an_unreadable_sheet_is_skipped_and_counted() {
+    let mut bytes = xlsx(&[
+        ("Buena", vec![vec![Cell::Text("ok")]]),
+        ("Rota", vec![vec![Cell::Text("x")]]),
+    ]);
+    // Break the second worksheet's XML while keeping the zip valid.
+    bytes = {
+        let mut source = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("zip");
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for i in 0..source.len() {
+            let mut entry = source.by_index(i).expect("entry");
+            let name = entry.name().expect("entry name").into_owned();
+            let mut content = Vec::new();
+            std::io::Read::read_to_end(&mut entry, &mut content).expect("read");
+            if name == "xl/worksheets/sheet2.xml" {
+                content = b"<worksheet><sheetData><row".to_vec();
+            }
+            zip.start_file(name, SimpleFileOptions::default())
+                .expect("start");
+            zip.write_all(&content).expect("write");
+        }
+        zip.finish().expect("finish").into_inner()
+    };
+    let out = extract_bytes(Format::Xlsx, &bytes, &CancellationToken::new(), &NoProgress)
+        .expect("the good sheet survives");
+    assert_eq!(out.text, "## Buena\n\n| ok |\n|---|\n");
+    assert_eq!(out.skipped_parts, 1);
+}

@@ -6,20 +6,25 @@ use std::io::Cursor;
 use calamine::{Data, Reader, Xlsx};
 
 use super::zipguard::{GuardedZip, LIMITS};
-use super::{ExtractError, table};
+use super::{ExtractError, Raw, table};
 
 const FORMAT: &str = "xlsx";
 
-pub(super) fn extract(bytes: &[u8]) -> Result<String, ExtractError> {
+/// A sheet that cannot be read (a chart sheet, a damaged part) is skipped and
+/// counted; the workbook only fails when it has sheets and none can be read.
+pub(super) fn extract(bytes: &[u8]) -> Result<Raw, ExtractError> {
     check_zip_limits(bytes)?;
     let mut workbook: Xlsx<_> =
         Xlsx::new(Cursor::new(bytes)).map_err(|_| ExtractError::Corrupt { format: FORMAT })?;
 
+    let names = workbook.sheet_names();
     let mut sections = Vec::new();
-    for name in workbook.sheet_names() {
-        let range = workbook
-            .worksheet_range(&name)
-            .map_err(|_| ExtractError::Corrupt { format: FORMAT })?;
+    let mut skipped = 0;
+    for name in &names {
+        let Ok(range) = workbook.worksheet_range(name) else {
+            skipped += 1;
+            continue;
+        };
         let rows: Vec<Vec<String>> = range
             .rows()
             .map(|row| row.iter().map(cell_text).collect())
@@ -29,7 +34,14 @@ pub(super) fn extract(bytes: &[u8]) -> Result<String, ExtractError> {
             sections.push(format!("## {name}\n\n{markdown}"));
         }
     }
-    Ok(sections.join("\n"))
+    if !names.is_empty() && skipped == names.len() {
+        return Err(ExtractError::Corrupt { format: FORMAT });
+    }
+    Ok(Raw {
+        text: sections.join("\n"),
+        needs_ocr: false,
+        skipped_parts: skipped,
+    })
 }
 
 /// calamine decompresses the parts itself, so every entry is first read

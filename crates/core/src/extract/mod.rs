@@ -68,6 +68,26 @@ pub struct Extracted {
     pub text: String,
     /// The document has pages but no extractable text (for example a scanned PDF).
     pub needs_ocr: bool,
+    /// PDF pages or spreadsheet sheets that could not be read and were left
+    /// out; the rest of the document was still extracted.
+    pub skipped_parts: usize,
+}
+
+/// What an extractor returns before normalization.
+pub(super) struct Raw {
+    pub text: String,
+    pub needs_ocr: bool,
+    pub skipped_parts: usize,
+}
+
+impl Raw {
+    fn text(text: String) -> Self {
+        Self {
+            text,
+            needs_ocr: false,
+            skipped_parts: 0,
+        }
+    }
 }
 
 /// Why a file could not be extracted. Messages never include document content.
@@ -126,6 +146,13 @@ pub fn extract_file(
 }
 
 /// Extracts a document already in memory.
+///
+/// Malformed PDFs are isolated with `catch_unwind`, so a panic inside the PDF
+/// library becomes [`ExtractError::Corrupt`]. The panic message still reaches
+/// the process panic hook, which by default prints it to stderr and may echo
+/// document text: interfaces must install a silent panic hook before
+/// extracting. A PDF built to decompress to gigabytes can still exhaust
+/// memory; batch callers should extract PDFs in a separate process.
 pub fn extract_bytes(
     format: Format,
     bytes: &[u8],
@@ -135,16 +162,17 @@ pub fn extract_bytes(
     if cancel.is_cancelled() {
         return Err(ExtractError::Cancelled);
     }
-    let (text, needs_ocr) = match format {
-        Format::Txt | Format::Markdown => (text::decode(bytes), false),
-        Format::Csv | Format::Tsv => (text::delimited(bytes, format), false),
-        Format::Json => (text::json(bytes)?, false),
-        Format::Docx => (docx::extract(bytes)?, false),
-        Format::Xlsx => (xlsx::extract(bytes)?, false),
+    let raw = match format {
+        Format::Txt | Format::Markdown => Raw::text(text::decode(bytes)),
+        Format::Csv | Format::Tsv => Raw::text(text::delimited(bytes, format)),
+        Format::Json => Raw::text(text::json(bytes)?),
+        Format::Docx => Raw::text(docx::extract(bytes)?),
+        Format::Xlsx => xlsx::extract(bytes)?,
         Format::Pdf => pdf::extract(bytes, cancel, progress)?,
     };
     Ok(Extracted {
-        text: text::normalize(&text),
-        needs_ocr,
+        text: text::normalize(&raw.text),
+        needs_ocr: raw.needs_ocr,
+        skipped_parts: raw.skipped_parts,
     })
 }

@@ -174,3 +174,40 @@ fn oversized_entry_is_rejected() {
     let err = extract(&bytes).expect_err("too large");
     assert!(matches!(err, ExtractError::TooLarge { .. }));
 }
+
+#[test]
+fn nested_tables_are_flattened_into_their_cell() {
+    let inner = format!(
+        "<w:tbl><w:tr><w:tc>{}</w:tc><w:tc>{}</w:tc></w:tr></w:tbl>",
+        p("Ana"),
+        p("12345678Z")
+    );
+    let body = format!(
+        "<w:tbl><w:tr><w:tc>{}</w:tc><w:tc>{}</w:tc></w:tr><w:tr><w:tc>{}</w:tc><w:tc>{inner}</w:tc></w:tr></w:tbl>",
+        p("Campo"),
+        p("Valor"),
+        p("Titular")
+    );
+    let out = extract(&docx(&[("word/document.xml", &document(&body))])).expect("extracts");
+    assert_eq!(
+        out,
+        "| Campo | Valor |\n|---|---|\n| Titular | Ana 12345678Z |\n"
+    );
+}
+
+#[test]
+fn text_boxes_keep_the_surrounding_paragraph() {
+    let body = r#"<w:p><w:r><w:t xml:space="preserve">Antes </w:t></w:r><w:r><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>Caja</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r><w:r><w:t>después</w:t></w:r></w:p>"#;
+    let out = extract(&docx(&[("word/document.xml", &document(body))])).expect("extracts");
+    assert_eq!(out, "Caja\n\nAntes después\n");
+}
+
+#[test]
+fn alternate_content_is_extracted_once() {
+    let text_box = format!("<w:txbxContent>{}</w:txbxContent>", p("Caja"));
+    let body = format!(
+        "<w:p><w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing>{text_box}</w:drawing></mc:Choice><mc:Fallback><w:pict>{text_box}</w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>"
+    );
+    let out = extract(&docx(&[("word/document.xml", &document(&body))])).expect("extracts");
+    assert_eq!(out, "Caja\n");
+}

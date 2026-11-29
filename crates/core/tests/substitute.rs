@@ -244,3 +244,27 @@ fn emails_ignore_case_but_not_hyphens() {
     );
     assert_eq!(out, "[EMAIL_01], [EMAIL_01], [EMAIL_02] y [EMAIL_03]");
 }
+
+#[test]
+fn user_names_that_differ_only_in_case_get_different_tokens() {
+    let mut map = TokenMap::new();
+    let out = anonymize(r"C:\Users\JDoe\a.txt y C:\Users\jdoe\b.txt", &mut map);
+    assert_eq!(
+        out,
+        r"C:\Users\[USERNAME_01]\a.txt y C:\Users\[USERNAME_02]\b.txt"
+    );
+}
+
+#[test]
+fn a_loaded_map_keeps_exact_secrets_apart() {
+    let mut map = TokenMap::from_entries([(
+        "[SECRET_01]".to_owned(),
+        MapEntry {
+            value: "Hunter2".to_owned(),
+            kind: "SECRET".to_owned(),
+            category: Category::Secret,
+        },
+    )]);
+    let out = anonymize("password=Hunter2 y password=hunter2", &mut map);
+    assert_eq!(out, "password=[SECRET_01] y password=[SECRET_02]");
+}

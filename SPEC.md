@@ -164,14 +164,15 @@ Reglas generales:
 
 ### Decisiones de implementación
 
-- **pdf**: se usa `pdf-extract` (Rust puro, sin librerías del sistema), página a página, para poder informar del progreso y cancelar entre páginas. Un PDF es `needs OCR` cuando ninguna de sus páginas tiene texto. Los PDF cifrados con contraseña de usuario vacía se descifran; los demás se registran como protegidos. Como `pdf-extract` puede hacer *panic* con ficheros mal formados, cada llamada se aísla para que ese fichero falle solo.
-- **docx**: los títulos se reconocen por el nombre interno del estilo (`heading 1`…, `Title`), que no cambia con el idioma de Word, y por el nivel de esquema. Las tablas anidadas se aplanan dentro de su celda. Después del cuerpo van, si existen, las secciones `## Header`, `## Footer`, `## Footnotes` y `## Endnotes`. El texto eliminado con control de cambios no se extrae.
+- **pdf**: se usa `pdf-extract` (Rust puro, sin librerías del sistema), página a página, para poder informar del progreso y cancelar entre páginas. Un PDF es `needs OCR` cuando ninguna de sus páginas tiene texto. Los PDF cifrados con contraseña de usuario vacía se descifran; los demás se registran como protegidos. Como `pdf-extract` puede hacer *panic* con ficheros mal formados, cada llamada se aísla para que ese fichero falle solo. Si falla una página concreta, se omite, se sigue con las demás y se cuenta (`skipped_parts`) para el informe; el PDF solo falla si no se puede leer ninguna página. Lo mismo vale para una hoja de xlsx que no se pueda leer.
+- **docx**: los títulos se reconocen por el nombre interno del estilo (`heading 1`…, `Title`), que no cambia con el idioma de Word, y por el nivel de esquema. Las tablas anidadas se aplanan dentro de su celda. Los cuadros de texto se extraen como párrafos propios sin perder el texto que los rodea, y la copia alternativa que Word guarda en `mc:Fallback` no se extrae para no duplicar contenido. Después del cuerpo van, si existen, las secciones `## Header`, `## Footer`, `## Footnotes` y `## Endnotes`. El texto eliminado con control de cambios no se extrae.
 - **xlsx**: las fechas se escriben como `dd/mm/aaaa` (o `dd/mm/aaaa hh:mm`), no como el número de serie de Excel, que escondería las fechas de nacimiento. Las hojas vacías se omiten.
 - **json**: se valida y se conserva tal cual, dentro de un bloque de código ` ```json `.
-- **Codificaciones**: además de UTF-8 y Windows-1252, se aceptan UTF-16 con BOM.
+- **Codificaciones**: además de UTF-8 y Windows-1252, se aceptan UTF-16 con BOM. Además de los caracteres de anchura cero, se elimina el guion suave (U+00AD), que también es invisible y puede partir un nombre o un DNI.
 - **Ficheros protegidos**: un docx o xlsx con contraseña (contenedor OLE en vez de zip) se registra como protegido.
 - **Límites**: se cuentan los bytes realmente descomprimidos, nunca los que declara la cabecera del zip. En xlsx se comprueban todas las entradas antes de que `calamine` las abra.
 - **Privacidad de los mensajes**: los errores de extracción solo dicen el tipo de fallo, nunca contenido del documento. La CLI no debe instalar un logger que reenvíe los logs de las dependencias, y debe silenciar el mensaje de los *panics* atrapados, porque ambos podrían incluir texto del documento.
+- **Limitación conocida (bombas PDF)**: `lopdf` descomprime los flujos del PDF sin límite de tamaño, así que un PDF preparado para inflarse a varios GB puede agotar la memoria. Un fallo de memoria aborta el proceso y no se puede atrapar dentro de él. En la fase 5, la CLI extraerá cada PDF en un proceso hijo con memoria limitada: si revienta, solo muere ese proceso y el fichero se registra como fallido.
 
 ## Informe
 

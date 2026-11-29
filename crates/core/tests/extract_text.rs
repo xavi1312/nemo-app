@@ -190,3 +190,10 @@ fn cancelled_token_stops_extraction() {
     let err = extract_bytes(Format::Txt, b"hola", &cancel, &NoProgress).expect_err("cancelled");
     assert!(matches!(err, ExtractError::Cancelled));
 }
+
+#[test]
+fn soft_hyphens_are_removed() {
+    // An invisible soft hyphen can split a name or an identifier.
+    let text = "P\u{AD}érez 1234\u{AD}5678Z";
+    assert_eq!(extract(Format::Txt, text.as_bytes()), "Pérez 12345678Z\n");
+}

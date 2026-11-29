@@ -4,8 +4,11 @@ use encoding_rs::{Encoding, WINDOWS_1252};
 
 use super::{ExtractError, Format, table};
 
-/// Characters that are invisible but can split words and hide values.
-const ZERO_WIDTH: &[char] = &['\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}'];
+/// Characters that are invisible but can split words and hide values:
+/// zero-width characters and the soft hyphen.
+const ZERO_WIDTH: &[char] = &[
+    '\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}', '\u{AD}',
+];
 /// Records sampled to choose the CSV separator.
 const SEPARATOR_SAMPLE: usize = 50;
 

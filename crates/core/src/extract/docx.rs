@@ -147,43 +147,62 @@ struct TableState {
 }
 
 /// Parses a body, header, footer or notes part into blocks.
+///
+/// Paragraphs can nest (a text box inside a run holds its own paragraphs),
+/// so they are kept on a stack: an inner paragraph becomes its own block and
+/// the outer one keeps all of its text. The `mc:Fallback` branch of
+/// `mc:AlternateContent` repeats the `mc:Choice` content and is skipped.
 fn parse_part(xml: &[u8], headings: &HashMap<String, u8>) -> Result<Vec<Block>, ExtractError> {
     let mut reader = Reader::from_reader(xml);
     let mut blocks = Vec::new();
-    let mut paragraph: Option<Paragraph> = None;
+    let mut paragraphs: Vec<Paragraph> = Vec::new();
     let mut tables: Vec<TableState> = Vec::new();
     let mut in_text = false;
     let mut in_num = false;
+    let mut fallback_depth = 0usize;
     let mut buf = Vec::new();
     loop {
         let event = reader.read_event_into(&mut buf).map_err(corrupt)?;
+        if fallback_depth > 0 {
+            match &event {
+                Event::Start(e) if local(e) == "Fallback" => fallback_depth += 1,
+                Event::End(e) if AsRef::<str>::as_ref(&e.local_name()) == "Fallback" => {
+                    fallback_depth -= 1;
+                }
+                Event::Eof => return Ok(blocks),
+                _ => {}
+            }
+            buf.clear();
+            continue;
+        }
         match event {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 let empty = matches!(event, Event::Empty(_));
                 match local(e).as_str() {
-                    "p" if !empty => paragraph = Some(Paragraph::default()),
+                    "Fallback" if !empty => fallback_depth = 1,
+                    "p" if !empty => paragraphs.push(Paragraph::default()),
                     "t" if !empty => in_text = true,
-                    "tab" => push_text(&mut paragraph, "\t"),
-                    "br" | "cr" => push_text(&mut paragraph, "\n"),
+                    "tab" => push_text(&mut paragraphs, "\t"),
+                    "br" | "cr" => push_text(&mut paragraphs, "\n"),
                     "pStyle" => {
-                        if let (Some(p), Some(id)) = (paragraph.as_mut(), attr(e, "w:val")) {
+                        if let (Some(p), Some(id)) = (paragraphs.last_mut(), attr(e, "w:val")) {
                             p.heading = headings.get(&id).copied();
                         }
                     }
                     "outlineLvl" => {
-                        if let Some(p) = paragraph.as_mut() {
+                        if let Some(p) = paragraphs.last_mut() {
                             p.heading = outline_level(e).or(p.heading);
                         }
                     }
                     "numPr" => {
                         in_num = !empty;
-                        if let Some(p) = paragraph.as_mut() {
+                        if let Some(p) = paragraphs.last_mut() {
                             p.list_level.get_or_insert(0);
                         }
                     }
                     "ilvl" if in_num => {
                         let level = attr(e, "w:val").and_then(|v| v.parse().ok());
-                        if let (Some(p), Some(level)) = (paragraph.as_mut(), level) {
+                        if let (Some(p), Some(level)) = (paragraphs.last_mut(), level) {
                             p.list_level = Some(level);
                         }
                     }
@@ -201,19 +220,19 @@ fn parse_part(xml: &[u8], headings: &HashMap<String, u8>) -> Result<Vec<Block>, 
                     _ => {}
                 }
             }
-            Event::Text(ref e) if in_text => push_text(&mut paragraph, &e.xml10_content()),
+            Event::Text(ref e) if in_text => push_text(&mut paragraphs, &e.xml10_content()),
             Event::GeneralRef(ref e) if in_text => {
                 let name = e.xml10_content();
                 let resolved = quick_xml::escape::unescape(&format!("&{name};"))
                     .map(|s| s.into_owned())
                     .unwrap_or_default();
-                push_text(&mut paragraph, &resolved);
+                push_text(&mut paragraphs, &resolved);
             }
             Event::End(ref e) => match AsRef::<str>::as_ref(&e.local_name()) {
                 "t" => in_text = false,
                 "numPr" => in_num = false,
                 "p" => {
-                    if let Some(p) = paragraph.take() {
+                    if let Some(p) = paragraphs.pop() {
                         finish_paragraph(p, &mut tables, &mut blocks);
                     }
                 }
@@ -243,8 +262,8 @@ fn parse_part(xml: &[u8], headings: &HashMap<String, u8>) -> Result<Vec<Block>, 
     }
 }
 
-fn push_text(paragraph: &mut Option<Paragraph>, text: &str) {
-    if let Some(p) = paragraph.as_mut() {
+fn push_text(paragraphs: &mut [Paragraph], text: &str) {
+    if let Some(p) = paragraphs.last_mut() {
         p.text.push_str(text);
     }
 }
