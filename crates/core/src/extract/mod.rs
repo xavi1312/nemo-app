@@ -6,6 +6,7 @@
 mod docx;
 mod table;
 mod text;
+mod xlsx;
 mod zipguard;
 
 use std::io;
@@ -22,6 +23,7 @@ pub enum Format {
     Tsv,
     Json,
     Docx,
+    Xlsx,
 }
 
 impl Format {
@@ -35,6 +37,7 @@ impl Format {
             "tsv" => Self::Tsv,
             "json" => Self::Json,
             "docx" => Self::Docx,
+            "xlsx" => Self::Xlsx,
             _ => return None,
         };
         Some(format)
@@ -49,6 +52,7 @@ impl Format {
             Self::Tsv => "tsv",
             Self::Json => "json",
             Self::Docx => "docx",
+            Self::Xlsx => "xlsx",
         }
     }
 }
@@ -132,6 +136,7 @@ pub fn extract_bytes(
         Format::Csv | Format::Tsv => text::delimited(bytes, format),
         Format::Json => text::json(bytes)?,
         Format::Docx => docx::extract(bytes)?,
+        Format::Xlsx => xlsx::extract(bytes)?,
     };
     Ok(Extracted {
         text: text::normalize(&text),
