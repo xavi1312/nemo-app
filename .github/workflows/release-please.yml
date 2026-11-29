@@ -27,6 +27,26 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+      # release-please bumps the version in Cargo.toml but cannot update
+      # Cargo.lock, so the release pull request gets it from cargo itself.
+      # The step runs again every time release-please rewrites the branch.
+      - name: Check out the release pull request
+        if: ${{ steps.release.outputs.prs_created == 'true' && steps.release.outputs.release_created != 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+      - name: Refresh Cargo.lock in the release pull request
+        if: ${{ steps.release.outputs.prs_created == 'true' && steps.release.outputs.release_created != 'true' }}
+        run: |
+          cargo update --workspace
+          if git diff --quiet -- Cargo.lock; then
+            echo "Cargo.lock is already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: update Cargo.lock for the release" -- Cargo.lock
+          git push
       - name: Build and publish the release
         if: ${{ steps.release.outputs.release_created }}
         env:
