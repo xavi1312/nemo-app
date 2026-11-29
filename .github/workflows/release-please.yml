@@ -1,0 +1,35 @@
+# Semantic versioning and changelog from Conventional Commits, without any
+# AI: release-please reads the commit messages on main (feat → minor,
+# fix → patch, feat! → major, minor while below 1.0.0) and keeps a release
+# pull request open with the next version and the CHANGELOG.md entry.
+#
+# Merging that pull request tags vX.Y.Z and creates a draft GitHub Release.
+# The draft is then built and published by release.yml (cargo-dist). Tags
+# and releases made with GITHUB_TOKEN do not trigger other workflows, but a
+# workflow_dispatch does, so release.yml is dispatched explicitly.
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - name: Build and publish the release
+        if: ${{ steps.release.outputs.release_created }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG"

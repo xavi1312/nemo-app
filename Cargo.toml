@@ -5,7 +5,13 @@ members = ["crates/core", "crates/cli", "tools/dictgen"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+repository = "https://github.com/xavi1312/nemo-app"
 
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
