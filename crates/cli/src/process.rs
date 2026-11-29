@@ -17,11 +17,44 @@ use crate::password::{self, Purpose};
 use crate::report::{self, Header};
 use crate::{EXIT_CANCELLED, EXIT_PROBLEMS, ProcessArgs, clock, worker};
 
-/// Where the pseudonymize map is saved after the run, and how.
+/// Where the pseudonymize map is saved after the run, and how. Holds the
+/// map's lock until it is dropped, after the map is saved.
 struct MapTarget {
     path: PathBuf,
     password: SecretString,
     created: String,
+    _lock: MapLock,
+}
+
+/// An exclusive `<map>.lock` file next to the map. Two runs sharing a map
+/// would both continue the same numbering and the last save would win, so
+/// the other run's outputs could not be reverted. Removed when dropped.
+struct MapLock(PathBuf);
+
+impl MapLock {
+    fn acquire(map: &Path) -> anyhow::Result<Self> {
+        let mut name = map.file_name().unwrap_or_default().to_os_string();
+        name.push(".lock");
+        let path = map.with_file_name(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(_) => Ok(Self(path)),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => bail!(
+                "the map is in use by another nemo run; if none is running, delete {}",
+                path.display()
+            ),
+            Err(err) => Err(err).context("cannot lock the map"),
+        }
+    }
+}
+
+impl Drop for MapLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 pub fn run(args: &ProcessArgs) -> ExitCode {
@@ -161,6 +194,7 @@ fn on_interrupt(previous_presses: usize, map_pending: bool) -> Interrupt {
 fn open_map(map_path: &Path, cwd: &Path, plan: &Plan) -> anyhow::Result<(MapTarget, TokenMap)> {
     let path = resolve(&absolute(cwd, map_path));
     check_map_location(&path, plan)?;
+    let lock = MapLock::acquire(&path)?;
     if path.exists() {
         let password = password::obtain(Purpose::Existing)?;
         let loaded = load_map(&path, &password)?;
@@ -168,6 +202,7 @@ fn open_map(map_path: &Path, cwd: &Path, plan: &Plan) -> anyhow::Result<(MapTarg
             path,
             password,
             created: loaded.created,
+            _lock: lock,
         };
         Ok((target, loaded.map))
     } else {
@@ -176,6 +211,7 @@ fn open_map(map_path: &Path, cwd: &Path, plan: &Plan) -> anyhow::Result<(MapTarg
             path,
             password,
             created: clock::utc_now(),
+            _lock: lock,
         };
         Ok((target, TokenMap::new()))
     }

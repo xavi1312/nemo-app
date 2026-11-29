@@ -55,6 +55,8 @@ pub enum PlanError {
     Nested { output: PathBuf, input: PathBuf },
     #[error("output already exists: {}", path.display())]
     OutputNotEmpty { path: PathBuf },
+    #[error("the report would replace the input {}", input.display())]
+    ReportWouldReplaceInput { input: PathBuf },
     #[error("cannot read {}: {kind}", path.display())]
     Io { path: PathBuf, kind: io::ErrorKind },
 }
@@ -90,8 +92,7 @@ pub fn plan(
     };
     // Writing the report must never replace an input, even with `force`.
     if let Some(input) = inputs.iter().find(|i| **i == report_path) {
-        return Err(PlanError::Nested {
-            output: report_path,
+        return Err(PlanError::ReportWouldReplaceInput {
             input: input.clone(),
         });
     }

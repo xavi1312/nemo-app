@@ -336,3 +336,24 @@ fn pdf(lines: &[&str]) -> Vec<u8> {
     );
     out
 }
+
+#[test]
+fn a_report_that_would_replace_an_input_is_explained() {
+    let s = Sandbox::new();
+    s.write("out.report.md", b"original document");
+    let out = s.nemo(&[
+        "process",
+        "--input",
+        "out.report.md",
+        "--output",
+        "out.md",
+        "--force",
+    ]);
+    assert_eq!(code(&out), 1);
+    assert!(
+        stderr(&out).contains("would replace the input"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(s.read("out.report.md"), "original document");
+}

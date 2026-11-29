@@ -266,6 +266,6 @@ fn an_input_that_is_the_report_path_is_rejected() {
     let input = s.file("out.report.md");
     assert!(matches!(
         run(&s, &[input], "out.md", true),
-        Err(PlanError::Nested { .. })
+        Err(PlanError::ReportWouldReplaceInput { .. })
     ));
 }

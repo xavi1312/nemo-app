@@ -161,6 +161,7 @@ Reglas generales:
 - **Contraseña**: se lee de `NEMO_PASSWORD` o se pide en la terminal sin mostrarla. Si el mapa es nuevo, se pide dos veces para confirmarla. Una contraseña vacía se rechaza. El mapa se carga **antes** de procesar nada, para que una contraseña incorrecta falle en el acto (código `1`).
 - **Ubicación**: además de no poder estar dentro de `--output`, el mapa no puede coincidir con una entrada, una salida ni el informe.
 - **Cancelación**: si se cancela con Ctrl+C, el mapa se guarda igualmente antes de salir, porque las salidas ya escritas usan sus tokens.
+- **Bloqueo**: mientras una ejecución usa un mapa, existe `<mapa>.lock` junto a él. Otra ejecución con el mismo mapa se niega a arrancar, porque las dos continuarían la misma numeración y el último guardado pisaría al otro. El bloqueo se borra al terminar; si un proceso muere de forma abrupta y lo deja, el mensaje indica qué fichero borrar.
 - **Informe**: el modo aparece como `pseudonymize (map used)`, sin la ruta del mapa.
 
 ### `revert`

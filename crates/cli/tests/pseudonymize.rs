@@ -305,3 +305,78 @@ fn revert_into_an_output_directory() {
     assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
     assert_eq!(s.read("back/a.md"), "Firmado por Laura García.\n");
 }
+
+#[test]
+fn a_map_in_use_by_another_run_is_refused() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", "Firmado por Laura García.");
+    s.write("secret.map.lock", "");
+    let out = pseudonymize(&s, "docs", "anon");
+    assert_eq!(code(&out), 1);
+    assert!(stderr(&out).contains("in use"), "{}", stderr(&out));
+    assert!(!s.path("anon").exists());
+}
+
+#[test]
+fn the_lock_is_released_after_a_run() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", "Firmado por Laura García.");
+    assert_eq!(code(&pseudonymize(&s, "docs", "anon")), 0);
+    assert!(!s.path("secret.map.lock").exists());
+    // A second run can take the lock again.
+    assert_eq!(code(&pseudonymize(&s, "docs", "anon2")), 0);
+}
+
+#[test]
+fn the_map_cannot_be_an_input_or_the_report() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", "hola");
+    let as_input = s.nemo(
+        Some(PASSWORD),
+        &[
+            "process",
+            "--input",
+            "docs",
+            "--output",
+            "anon",
+            "--pseudonymize",
+            "--map",
+            "docs/a.txt",
+        ],
+    );
+    assert_eq!(code(&as_input), 1);
+    assert!(
+        stderr(&as_input).contains("cannot be an input"),
+        "{}",
+        stderr(&as_input)
+    );
+
+    let as_report = s.nemo(
+        Some(PASSWORD),
+        &[
+            "process",
+            "--input",
+            "docs/a.txt",
+            "--output",
+            "out.md",
+            "--pseudonymize",
+            "--map",
+            "out.report.md",
+        ],
+    );
+    assert_eq!(code(&as_report), 1);
+    assert!(!s.path("out.md").exists());
+}
+
+#[test]
+fn revert_with_a_missing_map_fails() {
+    let s = Sandbox::new();
+    s.write("answer.md", "[PERSON_01]");
+    let out = s.nemo(
+        Some(PASSWORD),
+        &["revert", "--map", "nope.map", "--input", "answer.md"],
+    );
+    assert_eq!(code(&out), 1);
+    assert!(stderr(&out).contains("not found"), "{}", stderr(&out));
+    assert!(!s.path("answer.reverted.md").exists());
+}
