@@ -38,3 +38,18 @@ jobs:
       - name: Test
         # Run every test binary even if one fails, to see all failures at once.
         run: cargo test --workspace --no-fail-fast
+      - name: Network isolation
+        # Only the `updater` feature of the CLI may pull in network crates.
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          pattern='^(ureq|rustls|hyper|reqwest|ring|socket2|native-tls|webpki)'
+          check() {
+            tree=$(cargo tree "$@" -e normal --prefix none)
+            if grep -E "$pattern" <<<"$tree"; then
+              echo "network crate found in: cargo tree $*"
+              exit 1
+            fi
+          }
+          check -p nemo-core
+          check -p nemo-cli --no-default-features
