@@ -123,12 +123,12 @@ impl Manager {
     }
 }
 
-/// Recognises executables installed by winget (portable packages or the MSI
-/// in Program Files) or by Homebrew, so they are not replaced behind the
-/// manager's back.
+/// Recognises executables installed by winget (a portable package under
+/// `…\WinGet\Packages`, user or machine scope) or by Homebrew, so they are not
+/// replaced behind the manager's back.
 fn managed_by(exe: &Path) -> Option<Manager> {
     let path = exe.to_string_lossy().replace('\\', "/").to_lowercase();
-    if path.contains("/microsoft/winget/") || path.contains("/program files/") {
+    if path.contains("/winget/packages/") {
         Some(Manager::Winget)
     } else if path.contains("/cellar/")
         || path.contains("/homebrew/")
@@ -486,8 +486,15 @@ mod tests {
             Some(Manager::Winget)
         );
         assert_eq!(
-            managed_by(Path::new(r"C:\Program Files\nemo\bin\nemo.exe")),
+            managed_by(Path::new(
+                r"C:\Program Files\WinGet\Packages\xavi1312.nemo_Microsoft.Winget.Source_8wekyb3d8bbwe\nemo.exe"
+            )),
             Some(Manager::Winget)
+        );
+        // Anything else in Program Files was not installed by winget.
+        assert_eq!(
+            managed_by(Path::new(r"C:\Program Files\nemo\bin\nemo.exe")),
+            None
         );
         assert_eq!(
             managed_by(Path::new("/opt/homebrew/Cellar/nemo/0.1.1/bin/nemo")),

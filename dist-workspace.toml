@@ -26,9 +26,12 @@ create-release = false
 # Signs every archive with minisign before `host` attaches the files to the
 # release, so `nemo update` never sees a published release without signatures.
 global-artifacts-jobs = ["./sign-release"]
+# Submits each new version to winget once the release is published.
+post-announce-jobs = ["./publish-winget"]
 # dist 0.34.0 renders custom jobs as `uses: $/.github/workflows/...`, which
 # GitHub rejects; release.yml is fixed by hand to `./`, so dist must accept a
-# release.yml that differs from its output. Re-apply the fix after `dist init`.
+# release.yml that differs from its output. To regenerate release.yml, remove
+# this line, run `dist generate`, restore it and fix every custom job path again.
 allow-dirty = ["ci"]
 
 # Pin the actions of the generated release workflow to commit SHAs, as in

@@ -307,3 +307,13 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+
+  custom-publish-winget:
+    needs:
+      - plan
+      - announce
+    # Fixed by hand: dist 0.34.0 renders this path as `$/.github/...`.
+    uses: ./.github/workflows/publish-winget.yml
+    with:
+      plan: ${{ needs.plan.outputs.val }}
+    secrets: inherit
