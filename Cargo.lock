@@ -360,10 +360,12 @@ version = "0.1.0"
 dependencies = [
  "csv",
  "encoding_rs",
+ "quick-xml",
  "regex",
  "serde",
  "serde_json",
  "thiserror",
+ "zip",
 ]
 
 [[package]]

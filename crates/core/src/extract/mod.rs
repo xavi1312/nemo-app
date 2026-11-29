@@ -3,8 +3,10 @@
 //! Every extractor returns normalized text: LF line endings, no zero-width
 //! characters and no runs of blank lines.
 
+mod docx;
 mod table;
 mod text;
+mod zipguard;
 
 use std::io;
 use std::path::Path;
@@ -19,6 +21,7 @@ pub enum Format {
     Csv,
     Tsv,
     Json,
+    Docx,
 }
 
 impl Format {
@@ -31,6 +34,7 @@ impl Format {
             "csv" => Self::Csv,
             "tsv" => Self::Tsv,
             "json" => Self::Json,
+            "docx" => Self::Docx,
             _ => return None,
         };
         Some(format)
@@ -44,6 +48,7 @@ impl Format {
             Self::Csv => "csv",
             Self::Tsv => "tsv",
             Self::Json => "json",
+            Self::Docx => "docx",
         }
     }
 }
@@ -126,6 +131,7 @@ pub fn extract_bytes(
         Format::Txt | Format::Markdown => text::decode(bytes),
         Format::Csv | Format::Tsv => text::delimited(bytes, format),
         Format::Json => text::json(bytes)?,
+        Format::Docx => docx::extract(bytes)?,
     };
     Ok(Extracted {
         text: text::normalize(&text),
