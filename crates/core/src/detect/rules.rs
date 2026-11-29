@@ -265,7 +265,8 @@ pub(super) static SPECS: &[RuleSpec] = &[
         id: "credential_assignment",
         category: Secret,
         confidence: Medium,
-        pattern: r#"(?i:\b(?:password|passwd|pwd|contraseña|contrasenya|token|secret|api[_-]?key|access[_-]?key)\s*[=:]\s*)["']?(?P<v>[^\s;,&"']+)"#,
+        // The key may be quoted, as in JSON: "password": "value".
+        pattern: r#"(?i:\b(?:password|passwd|pwd|contraseña|contrasenya|token|secret|api[_-]?key|access[_-]?key)["']?\s*[=:]\s*)["']?(?P<v>[^\s;,&"']+)"#,
         validate: None,
         trim_on_failure: false,
         uncertain_shape: None,

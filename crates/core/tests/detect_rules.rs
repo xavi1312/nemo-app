@@ -425,3 +425,18 @@ fn uncertain_identifiers_explain_the_failed_checksum() {
         .expect("dni hit");
     assert_eq!(valid.reason, None);
 }
+
+#[test]
+fn credential_values_in_json_and_yaml_are_detected() {
+    assert_detects(
+        r#"{"password": "Inventada123"}"#,
+        "credential_assignment",
+        "Inventada123",
+    );
+    assert_detects(
+        r#"{'api_key': 'abc123def'}"#,
+        "credential_assignment",
+        "abc123def",
+    );
+    assert_detects("token: abc123def", "credential_assignment", "abc123def");
+}
