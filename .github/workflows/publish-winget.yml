@@ -1,0 +1,40 @@
+name: Publish to winget
+
+# Called by release.yml (dist `post-announce-jobs`) once the release is
+# published. It opens a pull request in microsoft/winget-pkgs that adds the new
+# version of `xavi1312.nemo`, installed from the Windows zip as a portable
+# package.
+#
+# It needs the WINGET_TOKEN secret (a classic token with `public_repo`, owner
+# of a fork of microsoft/winget-pkgs) and a first version already accepted in
+# winget-pkgs. Until the secret exists, the job is skipped.
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+      TAG: ${{ fromJson(inputs.plan).announcement_tag }}
+      PRERELEASE: ${{ fromJson(inputs.plan).announcement_is_prerelease }}
+    steps:
+      - name: Skip without a token
+        if: env.WINGET_TOKEN == ''
+        run: echo "WINGET_TOKEN is not set; not publishing to winget."
+      - name: Submit the new version
+        if: env.WINGET_TOKEN != '' && env.TAG != '' && env.PRERELEASE != 'true'
+        uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
+        with:
+          identifier: xavi1312.nemo
+          release-tag: ${{ env.TAG }}
+          installers-regex: 'windows-msvc\.zip$'
+          token: ${{ env.WINGET_TOKEN }}
