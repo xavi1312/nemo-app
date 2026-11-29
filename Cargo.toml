@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/core", "crates/cli", "tools/dictgen"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 repository = "https://github.com/xavi1312/nemo-app"
 license = "PolyForm-Noncommercial-1.0.0"

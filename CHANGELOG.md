@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.0](https://github.com/xavi1312/nemo-app/compare/v0.1.1...v0.2.0) (2026-11-29)
+
+
+### Features
+
+* **cli:** add nemo update with minisign signature verification ([#8](https://github.com/xavi1312/nemo-app/issues/8)) ([6564f6f](https://github.com/xavi1312/nemo-app/commit/6564f6fc497f04a6bd7896f492c3bef64c604b42))
+* **release:** sign release archives with minisign ([#10](https://github.com/xavi1312/nemo-app/issues/10)) ([eda222f](https://github.com/xavi1312/nemo-app/commit/eda222f315ce17a2ab5dcfc06ead1e8d86052d2a))
+* **release:** submit new versions to winget ([#12](https://github.com/xavi1312/nemo-app/issues/12)) ([068c6c0](https://github.com/xavi1312/nemo-app/commit/068c6c08dbda7d0d82f19e10930be1e9068f41e6))
+
+
+### Bug Fixes
+
+* **build:** drop version requirements from path dependencies ([#11](https://github.com/xavi1312/nemo-app/issues/11)) ([1c2b618](https://github.com/xavi1312/nemo-app/commit/1c2b618e73c37e808205d699c68abebcdae47710))
+
 ## [0.1.1](https://github.com/xavi1312/nemo-app/compare/v0.1.0...v0.1.1) (2026-11-29)
 
 
