@@ -412,6 +412,17 @@ mod tests {
     }
 
     #[test]
+    fn a_signature_made_by_the_minisign_cli_is_accepted() {
+        // Made with `minisign -S -t "<comment>"` (the command the release
+        // workflow runs) and a throwaway key whose secret half was discarded.
+        let public_key = include_str!("../tests/fixtures/update/test-key.pub");
+        let public_key = public_key.lines().nth(1).expect("key line");
+        let signature = include_str!("../tests/fixtures/update/cli-signature.minisig");
+        assert!(verify(b"fake", signature, public_key, COMMENT).is_ok());
+        assert!(verify(b"fake!", signature, public_key, COMMENT).is_err());
+    }
+
+    #[test]
     fn a_signature_for_another_release_is_rejected() {
         // A validly signed older archive must not be accepted as the latest one.
         let keys = keypair();

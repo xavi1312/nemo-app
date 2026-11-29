@@ -59,6 +59,19 @@ Or download the archive for your system, with its SHA-256 checksum, from the
 macOS (Apple Silicon and Intel), Linux (x86_64 and ARM64) and Windows
 (x86_64).
 
+To update an installed copy:
+
+```sh
+nemo update --check   # only tells whether a new version exists
+nemo update           # downloads, verifies and installs it
+```
+
+`nemo update` is the only command that connects to the network, and only
+when you run it. It installs a new version only if its minisign signature
+matches the public key built into nemo ([`minisign.pub`](minisign.pub)).
+Copies installed with a package manager are left to that manager. Versions
+0.1.x have no `update` command: reinstall them once with the commands above.
+
 To build from source (Rust stable):
 
 ```sh
@@ -129,7 +142,9 @@ version picking and no AI involved:
    minor while below 1.0.0) and the generated `CHANGELOG.md` entry.
 2. Merging it tags `vX.Y.Z` and creates a draft GitHub Release.
 3. [cargo-dist](https://github.com/axodotdev/cargo-dist) builds the binaries
-   for macOS, Linux and Windows, attaches them and publishes the release.
+   for macOS, Linux and Windows, a job signs every archive with
+   [minisign](https://jedisct1.github.io/minisign/), and the binaries and
+   signatures are attached and the release is published.
 
 ## License
 
