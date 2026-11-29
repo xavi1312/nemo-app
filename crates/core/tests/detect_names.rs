@@ -171,13 +171,48 @@ fn uppercase_particles_join_names() {
 }
 
 #[test]
-fn leading_unknown_word_before_a_given_name_is_trimmed() {
+fn sentence_initial_unknown_word_before_a_given_name_is_trimmed_but_kept_for_review() {
     assert_person("Llamó Juan Pérez ayer", "Juan Pérez", Confidence::Medium);
+    // The trimmed word is not replaced, but it is never silently dropped.
+    assert_person("Llamó Juan Pérez ayer", "Llamó", Confidence::Low);
+    assert_person(
+        "Hecho. Oksana María López firmó",
+        "María López",
+        Confidence::Medium,
+    );
+    assert_person("Hecho. Oksana María López firmó", "Oksana", Confidence::Low);
     assert_person(
         "Comparecen Laura García y otros",
         "Laura García",
         Confidence::Medium,
     );
+}
+
+#[test]
+fn unknown_word_after_a_label_is_never_trimmed() {
+    // A rare first name before a common one must not leak.
+    assert_person(
+        "Paciente: Oksana María López",
+        "Oksana María López",
+        Confidence::Medium,
+    );
+}
+
+#[test]
+fn unknown_word_inside_a_sentence_is_never_trimmed() {
+    assert_person(
+        "ayer vino Oksana María López",
+        "Oksana María López",
+        Confidence::Medium,
+    );
+}
+
+#[test]
+fn coordinated_name_inherits_the_label() {
+    // Six words split at "y". "Laura Zorbaldo Quintanilla" alone scores 2
+    // (Low); with the inherited label it scores 5 (Medium).
+    let text = "Paciente: Juan Pérez García y Laura Zorbaldo Quintanilla";
+    assert_person(text, "Laura Zorbaldo Quintanilla", Confidence::Medium);
 }
 
 #[test]

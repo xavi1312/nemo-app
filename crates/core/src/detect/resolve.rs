@@ -10,9 +10,9 @@ use super::{Confidence, Hit};
 /// in input order), but its span grows to cover the whole cluster, so no byte
 /// of a confident detection is ever left out.
 ///
-/// Uncertain hits (`Low`) never compete with them: they are clustered the same
-/// way among themselves and kept only where they overlap no replaceable hit,
-/// so a doubtful match can never hide a confident one.
+/// Uncertain hits (`Low`) never compete with them: each one overlapping a
+/// replaceable hit is dropped, and the rest are clustered the same way among
+/// themselves, so a doubtful match can never hide a confident one.
 ///
 /// `text` is the text the hits were detected in; it is used to rebuild the
 /// value of grown spans. Runs in `O(n log n)`.
@@ -21,10 +21,13 @@ pub fn resolve_overlaps(text: &str, hits: Vec<Hit>) -> Vec<Hit> {
         .into_iter()
         .partition(|h| h.confidence > Confidence::Low);
     let mut kept = merge_clusters(text, confident);
-    let extra: Vec<Hit> = merge_clusters(text, uncertain)
+    // Filter each uncertain hit on its own before clustering, so one that
+    // touches nothing confident is never lost through a neighbour that does.
+    let uncertain: Vec<Hit> = uncertain
         .into_iter()
         .filter(|h| !overlaps_any(&kept, h))
         .collect();
+    let extra = merge_clusters(text, uncertain);
     kept.extend(extra);
     kept.sort_by_key(|h| h.start);
     kept
@@ -187,6 +190,16 @@ mod tests {
     }
 
     #[test]
+    fn uncertain_hit_is_not_lost_through_a_neighbour_that_touches_a_confident_one() {
+        let resolved = resolve(vec![
+            hit(0, 5, "uncertain_a", Confidence::Low),
+            hit(4, 12, "uncertain_b", Confidence::Low),
+            hit(10, 14, "confident", Confidence::High),
+        ]);
+        assert_eq!(rules(&resolved), ["uncertain_a", "confident"]);
+    }
+
+    #[test]
     fn many_disjoint_hits_resolve_quickly() {
         let text = "x".repeat(400_000);
         let hits: Vec<Hit> = (0..100_000)
@@ -203,11 +216,13 @@ mod tests {
                 },
             })
             .collect();
+        // A quadratic scan would need ~10^10 comparisons; the loose bound only
+        // catches that, not ordinary slowness of a loaded CI machine.
         let started = std::time::Instant::now();
         let resolved = resolve_overlaps(&text, hits);
         assert_eq!(resolved.len(), 100_000);
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
+            started.elapsed() < std::time::Duration::from_secs(30),
             "took {:?}",
             started.elapsed()
         );

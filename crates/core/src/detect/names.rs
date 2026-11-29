@@ -131,7 +131,10 @@ impl NameDetector {
             // coordinated with it: "Paciente: Juan Pérez y Ana López".
             let mut first_has_label = false;
             for (n, piece) in sequence.pieces().into_iter().enumerate() {
-                let piece = self.trim_leading(text, &tokens, piece);
+                let (piece, trimmed) = self.trim_leading(text, &tokens, piece);
+                if let (Some(&a), Some(&b)) = (trimmed.first(), trimmed.last()) {
+                    hits.push(uncertain_person(text, &tokens[a], &tokens[b]));
+                }
                 if let Some((hit, has_label)) =
                     self.score(text, &tokens, piece, n > 0 && first_has_label)
                 {
@@ -178,33 +181,39 @@ impl NameDetector {
         }
     }
 
-    /// Drops leading words that are not in the dictionaries when a given name
-    /// follows: in "Llamó Juan Pérez" the name starts at "Juan". A title before
-    /// the first word means it is part of the name, so nothing is dropped.
+    /// Splits off leading words that are probably not part of the name: in
+    /// "Llamó Juan Pérez" the name starts at "Juan". Returns `(name, trimmed)`.
+    ///
+    /// Only words at the start of a sentence are trimmed, only when they are in
+    /// neither dictionary and a given name follows, and never after a title or a
+    /// label: "Paciente: Oksana María López" keeps "Oksana". The caller reports
+    /// trimmed words as uncertain so they are never silently dropped.
     fn trim_leading<'w>(
         &self,
         text: &str,
         tokens: &[Token<'_>],
         words: &'w [usize],
-    ) -> &'w [usize] {
-        if self.title_before(text, tokens, words[0]).is_some() {
-            return words;
+    ) -> (&'w [usize], &'w [usize]) {
+        let first = &tokens[words[0]];
+        if !is_sentence_start(text, first.start)
+            || self.title_before(text, tokens, words[0]).is_some()
+            || self.label.is_match(window_before(text, first.start))
+        {
+            return (words, &[]);
         }
-        let mut words = words;
-        while let [first, rest @ ..] = words {
-            let known = |w: &usize| {
-                self.given_names.contains(&tokens[*w].folded)
-                    || self.surnames.contains(&tokens[*w].folded)
-            };
-            let given_follows = rest
+        let mut cut = 0;
+        while cut < words.len() {
+            let word = &tokens[words[cut]].folded;
+            let known = self.given_names.contains(word) || self.surnames.contains(word);
+            let given_follows = words[cut + 1..]
                 .iter()
                 .any(|w| self.given_names.contains(&tokens[*w].folded));
-            if known(first) || !given_follows {
+            if known || !given_follows {
                 break;
             }
-            words = rest;
+            cut += 1;
         }
-        words
+        (&words[cut..], &words[..cut])
     }
 
     /// The title token right before `word`, if any: "Sr." in "Sr. Pérez".
@@ -286,6 +295,24 @@ impl NameDetector {
             && !self.common_words.contains(&token.folded)
             && !TITLES.contains(&token.folded.as_str())
     }
+}
+
+/// An uncertain person hit from `first` to `last`, both included.
+fn uncertain_person(text: &str, first: &Token<'_>, last: &Token<'_>) -> Hit {
+    Hit {
+        start: first.start,
+        end: last.end,
+        value: text[first.start..last.end].to_owned(),
+        rule_id: RULE_ID,
+        category: Category::Person,
+        confidence: Confidence::Low,
+    }
+}
+
+/// True at the start of the text, a line or a sentence (after `.`, `!` or `?`).
+fn is_sentence_start(text: &str, position: usize) -> bool {
+    let before = text[..position].trim_end_matches([' ', '\t']);
+    before.is_empty() || before.ends_with(['.', '!', '?', '\n', '\r'])
 }
 
 /// Parses a data file: one entry per line, `#` comments and blank lines ignored.
