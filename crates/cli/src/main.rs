@@ -1,8 +1,10 @@
 //! `nemo` command-line interface. Only orchestrates calls into `nemo-core`.
 
 mod clock;
+mod password;
 mod process;
 mod report;
+mod revert;
 mod worker;
 
 use std::path::PathBuf;
@@ -27,6 +29,8 @@ struct Cli {
 enum Command {
     /// Replace personal data in files or directories and write Markdown.
     Process(ProcessArgs),
+    /// Put the original values back into text that uses the tokens of a map.
+    Revert(RevertArgs),
     /// Extract one PDF in an isolated process (used internally).
     #[command(name = "extract-worker", hide = true)]
     ExtractWorker { path: PathBuf },
@@ -46,6 +50,25 @@ pub struct ProcessArgs {
     /// Show the progress of each file (never detected values).
     #[arg(long)]
     pub verbose: bool,
+    /// Keep an encrypted map of the replacements so they can be reverted.
+    #[arg(long, requires = "map")]
+    pub pseudonymize: bool,
+    /// Encrypted map file; extended if it exists. Never inside --output.
+    #[arg(long, value_name = "FILE", requires = "pseudonymize")]
+    pub map: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct RevertArgs {
+    /// Encrypted map written by `process --pseudonymize`.
+    #[arg(long, value_name = "FILE")]
+    pub map: PathBuf,
+    /// Files or directories to revert (.md, .markdown or .txt). Can be repeated.
+    #[arg(long = "input", value_name = "FILE|DIR", required = true, num_args = 1..)]
+    pub inputs: Vec<PathBuf>,
+    /// Output directory or file. Default: `<name>.reverted.md` next to each input.
+    #[arg(long, value_name = "DIR|FILE")]
+    pub output: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -65,6 +88,10 @@ fn main() -> ExitCode {
         Command::Process(args) => {
             install_panic_hook();
             process::run(&args)
+        }
+        Command::Revert(args) => {
+            install_panic_hook();
+            revert::run(&args)
         }
         Command::ExtractWorker { path } => worker::serve(&path),
     }

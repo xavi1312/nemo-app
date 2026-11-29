@@ -5,15 +5,24 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use anyhow::{Context, anyhow};
+use anyhow::{Context, anyhow, bail};
 use indicatif::{ProgressBar, ProgressStyle};
 use nemo_core::{
-    CancellationToken, Detector, PlanError, ProgressEvent, ProgressSink, RunError, TokenMap, plan,
-    relative_to, run as run_plan, write_atomically,
+    CancellationToken, Detector, Plan, PlanError, ProgressEvent, ProgressSink, RunError,
+    SecretString, TokenMap, load_map, plan, relative_to, run as run_plan, save_map,
+    write_atomically,
 };
 
+use crate::password::{self, Purpose};
 use crate::report::{self, Header};
 use crate::{EXIT_CANCELLED, EXIT_PROBLEMS, ProcessArgs, clock, worker};
+
+/// Where the pseudonymize map is saved after the run, and how.
+struct MapTarget {
+    path: PathBuf,
+    password: SecretString,
+    created: String,
+}
 
 pub fn run(args: &ProcessArgs) -> ExitCode {
     match execute(args) {
@@ -30,6 +39,16 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     let plan = plan(&args.inputs, &args.output, &cwd, args.force)
         .map_err(|err| anyhow!(plan_message(err)))?;
     let detector = Detector::new()?;
+
+    // Pseudonymize: load the map (or start a new one) before doing any work,
+    // so a wrong password fails fast.
+    let (target, mut map) = match (&args.map, args.pseudonymize) {
+        (Some(map_path), true) => {
+            let (target, map) = open_map(map_path, &cwd, &plan)?;
+            (Some(target), map)
+        }
+        _ => (None, TokenMap::new()),
+    };
 
     let cancel = CancellationToken::new();
     {
@@ -51,7 +70,6 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     }
 
     let progress = TerminalProgress::new(args.verbose);
-    let mut map = TokenMap::new();
     let result = run_plan(
         &plan,
         &detector,
@@ -61,6 +79,17 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
         &progress,
     );
     progress.finish();
+    // Saved even when cancelled: the outputs already written use its tokens.
+    if let Some(target) = &target {
+        save_map(
+            &target.path,
+            &map,
+            &target.password,
+            &target.created,
+            &clock::utc_now(),
+        )
+        .context("the outputs were written but the map could not be saved")?;
+    }
     let report = match result {
         Ok(report) => report,
         Err(RunError::Cancelled) => {
@@ -79,7 +108,11 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     }
     let header = Header {
         date: clock::utc_now(),
-        mode: "anonymize",
+        mode: if target.is_some() {
+            "pseudonymize (map used)"
+        } else {
+            "anonymize"
+        },
         options,
         inputs: args.inputs.iter().map(|i| display_input(i, &cwd)).collect(),
     };
@@ -95,6 +128,65 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// Loads the map at `map_path`, or prepares a new one if it does not exist.
+fn open_map(map_path: &Path, cwd: &Path, plan: &Plan) -> anyhow::Result<(MapTarget, TokenMap)> {
+    let path = resolve(&absolute(cwd, map_path));
+    check_map_location(&path, plan)?;
+    if path.exists() {
+        let password = password::obtain(Purpose::Existing)?;
+        let loaded = load_map(&path, &password)?;
+        let target = MapTarget {
+            path,
+            password,
+            created: loaded.created,
+        };
+        Ok((target, loaded.map))
+    } else {
+        let password = password::obtain(Purpose::New)?;
+        let target = MapTarget {
+            path,
+            password,
+            created: clock::utc_now(),
+        };
+        Ok((target, TokenMap::new()))
+    }
+}
+
+/// The map must stay out of the output (which may be shared with an LLM) and
+/// must not be one of the files being processed or written.
+fn check_map_location(map: &Path, plan: &Plan) -> anyhow::Result<()> {
+    if let Some(dir) = &plan.output_dir
+        && map.starts_with(dir)
+    {
+        bail!("the map cannot be inside --output: anything there may be shared");
+    }
+    let clashes =
+        map == plan.report_path || plan.files.iter().any(|f| f.output == map || f.input == map);
+    if clashes {
+        bail!("the map cannot be an input, an output or the report");
+    }
+    Ok(())
+}
+
+fn absolute(base: &Path, path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        base.join(path)
+    }
+}
+
+/// Canonicalizes the parent directory when it exists, so the map compares
+/// correctly with the canonical paths of the plan.
+fn resolve(path: &Path) -> PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => parent
+            .canonicalize()
+            .map_or_else(|_| path.to_path_buf(), |p| p.join(name)),
+        _ => path.to_path_buf(),
+    }
 }
 
 fn plan_message(err: PlanError) -> String {

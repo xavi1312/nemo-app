@@ -155,6 +155,21 @@ Reglas generales:
 - Se serializa en JSON y se cifra con el crate `age`, con una frase de contraseña (scrypt).
 - En modo anonimizar, el mapa solo existe en memoria y se descarta al acabar.
 
+### Decisiones de implementación
+
+- **Formato**: JSON `{format: "nemo-map", version, created, updated, entries}`, cifrado entero con `age` (scrypt). Fuera del cifrado no queda nada legible: ni valores, ni tipos, ni categorías. Se escribe de forma atómica.
+- **Contraseña**: se lee de `NEMO_PASSWORD` o se pide en la terminal sin mostrarla. Si el mapa es nuevo, se pide dos veces para confirmarla. Una contraseña vacía se rechaza. El mapa se carga **antes** de procesar nada, para que una contraseña incorrecta falle en el acto (código `1`).
+- **Ubicación**: además de no poder estar dentro de `--output`, el mapa no puede coincidir con una entrada, una salida ni el informe.
+- **Cancelación**: si se cancela con Ctrl+C, el mapa se guarda igualmente antes de salir, porque las salidas ya escritas usan sus tokens.
+- **Informe**: el modo aparece como `pseudonymize (map used)`, sin la ruta del mapa.
+
+### `revert`
+
+- Solo revierte texto: `.md`, `.markdown` y `.txt`. Los demás ficheros se omiten con un aviso.
+- Sin `--output`, escribe `<nombre>.reverted.md` junto a cada entrada. Si ese fichero ya existe, no lo toca y lo avisa. Al recorrer un directorio se ignoran los `*.reverted.md` de ejecuciones anteriores.
+- Con `--output`, sigue las mismas reglas que `process` (estructura replicada, colisiones, rutas anidadas, no sobrescribir).
+- En la terminal muestra cada fichero con los tokens desconocidos (los tokens no son datos personales), nunca valores. Sale con `2` si algún fichero no se pudo revertir.
+
 ## Extracción
 
 - **docx**: `zip` + `quick-xml`. Párrafos, títulos (convertidos a `#`), listas (`-`) y tablas (en Markdown), además de cabeceras, pies de página y notas.

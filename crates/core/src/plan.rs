@@ -38,6 +38,8 @@ pub struct PlannedFile {
 pub struct Plan {
     pub files: Vec<PlannedFile>,
     pub report_path: PathBuf,
+    /// The output directory, or `None` when the output is a single `.md` file.
+    pub output_dir: Option<PathBuf>,
 }
 
 /// Why a run cannot start. Paths are the user's own, never document content.
@@ -152,7 +154,11 @@ pub fn plan(
             }
         })
         .collect();
-    Ok(Plan { files, report_path })
+    Ok(Plan {
+        files,
+        report_path,
+        output_dir: (!markdown).then_some(output),
+    })
 }
 
 fn canonical_input(base: &Path, input: &Path) -> Result<PathBuf, PlanError> {
@@ -197,6 +203,26 @@ fn check_not_overwriting(output: &Path, report: &Path, markdown: bool) -> Result
         }),
         None => Ok(()),
     }
+}
+
+/// Every file of `inputs`: files as given, directories walked recursively.
+/// Sorted by path, without duplicates, hidden entries or symbolic links.
+pub fn collect_files(inputs: &[PathBuf]) -> Result<Vec<PathBuf>, PlanError> {
+    let mut files = Vec::new();
+    for input in inputs {
+        if input.is_dir() {
+            walk(input, &mut files)?;
+        } else if input.exists() {
+            files.push(input.clone());
+        } else {
+            return Err(PlanError::InputNotFound {
+                path: input.clone(),
+            });
+        }
+    }
+    files.sort();
+    files.dedup();
+    Ok(files)
 }
 
 /// Appends every regular file under `dir`, sorted, skipping hidden entries

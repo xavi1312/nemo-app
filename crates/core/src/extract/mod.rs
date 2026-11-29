@@ -131,6 +131,12 @@ impl From<io::Error> for ExtractError {
     }
 }
 
+/// Decodes text the way the text extractors do (UTF-8 with or without BOM,
+/// UTF-16 with BOM, or Windows-1252), without normalizing it.
+pub fn decode_text(bytes: &[u8]) -> String {
+    text::decode(bytes)
+}
+
 /// Reads and extracts a file. The format comes from its extension.
 pub fn extract_file(
     path: &Path,
