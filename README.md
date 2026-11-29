@@ -133,7 +133,12 @@ version picking and no AI involved:
 
 ## License
 
-Not decided yet. Until a license is added, all rights are reserved.
+nemo is source-available under the
+[PolyForm Noncommercial License 1.0.0](LICENSE.md): you may use, study,
+modify and share it for any noncommercial purpose, including personal use,
+research, education and use by charities and public institutions.
+**Commercial use requires a separate license** from the author; open an
+issue to ask.
 
 The name dictionaries are derived from statistics of the Instituto Nacional
 de Estadística (INE), reused under CC BY 4.0; see

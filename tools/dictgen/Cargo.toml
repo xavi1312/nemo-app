@@ -3,6 +3,7 @@ name = "nemo-dictgen"
 version.workspace = true
 edition.workspace = true
 repository.workspace = true
+license.workspace = true
 publish = false
 description = "Builds the name dictionaries of nemo-core from INE spreadsheets"
 
