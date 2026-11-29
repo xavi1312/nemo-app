@@ -1,8 +1,8 @@
-//! Text normalization helpers.
+//! Text normalization helpers, shared with the dictionary generator.
 
 /// Lowercases and removes Spanish and Catalan accents: `Muñoz` → `munoz`,
 /// `Mercè` → `merce`. Used to compare words against the name dictionaries.
-pub(crate) fn fold(word: &str) -> String {
+pub fn fold(word: &str) -> String {
     word.chars()
         .flat_map(char::to_lowercase)
         .map(|c| match c {

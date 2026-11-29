@@ -127,10 +127,27 @@ paciente
 pacient
 plaza
 primero
+primera
 segundo
+segunda
 tercero
+tercera
 cuarto
+cuarta
 quinto
+quinta
+sexto
+sexta
+septimo
+septima
+octavo
+octava
+noveno
+novena
+decimo
+decima
+nuevo
+nueva
 total
 tratamiento
 # Institutions and places

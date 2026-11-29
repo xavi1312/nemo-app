@@ -4,7 +4,7 @@
 //! never opens network connections.
 
 pub mod detect;
-mod text;
+pub mod text;
 pub mod validate;
 
 pub use detect::{
