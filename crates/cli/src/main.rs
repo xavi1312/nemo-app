@@ -5,6 +5,8 @@ mod password;
 mod process;
 mod report;
 mod revert;
+#[cfg(feature = "updater")]
+mod update;
 mod worker;
 
 use std::path::PathBuf;
@@ -31,6 +33,12 @@ enum Command {
     Process(ProcessArgs),
     /// Put the original values back into text that uses the tokens of a map.
     Revert(RevertArgs),
+    /// Install the latest release, after verifying its signature.
+    Update {
+        /// Only report whether a newer version exists; download nothing.
+        #[arg(long)]
+        check: bool,
+    },
     /// Extract one PDF in an isolated process (used internally).
     #[command(name = "extract-worker", hide = true)]
     ExtractWorker { path: PathBuf },
@@ -93,8 +101,27 @@ fn main() -> ExitCode {
             install_panic_hook();
             revert::run(&args)
         }
+        Command::Update { check } => {
+            install_panic_hook();
+            run_update(check)
+        }
         Command::ExtractWorker { path } => worker::serve(&path),
     }
+}
+
+#[cfg(feature = "updater")]
+fn run_update(check: bool) -> ExitCode {
+    update::run(check)
+}
+
+/// Builds without the `updater` feature contain no network code at all.
+#[cfg(not(feature = "updater"))]
+fn run_update(_check: bool) -> ExitCode {
+    eprintln!(
+        "nemo: this build has no updater; download new versions from \
+         https://github.com/xavi1312/nemo-app/releases"
+    );
+    ExitCode::FAILURE
 }
 
 /// A panic message may quote document content (for example from a parser),

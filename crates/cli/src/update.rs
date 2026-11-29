@@ -1,0 +1,541 @@
+//! `nemo update`: replace the running executable with the latest release.
+//!
+//! This is the only code in nemo that opens network connections, and it
+//! only runs when the user asks for it. It sends one request for the latest
+//! release metadata and downloads two files (the archive for this platform
+//! and its minisign signature); it never sends document or system data.
+//!
+//! The archive is installed only after its signature checks out against the
+//! public key embedded at build time. If the executable was installed by a
+//! package manager, the user is told to update with that manager instead.
+
+use std::io::{Cursor, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use anyhow::{Context, anyhow, bail};
+use serde::Deserialize;
+
+/// Repository whose GitHub Releases are checked.
+const REPOSITORY: &str = "xavi1312/nemo-app";
+/// Package name used in the release archive names.
+const PACKAGE: &str = "nemo-cli";
+/// Largest archive accepted.
+const MAX_ARCHIVE_BYTES: u64 = 100 * 1024 * 1024;
+/// Largest signature file accepted.
+const MAX_SIGNATURE_BYTES: u64 = 8 * 1024;
+/// Largest decompressed executable accepted.
+const MAX_BINARY_BYTES: u64 = 200 * 1024 * 1024;
+/// Largest release metadata response accepted.
+const MAX_METADATA_BYTES: u64 = 1024 * 1024;
+/// Time allowed to open a connection.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Time allowed for a whole request, long enough for a slow archive download.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+/// Target triple this executable was built for.
+const TARGET: &str = env!("NEMO_TARGET");
+/// Base64 minisign public key that signs releases (empty if the build had none).
+const RELEASE_PUBLIC_KEY: &str = env!("NEMO_RELEASE_PUBLIC_KEY");
+
+pub fn run(check_only: bool) -> ExitCode {
+    match execute(check_only) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("nemo: {err:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn execute(check_only: bool) -> anyhow::Result<()> {
+    let current = env!("CARGO_PKG_VERSION");
+    let agent = agent();
+    let release = latest_release(&agent)?;
+    let Some(latest) = newer_version(current, &release.tag_name)? else {
+        println!("nemo {current} is up to date.");
+        return Ok(());
+    };
+    println!("A new version is available: {current} → {latest}.");
+    if check_only {
+        println!("Run `nemo update` to install it.");
+        return Ok(());
+    }
+
+    let exe = std::env::current_exe().context("cannot find the running executable")?;
+    let exe = exe.canonicalize().unwrap_or(exe);
+    if let Some(manager) = managed_by(&exe) {
+        println!(
+            "This copy was installed with {}; update it with:\n  {}",
+            manager.name(),
+            manager.command()
+        );
+        return Ok(());
+    }
+    if RELEASE_PUBLIC_KEY.is_empty() {
+        bail!(
+            "this build has no release signing key, so it cannot verify updates; download the new version from https://github.com/{REPOSITORY}/releases"
+        );
+    }
+
+    let name = archive_name(TARGET)?;
+    let archive_url = asset_url(&release, &name)?;
+    let signature_url = asset_url(&release, &format!("{name}.minisig"))
+        .context("the release has no signature yet; try again in a few minutes")?;
+    let archive = download(&agent, archive_url, MAX_ARCHIVE_BYTES)?;
+    let signature = download(&agent, signature_url, MAX_SIGNATURE_BYTES)?;
+    let signature =
+        String::from_utf8(signature).map_err(|_| anyhow!("the signature file is not text"))?;
+    verify(
+        &archive,
+        &signature,
+        RELEASE_PUBLIC_KEY,
+        &signed_comment(&release.tag_name, &name),
+    )?;
+
+    let binary = extract_binary(&name, &archive)?;
+    replace_executable(&exe, &binary)?;
+    println!("Updated nemo to {latest}.");
+    Ok(())
+}
+
+/// A package manager that owns the installed executable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Manager {
+    Winget,
+    Homebrew,
+}
+
+impl Manager {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Winget => "winget",
+            Self::Homebrew => "Homebrew",
+        }
+    }
+
+    fn command(self) -> &'static str {
+        match self {
+            Self::Winget => "winget upgrade xavi1312.nemo",
+            Self::Homebrew => "brew upgrade nemo",
+        }
+    }
+}
+
+/// Recognises executables installed by winget (portable packages or the MSI
+/// in Program Files) or by Homebrew, so they are not replaced behind the
+/// manager's back.
+fn managed_by(exe: &Path) -> Option<Manager> {
+    let path = exe.to_string_lossy().replace('\\', "/").to_lowercase();
+    if path.contains("/microsoft/winget/") || path.contains("/program files/") {
+        Some(Manager::Winget)
+    } else if path.contains("/cellar/")
+        || path.contains("/homebrew/")
+        || path.contains("/linuxbrew/")
+    {
+        Some(Manager::Homebrew)
+    } else {
+        None
+    }
+}
+
+/// The latest version if it is newer than `current`; `None` when up to date.
+fn newer_version(current: &str, latest_tag: &str) -> anyhow::Result<Option<semver::Version>> {
+    let current = semver::Version::parse(current).context("invalid current version")?;
+    let latest = semver::Version::parse(latest_tag.trim_start_matches('v'))
+        .with_context(|| format!("the latest release tag {latest_tag:?} is not a version"))?;
+    Ok((latest > current).then_some(latest))
+}
+
+/// The release archive for `target`, as named by cargo-dist.
+fn archive_name(target: &str) -> anyhow::Result<String> {
+    if target.is_empty() {
+        bail!("unknown platform");
+    }
+    let extension = if target.contains("windows") {
+        "zip"
+    } else {
+        "tar.xz"
+    };
+    Ok(format!("{PACKAGE}-{target}.{extension}"))
+}
+
+/// Trusted comment each release signature must carry: it binds the signature
+/// to one release and one archive, so an older signed archive cannot be
+/// passed off as the latest one. The signing job uses the same format.
+fn signed_comment(tag: &str, archive: &str) -> String {
+    format!("{PACKAGE} {tag} {archive}")
+}
+
+/// Checks `data` against a minisign signature made with `public_key_base64`.
+fn verify(
+    data: &[u8],
+    signature: &str,
+    public_key_base64: &str,
+    expected_comment: &str,
+) -> anyhow::Result<()> {
+    let key = minisign_verify::PublicKey::from_base64(public_key_base64)
+        .map_err(|_| anyhow!("the embedded release key is invalid"))?;
+    let signature = minisign_verify::Signature::decode(signature)
+        .map_err(|_| anyhow!("the release signature is malformed"))?;
+    key.verify(data, &signature, false).map_err(|_| {
+        anyhow!("the release signature does not match; the download was not installed")
+    })?;
+    // The trusted comment is covered by the signature verified above.
+    if signature.trusted_comment() != expected_comment {
+        bail!("the signature belongs to another release; the download was not installed");
+    }
+    Ok(())
+}
+
+/// Takes the `nemo` executable out of a release archive.
+fn extract_binary(archive_name: &str, archive: &[u8]) -> anyhow::Result<Vec<u8>> {
+    let wanted = if archive_name.ends_with(".zip") {
+        "nemo.exe"
+    } else {
+        "nemo"
+    };
+    if archive_name.ends_with(".zip") {
+        let mut zip =
+            zip::ZipArchive::new(Cursor::new(archive)).context("the archive is not a valid zip")?;
+        for index in 0..zip.len() {
+            let entry = zip.by_index(index).context("cannot read the archive")?;
+            if file_name(&entry.name().map(|n| n.into_owned()).unwrap_or_default()) == wanted {
+                return read_limited(entry);
+            }
+        }
+    } else {
+        let mut tar_bytes = LimitedWriter::new(MAX_BINARY_BYTES);
+        lzma_rs::xz_decompress(&mut Cursor::new(archive), &mut tar_bytes)
+            .map_err(|_| anyhow!("the archive is not a valid .tar.xz"))?;
+        let mut tar = tar::Archive::new(Cursor::new(tar_bytes.bytes));
+        for entry in tar.entries().context("cannot read the archive")? {
+            let entry = entry.context("cannot read the archive")?;
+            let path = entry
+                .path()
+                .context("cannot read the archive")?
+                .to_string_lossy()
+                .into_owned();
+            if file_name(&path) == wanted {
+                return read_limited(entry);
+            }
+        }
+    }
+    bail!("the archive does not contain {wanted}")
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+fn read_limited(reader: impl Read) -> anyhow::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_BINARY_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .context("cannot read the executable from the archive")?;
+    if bytes.len() as u64 > MAX_BINARY_BYTES {
+        bail!("the executable in the archive is too large");
+    }
+    Ok(bytes)
+}
+
+/// A writer that refuses to grow past a limit (a guard against decompression bombs).
+struct LimitedWriter {
+    bytes: Vec<u8>,
+    limit: u64,
+}
+
+impl LimitedWriter {
+    fn new(limit: u64) -> Self {
+        Self {
+            bytes: Vec::new(),
+            limit,
+        }
+    }
+}
+
+impl Write for LimitedWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.bytes.len() as u64 + buf.len() as u64 > self.limit {
+            return Err(std::io::Error::other("decompressed data is too large"));
+        }
+        self.bytes.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Writes the new executable next to the current one and swaps them.
+fn replace_executable(exe: &Path, binary: &[u8]) -> anyhow::Result<()> {
+    let dir = exe.parent().unwrap_or_else(|| Path::new("."));
+    let tmp: PathBuf = dir.join(format!(".nemo-update-{}", std::process::id()));
+    let result = (|| -> anyhow::Result<()> {
+        std::fs::write(&tmp, binary)
+            .context("cannot write the new executable (do you have permission?)")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
+                .context("cannot make the new executable runnable")?;
+        }
+        self_replace::self_replace(&tmp).context("cannot replace the running executable")?;
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&tmp);
+    result
+}
+
+#[derive(Debug, Deserialize)]
+struct Release {
+    tag_name: String,
+    assets: Vec<Asset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Asset {
+    name: String,
+    browser_download_url: String,
+}
+
+fn asset_url<'a>(release: &'a Release, name: &str) -> anyhow::Result<&'a str> {
+    release
+        .assets
+        .iter()
+        .find(|a| a.name == name)
+        .map(|a| a.browser_download_url.as_str())
+        .ok_or_else(|| anyhow!("the latest release has no {name}"))
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_global(Some(REQUEST_TIMEOUT))
+        .user_agent(concat!("nemo/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
+}
+
+fn latest_release(agent: &ureq::Agent) -> anyhow::Result<Release> {
+    let url = format!("https://api.github.com/repos/{REPOSITORY}/releases/latest");
+    let body =
+        download(agent, &url, MAX_METADATA_BYTES).context("cannot check the latest release")?;
+    serde_json::from_slice(&body).context("unexpected response from GitHub")
+}
+
+/// Downloads `url` over HTTPS, refusing bodies larger than `limit` bytes.
+fn download(agent: &ureq::Agent, url: &str, limit: u64) -> anyhow::Result<Vec<u8>> {
+    if !url.starts_with("https://") {
+        bail!("refusing to download over an insecure connection");
+    }
+    let mut response = agent
+        .get(url)
+        .call()
+        .with_context(|| format!("cannot download {url}"))?;
+    let mut bytes = Vec::new();
+    response
+        .body_mut()
+        .as_reader()
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("cannot download {url}"))?;
+    if bytes.len() as u64 > limit {
+        bail!("the download from {url} is larger than expected");
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keypair() -> minisign::KeyPair {
+        minisign::KeyPair::generate_unencrypted_keypair().expect("keypair")
+    }
+
+    const COMMENT: &str = "nemo-cli v9.9.9 nemo-cli-x86_64-unknown-linux-gnu.tar.xz";
+
+    fn sign(keys: &minisign::KeyPair, data: &[u8]) -> String {
+        sign_with_comment(keys, data, COMMENT)
+    }
+
+    fn sign_with_comment(keys: &minisign::KeyPair, data: &[u8], comment: &str) -> String {
+        minisign::sign(
+            Some(&keys.pk),
+            &keys.sk,
+            Cursor::new(data),
+            Some(comment),
+            None,
+        )
+        .expect("signs")
+        .into_string()
+    }
+
+    #[test]
+    fn a_valid_signature_is_accepted() {
+        let keys = keypair();
+        let data = b"release archive";
+        assert!(verify(data, &sign(&keys, data), &keys.pk.to_base64(), COMMENT).is_ok());
+    }
+
+    #[test]
+    fn a_tampered_archive_is_rejected() {
+        let keys = keypair();
+        let signature = sign(&keys, b"release archive");
+        let err = verify(
+            b"release archive!",
+            &signature,
+            &keys.pk.to_base64(),
+            COMMENT,
+        )
+        .expect_err("rejected");
+        assert!(err.to_string().contains("does not match"), "{err}");
+    }
+
+    #[test]
+    fn a_signature_from_another_key_is_rejected() {
+        let signer = keypair();
+        let data = b"release archive";
+        assert!(
+            verify(
+                data,
+                &sign(&signer, data),
+                &keypair().pk.to_base64(),
+                COMMENT
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_signature_for_another_release_is_rejected() {
+        // A validly signed older archive must not be accepted as the latest one.
+        let keys = keypair();
+        let data = b"release archive";
+        let old = sign_with_comment(
+            &keys,
+            data,
+            "nemo-cli v0.1.0 nemo-cli-x86_64-unknown-linux-gnu.tar.xz",
+        );
+        let err = verify(data, &old, &keys.pk.to_base64(), COMMENT).expect_err("rejected");
+        assert!(err.to_string().contains("another release"), "{err}");
+    }
+
+    #[test]
+    fn the_expected_comment_names_the_tag_and_the_archive() {
+        assert_eq!(
+            signed_comment("v9.9.9", "nemo-cli-x86_64-unknown-linux-gnu.tar.xz"),
+            COMMENT
+        );
+    }
+
+    #[test]
+    fn garbage_signatures_and_keys_are_rejected() {
+        let keys = keypair();
+        assert!(verify(b"x", "not a signature", &keys.pk.to_base64(), COMMENT).is_err());
+        assert!(verify(b"x", &sign(&keys, b"x"), "not a key", COMMENT).is_err());
+    }
+
+    #[test]
+    fn versions_are_compared_as_semver() {
+        assert_eq!(
+            newer_version("0.1.1", "v0.2.0")
+                .expect("ok")
+                .map(|v| v.to_string()),
+            Some("0.2.0".into())
+        );
+        assert_eq!(newer_version("0.1.10", "v0.1.9").expect("ok"), None);
+        assert_eq!(newer_version("0.1.1", "v0.1.1").expect("ok"), None);
+        assert!(newer_version("0.1.1", "latest").is_err());
+    }
+
+    #[test]
+    fn archive_names_follow_cargo_dist() {
+        assert_eq!(
+            archive_name("aarch64-apple-darwin").expect("ok"),
+            "nemo-cli-aarch64-apple-darwin.tar.xz"
+        );
+        assert_eq!(
+            archive_name("x86_64-pc-windows-msvc").expect("ok"),
+            "nemo-cli-x86_64-pc-windows-msvc.zip"
+        );
+        assert!(archive_name("").is_err());
+    }
+
+    #[test]
+    fn package_manager_installs_are_recognised() {
+        assert_eq!(
+            managed_by(Path::new(
+                r"C:\Users\ana\AppData\Local\Microsoft\WinGet\Packages\xavi1312.nemo\nemo.exe"
+            )),
+            Some(Manager::Winget)
+        );
+        assert_eq!(
+            managed_by(Path::new(r"C:\Program Files\nemo\bin\nemo.exe")),
+            Some(Manager::Winget)
+        );
+        assert_eq!(
+            managed_by(Path::new("/opt/homebrew/Cellar/nemo/0.1.1/bin/nemo")),
+            Some(Manager::Homebrew)
+        );
+        assert_eq!(managed_by(Path::new("/Users/ana/.cargo/bin/nemo")), None);
+    }
+
+    #[test]
+    fn the_executable_is_extracted_from_a_tar_xz() {
+        let mut tar = tar::Builder::new(Vec::new());
+        for (name, content) in [
+            ("nemo-cli-x/README.md", &b"readme"[..]),
+            ("nemo-cli-x/nemo", b"binary"),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(content.len() as u64);
+            header.set_mode(0o755);
+            header.set_cksum();
+            tar.append_data(&mut header, name, content).expect("append");
+        }
+        let tar = tar.into_inner().expect("tar");
+        let mut xz = Vec::new();
+        lzma_rs::xz_compress(&mut Cursor::new(tar), &mut xz).expect("xz");
+        assert_eq!(
+            extract_binary("nemo-cli-x.tar.xz", &xz).expect("extracts"),
+            b"binary"
+        );
+    }
+
+    #[test]
+    fn the_executable_is_extracted_from_a_zip() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(
+            "nemo-cli-x/nemo.exe",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .expect("start");
+        zip.write_all(b"windows binary").expect("write");
+        let bytes = zip.finish().expect("finish").into_inner();
+        assert_eq!(
+            extract_binary("nemo-cli-x.zip", &bytes).expect("extracts"),
+            b"windows binary"
+        );
+    }
+
+    #[test]
+    fn an_archive_without_the_executable_is_rejected() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("README.md", zip::write::SimpleFileOptions::default())
+            .expect("start");
+        let bytes = zip.finish().expect("finish").into_inner();
+        assert!(extract_binary("nemo-cli-x.zip", &bytes).is_err());
+    }
+
+    #[test]
+    fn decompression_is_bounded() {
+        let mut writer = LimitedWriter::new(4);
+        assert!(writer.write_all(b"1234").is_ok());
+        assert!(writer.write_all(b"5").is_err());
+    }
+}
