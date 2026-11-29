@@ -180,7 +180,11 @@ fn sentence_initial_unknown_word_before_a_given_name_is_trimmed_but_kept_for_rev
         "María López",
         Confidence::Medium,
     );
-    assert_person("Hecho. Nayzorith María López firmó", "Nayzorith", Confidence::Low);
+    assert_person(
+        "Hecho. Nayzorith María López firmó",
+        "Nayzorith",
+        Confidence::Low,
+    );
     assert_person(
         "Comparecen Laura García y otros",
         "Laura García",
