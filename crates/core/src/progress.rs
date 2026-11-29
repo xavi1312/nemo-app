@@ -3,6 +3,7 @@
 //! Interfaces (the CLI, the future GUI) pass a [`ProgressSink`] to receive
 //! events and a [`CancellationToken`] to stop work between files or pages.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -25,12 +26,27 @@ impl CancellationToken {
     }
 }
 
-/// An event emitted while work progresses. Never carries detected values.
+/// An event emitted while work progresses. Never carries detected values:
+/// paths are relative input paths and errors describe the failure only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ProgressEvent {
+    /// A file is about to be processed. `index` is 1-based.
+    FileStarted {
+        index: usize,
+        total: usize,
+        path: PathBuf,
+    },
     /// A page of a paged document (PDF) is about to be extracted. 1-based.
     PageProgress { page: usize, total: usize },
+    /// A file was processed (written, or found to need OCR).
+    FileFinished {
+        path: PathBuf,
+        replaced: usize,
+        uncertain: usize,
+    },
+    /// A file failed or was skipped; the run goes on with the next one.
+    FileFailed { path: PathBuf, error: String },
 }
 
 /// Receives progress events. Implementations must be cheap: they are called

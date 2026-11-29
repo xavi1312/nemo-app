@@ -188,6 +188,8 @@ pub struct Output {
     pub text: String,
     /// Replacements made, per category.
     pub counts: BTreeMap<Category, usize>,
+    /// Distinct tokens used, in order of first appearance.
+    pub tokens: Vec<String>,
 }
 
 /// Errors raised while applying an analysis.
@@ -215,15 +217,24 @@ pub fn apply(analysis: &Analysis, map: &mut TokenMap) -> Result<Output, Substitu
     let hits = resolve_overlaps(text, analysis.hits.clone());
     let mut out = String::with_capacity(text.len());
     let mut counts = BTreeMap::new();
+    let mut tokens: Vec<String> = Vec::new();
     let mut cursor = 0;
     for hit in hits.iter().filter(|h| h.confidence > Confidence::Low) {
         out.push_str(&text[cursor..hit.start]);
-        out.push_str(&map.token_for(token_kind(hit), hit.category, &text[hit.start..hit.end]));
+        let token = map.token_for(token_kind(hit), hit.category, &text[hit.start..hit.end]);
+        out.push_str(&token);
+        if !tokens.contains(&token) {
+            tokens.push(token);
+        }
         *counts.entry(hit.category).or_insert(0) += 1;
         cursor = hit.end;
     }
     out.push_str(&text[cursor..]);
-    Ok(Output { text: out, counts })
+    Ok(Output {
+        text: out,
+        counts,
+        tokens,
+    })
 }
 
 /// Result of [`revert`].

@@ -7,6 +7,7 @@ pub mod detect;
 pub mod extract;
 pub mod plan;
 pub mod progress;
+pub mod run;
 pub mod substitute;
 pub mod text;
 pub mod validate;
@@ -17,6 +18,9 @@ pub use detect::{
 pub use extract::{ExtractError, Extracted, Format, extract_bytes, extract_file};
 pub use plan::{Plan, PlanError, PlannedFile, REPORT_FILE, plan};
 pub use progress::{CancellationToken, NoProgress, ProgressEvent, ProgressSink};
+pub use run::{
+    Extractor, FileReport, FileStatus, Report, RunError, UNCERTAIN_MARK, UncertainItem, run,
+};
 pub use substitute::{
     Analysis, MapEntry, Output, Reverted, SubstituteError, TokenMap, analyze_text, apply, revert,
     token_kind,
