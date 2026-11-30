@@ -21,8 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }
-          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-22.04-arm }
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
           - { target: aarch64-apple-darwin, runner: macos-14 }
           - { target: x86_64-apple-darwin, runner: macos-15-intel }
           - { target: x86_64-pc-windows-msvc, runner: windows-2022 }
@@ -44,12 +44,16 @@ jobs:
         run: |
           bin=target/${{ matrix.target }}/release/ner-engines-spike
           [ -f "$bin.exe" ] && bin="$bin.exe"
-          ls -l "$bin"
+          # Annotations are readable through the public API, job logs are not.
+          echo "::notice title=size::$(wc -c < "$bin") bytes"
           case "$RUNNER_OS" in
-            Linux) ldd "$bin"; ldd --version | head -1 ;;
-            macOS) otool -L "$bin" ;;
-            Windows) objdump -p "$bin" | grep 'DLL Name' || true ;;
+            Linux) deps=$(ldd "$bin" | awk '{print $1}' | tr '\n' ' ')
+                   glibc=$(objdump -T "$bin" | grep -oE 'GLIBC_[0-9.]+' | sort -V | tail -1) ;;
+            macOS) deps=$(otool -L "$bin" | tail -n +2 | awk '{print $1}' | tr '\n' ' '); glibc=n/a ;;
+            Windows) deps=$(objdump -p "$bin" | awk '/DLL Name/{print $3}' | tr '\n' ' '); glibc=n/a ;;
           esac
+          echo "::notice title=deps::$deps"
+          echo "::notice title=glibc::$glibc"
       - name: Network crates in normal dependencies
         if: runner.os == 'Linux'
         run: |
@@ -69,4 +73,6 @@ jobs:
           [ -f "$bin.exe" ] && bin="$bin.exe"
           threads=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo "$NUMBER_OF_PROCESSORS")
           "$bin" model model_quantized.onnx "$threads" fixtures/es.txt fixtures/ca.txt \
-            | grep -vE '^\s+(missed|spurious)'
+            | grep -vE '^\s+(missed|spurious)' | tee out.txt
+          echo "::notice title=benchmark::$(grep '^benchmark' out.txt)"
+          echo "::notice title=quality::$(grep -E '^\s+(PER|ORG|LOC):' out.txt | head -6 | tr -s ' ' | tr '\n' ';')"
