@@ -23,3 +23,7 @@ ort = { version = "2.0.0-rc.15", optional = true, default-features = false, feat
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# ort only ships Apple Silicon binaries built with CoreML.
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "2.0.0-rc.15", optional = true, default-features = false, features = ["std", "download-binaries", "tls-rustls", "api-31", "coreml"] }
