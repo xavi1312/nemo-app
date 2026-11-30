@@ -1,0 +1,25 @@
+[package]
+name = "ner-engines-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Throwaway spike: compare tract and ort running the same ONNX NER model.
+# Not part of the main workspace.
+[workspace]
+
+[features]
+default = []
+tract = ["dep:tract-onnx"]
+ort = ["dep:ort"]
+
+[dependencies]
+anyhow = "1"
+nemo-core = { path = "../../crates/core" }
+tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
+tract-onnx = { version = "0.23.11", optional = true }
+ort = { version = "2.0.0-rc.15", optional = true, default-features = false, features = ["std", "download-binaries", "tls-rustls", "api-31"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
