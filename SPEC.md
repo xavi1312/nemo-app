@@ -2,7 +2,7 @@
 
 Herramienta de línea de comandos, escrita en Rust, que convierte documentos sueltos o directorios enteros en ficheros Markdown con los datos personales sustituidos, listos para pasarlos a un LLM. El objetivo es reducir al máximo los datos problemáticos según el RGPD/LOPDGDD.
 
-Todo se procesa en local. **Procesar o revertir documentos nunca hace ninguna conexión de red.** La única excepción es el comando `update`, que solo se ejecuta cuando el usuario lo pide (ver «Actualizaciones»).
+Todo se procesa en local. **Procesar o revertir documentos nunca hace ninguna conexión de red.** Las únicas excepciones son `update` y `model install` / `model status --check`, que solo se ejecutan cuando el usuario los pide (ver «Actualizaciones» y «NER»).
 
 ## Idioma
 
@@ -20,7 +20,8 @@ Solo este documento de especificación está en castellano. Los datos que se det
 Incluido:
 - Extracción de texto: `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.docx`, `.xlsx`, `.pdf` (solo PDF con texto, sin OCR).
 - Detección por reglas con validación.
-- Detección de nombres por diccionario y contexto (sin NER todavía).
+- Detección de nombres por diccionario y contexto.
+- NER local (personas, organizaciones y lugares) con un modelo opcional que se instala aparte (`nemo model install`).
 - Sustitución por tokens coherentes entre ficheros.
 - Modo anonimizar (por defecto) y modo seudonimizar (`--pseudonymize`), con la tabla de equivalencias cifrada.
 - Comando para revertir.
@@ -31,9 +32,12 @@ Fuera de esta fase: ver «Ideas para el futuro» al final del documento.
 ## Comandos
 
 ```
-nemo process --input <FILE|DIR>... --output <DIR|FILE.md> [--pseudonymize --map <FILE>] [--force] [--verbose]
+nemo process --input <FILE|DIR>... --output <DIR|FILE.md> [--pseudonymize --map <FILE>] [--no-ner] [--force] [--verbose]
 nemo revert  --map <FILE> --input <FILE|DIR>... [--output <DIR|FILE>]
 nemo update  [--check]
+nemo model install [--from <FILE>]
+nemo model status  [--check]
+nemo model remove
 nemo --version
 ```
 
@@ -91,7 +95,7 @@ Cada detección es un `Hit { start, end, value, rule_id, category, confidence }`
 `confidence` es un enum de tres niveles, no un número:
 - `High`: la coincidencia ha pasado una validación (letra de control, módulo 97, Luhn) o es un formato inequívoco (email, JWT, clave PEM).
 - `Medium`: coincide con el patrón, pero no tiene validación posible (teléfono, matrícula, dirección…).
-- `Low`: dudosas (`uncertain`): nombres con puntuación por debajo del umbral e identificadores dudosos. No se sustituyen.
+- `Low`: dudosas (`uncertain`): nombres con puntuación por debajo del umbral, identificadores dudosos, detecciones del NER poco seguras y lugares. No se sustituyen.
 
 Solo se usa para desempatar solapamientos de igual longitud y para marcar las dudosas.
 
@@ -100,8 +104,9 @@ Solo se usa para desempatar solapamientos de igual longitud y para marcar las du
 | `identity` | DNI, NIE, CIF, NSS, pasaporte, matrícula | Letra o dígito de control (DNI/NIE/CIF), módulo 97 (NSS) |
 | `contact` | email, teléfono (ES e internacional), dirección postal, coordenadas GPS | — |
 | `financial` | IBAN, tarjeta de pago, BIC | Módulo 97 (IBAN), Luhn (tarjeta) |
-| `person` | nombres de persona | Diccionario de nombres y apellidos + contexto (ver abajo) |
-| `organization` | empresas con forma jurídica (S.L., S.A., S.C.P., etc.) | — |
+| `person` | nombres de persona; NER (`ner_person`) | Diccionario de nombres y apellidos + contexto (ver abajo); probabilidad del modelo (ver «NER») |
+| `organization` | empresas con forma jurídica (S.L., S.A., S.C.P., etc.); NER (`ner_org`) | Probabilidad del modelo, solo en el NER |
+| `location` | lugares, solo con NER (`ner_location`) | — (siempre `Low`) |
 | `health` | historia clínica / NHC / CIP, códigos CIE-10, texto tras «diagnóstico:», «tratamiento:», etc. | — |
 | `legal` | n.º de expediente, NIG, autos, fecha de nacimiento | — |
 | `secret` | claves de API conocidas, JWT, claves privadas PEM, cadenas de conexión, `password=`/`token=` | — |
@@ -123,6 +128,102 @@ Reglas generales:
 - **Etiquetas de salud** (`diagnóstico:`, `tratamiento:`…): se sustituye el texto desde la etiqueta hasta el final de la línea.
 - Cada regla tiene la protección de que el crate `regex` siempre tarda un tiempo lineal. Solo se usa `fancy-regex` donde sea imprescindible, y nunca con patrones que proporcione el usuario.
 
+## NER (entidades con un modelo local)
+
+### Objetivo y alcance
+
+- Detecta personas, organizaciones y lugares que las reglas no encuentran, sobre todo en texto libre (PDF, docx): nombres sin tratamiento ni etiqueta, organizaciones sin forma jurídica y topónimos.
+- Complementa las reglas, no las sustituye: sus detecciones se juntan con las de las reglas antes de resolver solapamientos.
+- Se ejecuta solo en local. Procesar documentos sigue sin hacer ninguna conexión de red; la red solo se usa para instalar el modelo cuando el usuario lo pide.
+
+### Motor y modelo
+
+- **Modelo**: `Davlan/xlm-roberta-base-ner-hrl`, en la exportación ONNX `tjruesch/xlm-roberta-base-ner-hrl-onnx`, cuantizado a INT8 (~278 MB). Licencia AFL-3.0 (el XLM-RoBERTa base es MIT). Etiquetas `PER`, `ORG`, `LOC` y `DATE`; `DATE` se ignora.
+- **Motor**: crate `ort` 2.x (ONNX Runtime), enlazado de forma estática con su feature `download-binaries`. Se usa con `default-features = false` y solo `std`, `download-binaries` y `tls-rustls`, para no depender de OpenSSL.
+- **Tokenizador**: crate `tokenizers` con `default-features = false` y `fancy-regex` (Rust puro, sin oniguruma).
+- ONNX Runtime es código nativo, pero queda dentro del ejecutable: el usuario no instala ningún runtime ni librería del sistema. En Linux solo añade `libstdc++` al enlazar, y `cargo tree -e normal` no muestra ningún crate de red.
+- **Por qué `ort` y no `tract`** (Rust puro): medido en Linux x86_64 con 8 núcleos, 60 KB de texto (~20 páginas, 34 ventanas de 512 tokens) y el mismo modelo:
+
+  | Variante | s/página | Memoria máxima |
+  |---|---|---|
+  | `ort` INT8, 8 hilos | 0,44 | 758 MiB |
+  | `ort` INT8, 1 hilo | 1,23 | — |
+  | `ort` FP32, 8 hilos | 0,61 | 2,1 GiB |
+  | `tract` FP32, 1 hilo | 3,21 | 2,5 GiB |
+  | `tract` INT8 | 8,58 | 841 MiB |
+
+  Todas las variantes dieron las mismas detecciones. `tract` es entre 7 y 20 veces más lento. Se usa INT8 porque, con las mismas detecciones, es más rápido y usa casi un tercio de la memoria que FP32.
+- **Resultado en fixtures inventadas**: el NER encontró 16/16 personas en castellano y 14/14 en catalán, frente a 11/16 y 6/14 de las reglas actuales, que tampoco encuentran organizaciones sin forma jurídica ni lugares.
+
+### Activación
+
+- `process` ejecuta el NER por defecto si hay un modelo compatible instalado. `--no-ner` lo desactiva.
+- Sin modelo instalado, `process` funciona exactamente igual que sin NER: muestra una sola línea en la terminal que sugiere `nemo model install`, y la cabecera del informe lo indica. El código de salida no cambia.
+- Si el modelo instalado está dañado o es incompatible, `process` aborta con código `1` y un mensaje que pide reinstalarlo. Nunca se pasa en silencio a usar solo las reglas.
+
+### Inferencia
+
+- El texto extraído se parte en ventanas de 512 tokens (510 del texto más `<s>` y `</s>`) que se solapan 64 tokens. Si un token cae en dos ventanas, se usa la predicción de la ventana en la que queda más centrado.
+- Los offsets del tokenizador se traducen a offsets en bytes del texto extraído. Los offsets de *metaspace* pueden incluir el espacio inicial: se recorta.
+- Agregación BIO con la etiqueta del primer subtoken de cada palabra.
+- De los extremos de cada tramo se recortan la puntuación, las comillas y los artículos elididos del catalán y del castellano (`l'`, `d'`, con apóstrofo recto o tipográfico), para no absorber casos como `'Hospital`. Se descartan los tramos sin ninguna letra o de un solo carácter.
+- Hilos: tantos como núcleos disponibles.
+- El modelo se carga una sola vez por ejecución, y solo si hay al menos un fichero que analizar.
+
+### Detecciones
+
+| Etiqueta | `rule_id` | `category` | `confidence` | Token |
+|---|---|---|---|---|
+| `PER` | `ner_person` | `person` | `Medium` si la probabilidad media del tramo es ≥ 0,80; si no, `Low` | `[PERSON_01]` |
+| `ORG` | `ner_org` | `organization` | igual que `PER` | `[ORG_01]` |
+| `LOC` | `ner_location` | `location` (nueva) | siempre `Low` | `[LOCATION_01]` |
+
+- Motivos en «Revisar»: `low confidence` para personas y organizaciones por debajo de 0,80, y `possible location` para los lugares.
+- **El origen es transparente para el usuario**: una detección del NER y una de las reglas producen el mismo token, cuentan en la misma categoría del informe y sus motivos no mencionan el NER. El `rule_id` (`ner_*`) solo existe dentro de `core`, para desempatar y para los tests; nunca aparece en la salida ni en el informe.
+- Las detecciones del NER se juntan con las de las reglas antes de resolver solapamientos y siguen las mismas normas: gana la más larga, el tramo se amplía a todo el grupo y una `Low` nunca tapa una que se sustituye. Las reglas `ner_*` van después de todas las demás, así que en un empate total gana la regla. Consecuencia: una persona `Medium` del NER puede cubrir un nombre del diccionario que quedó por debajo del umbral, y entonces se sustituye.
+- **Tokens**: `ner_person` comparte el tipo `PERSON` con `person_name`, así que la misma persona recibe el mismo token venga de una regla o del NER. `ner_org` usa `ORG`. `ner_location` usa `[LOCATION_01]`, pero solo se sustituye si alguien acepta el lugar a mano (por ejemplo, al revisar en la interfaz gráfica).
+- **Privacidad**: nunca se registran valores. El logging de ONNX Runtime se desactiva y no se instala ningún logger.
+
+### API del núcleo
+
+- El NER vive en `core`, detrás de la feature de Cargo `ner` (activa por defecto en la CLI).
+- `core` recibe del llamante la ruta del directorio del modelo; nunca lee variables de entorno ni resuelve rutas del sistema.
+- La detección pasa a ser cancelable y a informar del progreso: el `CancellationToken` se comprueba entre ventanas y se emite el evento nuevo `ProgressEvent::DetectionProgress { done, total }` (el enum es `#[non_exhaustive]`). Si se cancela a mitad de un fichero, no se escribe nada de ese fichero.
+- `DetectError` gana variantes para los fallos al cargar el modelo, que nunca contienen texto de los documentos.
+- El motor de inferencia está detrás de un trait interno, para que los tests puedan usar un motor falso.
+
+### Paquete del modelo e instalación
+
+- **Paquete**: release aparte en GitHub Releases, con su propio tag `model-ner-v<N>`, independiente de la versión del ejecutable. Contiene `nemo-ner-<N>.tar.xz` y su `.minisig`, firmado con la misma clave que el ejecutable. El comentario de confianza debe ser exactamente `nemo-ner-model <tag> <archivo>`, por el mismo motivo que en `update`.
+- El `.tar.xz` incluye `model.onnx` (INT8), `tokenizer.json`, `manifest.json` y la licencia y atribución del modelo. `manifest.json` lleva `format`, `version`, `labels`, `source`, `license` y la SHA-256 de cada fichero.
+- El ejecutable declara qué `format` de manifiesto admite y rechaza los demás.
+- **Comandos**:
+  - `nemo model install`: descarga el último paquete compatible (solo HTTPS y con tamaños máximos), verifica la firma, lo extrae con límites de descompresión, comprueba las SHA-256 del manifiesto y lo instala de forma atómica: lo extrae en un directorio temporal y después lo renombra. Con `--from <FILE>`, instala sin red un paquete descargado a mano, con las mismas comprobaciones (la firma `<FILE>.minisig` va al lado).
+  - `nemo model status`: sin red, muestra la versión instalada o `not installed`. Con `--check`, pregunta a GitHub si hay un paquete compatible más nuevo, sin descargarlo.
+  - `nemo model remove`: borra el modelo instalado.
+- **Ubicación**: directorio de datos del usuario, que resuelve la CLI: `$XDG_DATA_HOME/nemo/models` o `~/.local/share/nemo/models` en Linux, `~/Library/Application Support/nemo/models` en macOS y `%LOCALAPPDATA%\nemo\models` en Windows.
+- **Red**: el código de red de `model install` y `model status --check` está en el mismo módulo de red y detrás de la misma feature `updater` que `update`. `nemo update` nunca toca el modelo.
+
+### Informe
+
+- Línea nueva en la cabecera: `NER: on (model <version>)`, `NER: off (no model installed)` o `NER: off (--no-ner)`.
+- Categoría nueva `location` en las tablas de detecciones.
+- Los motivos `low confidence` y `possible location` aparecen en «Revisar», sin indicar que vienen del NER.
+
+### Tests
+
+- Unitarios con el motor falso: partición en ventanas, traducción de offsets, recorte de los extremos, nivel de confianza, combinación con las reglas y cancelación entre ventanas.
+- Los de integración con el modelo real llevan `#[ignore]` por defecto y se ejecutan en un job de CI propio que instala el paquete firmado del modelo. Fixtures en castellano y catalán, solo con datos inventados.
+- El CI compila con `ner` los 5 targets de `cargo-dist`. La comprobación de red sigue pasando para `nemo-core` con `ner`: `ort` descarga ONNX Runtime solo al compilar, como dependencia de compilación.
+
+### Limitaciones conocidas
+
+- Tamaño: ~280 MB en disco y ~800 MiB de memoria máxima.
+- Velocidad: ~0,4–0,5 s por página con 8 núcleos.
+- Algunas organizaciones salen como `LOC` («Hospital Comarcal de …») y quedan como lugar dudoso, sin sustituir.
+- El catalán funciona por transferencia entre idiomas: no estaba en los datos de entrenamiento del modelo.
+- La descarga de ONNX Runtime al compilar hace depender la cadena de suministro del proyecto `ort`; por eso su versión se fija.
+
 ## Sustitución
 
 - **Tokens numerados por tipo**, en inglés: `[PERSON_01]`, `[ORG_01]`, `[EMAIL_03]`, `[PHONE_02]`, `[ADDRESS_01]`… Los identificadores españoles conservan su sigla, porque es su nombre propio: `[DNI_01]`, `[NIE_01]`, `[NSS_01]`, `[IBAN_01]`.
@@ -136,8 +237,9 @@ Reglas generales:
   | `identity` | pasaporte / matrícula | `[PASSPORT_01]` / `[PLATE_01]` |
   | `contact` | email / teléfono / dirección / coordenadas | `[EMAIL_01]` / `[PHONE_01]` / `[ADDRESS_01]` / `[GPS_01]` |
   | `financial` | IBAN / tarjeta / BIC | `[IBAN_01]` / `[CARD_01]` / `[BIC_01]` |
-  | `person` | nombre | `[PERSON_01]` |
-  | `organization` | empresa | `[ORG_01]` |
+  | `person` | nombre / NER (`ner_person`) | `[PERSON_01]` |
+  | `organization` | empresa / NER (`ner_org`) | `[ORG_01]` |
+  | `location` | NER (`ner_location`), solo si se acepta a mano | `[LOCATION_01]` |
   | `health` | NHC / CIP / CIE-10 / texto tras etiqueta | `[NHC_01]` / `[CIP_01]` / `[ICD10_01]` / `[HEALTH_01]` |
   | `legal` | expediente y autos / NIG / fecha de nacimiento | `[CASE_01]` / `[NIG_01]` / `[BIRTHDATE_01]` |
   | `secret` | cualquier secreto | `[SECRET_01]` |
@@ -224,6 +326,7 @@ El informe sirve para que el usuario sepa qué se ha hecho, qué tiene que revis
 
 - Version: 0.1.0 · 2026-11-28 14:53
 - Mode: pseudonymize (map used)
+- NER: on (model 1)
 - Inputs: docs/, invoice.pdf
 
 ## Summary
@@ -281,7 +384,7 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
 - **Códigos de salida**: un argumento incorrecto también sale con `1` (no con el `2` que usa `clap` por defecto, que aquí significa «completado con problemas»). Los ficheros omitidos por formato no soportado no cuentan como problema: solo los fallidos y los pendientes de OCR dan `2`.
 - **PDF en un proceso aparte**: cada PDF se extrae con `nemo extract-worker <ruta>` (subcomando oculto). Si el proceso hijo revienta, tarda más de 5 minutos o produce más de 64 MiB de texto, se detiene y el fichero se registra como fallido; el límite de texto evita que el proceso padre se quede sin memoria con un PDF que se infla a un texto enorme. No se fija un límite duro de memoria en el hijo (no es portable entre sistemas). El hijo descarta su stderr y silencia sus *panics*.
 - **Panics**: la CLI instala un *panic hook* que solo dice que ha habido un error interno, sin el mensaje, que podría citar contenido del documento. No se instala ningún logger.
-- **Ctrl+C**: el primero cancela entre ficheros (o entre páginas de un PDF), termina de escribir el fichero en curso y sale con `130` sin escribir informe. Un segundo Ctrl+C sale en el acto con `130`; como las salidas se escriben de forma atómica, no queda ninguna a medias (como mucho, un fichero temporal oculto). En modo seudonimizar, en cambio, el segundo Ctrl+C no sale: avisa y espera a guardar el mapa, porque sin él las salidas ya escritas no se podrían revertir, y con un mapa existente una ejecución posterior reutilizaría esos números de token para otros valores. Si el proceso muere de forma abrupta (por ejemplo, con `kill -9`), el mapa no se guarda: es una limitación conocida.
+- **Ctrl+C**: el primero cancela entre ficheros (o entre páginas de un PDF, o entre ventanas del NER), termina de escribir el fichero en curso si ya estaba escribiéndose (si aún estaba en la extracción o la detección, se descarta sin escribir nada) y sale con `130` sin escribir informe. Un segundo Ctrl+C sale en el acto con `130`; como las salidas se escriben de forma atómica, no queda ninguna a medias (como mucho, un fichero temporal oculto). En modo seudonimizar, en cambio, el segundo Ctrl+C no sale: avisa y espera a guardar el mapa, porque sin él las salidas ya escritas no se podrían revertir, y con un mapa existente una ejecución posterior reutilizaría esos números de token para otros valores. Si el proceso muere de forma abrupta (por ejemplo, con `kill -9`), el mapa no se guarda: es una limitación conocida.
 - **Errores de escritura**: si no se puede escribir la salida de un fichero (disco lleno, permisos, un fichero que ocupa el lugar de una carpeta), ese fichero se registra como fallido y se sigue con los demás. Los ficheros temporales usan un nombre corto (`.nemo-<pid>-<n>.tmp`) para no superar el límite de longitud de nombre aunque la salida tenga un nombre muy largo.
 - **El informe nunca sustituye una entrada**: si la ruta del informe coincide con un fichero de entrada, se rechaza la ejecución, también con `--force`.
 - **Informe**: la fecha se escribe en UTC. La cabecera indica las opciones usadas (`--force`, `--verbose`) y las entradas tal como se pasaron, relativas al directorio de trabajo. En «Errores» también se avisa de las páginas o hojas que no se pudieron leer.
@@ -308,13 +411,13 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
 - `--check` solo informa de si hay una versión nueva, sin descargar nada.
 - **Nunca se comprueban versiones automáticamente**: ni al arrancar ni al ejecutar `process` o `revert`. El comando `update` solo envía la petición de versión a GitHub; nunca envía datos de documentos ni del sistema.
 - Si la herramienta se instaló con un gestor de paquetes (Homebrew o winget), `update` lo detecta por la ruta del ejecutable y muestra el comando del gestor (`brew upgrade nemo`, `winget upgrade xavi1312.nemo`) en vez de sustituirlo, para no dejar la instalación desincronizada.
-- **Más adelante**: el modelo NER y los diccionarios tendrán una versión propia, independiente del ejecutable, para poder actualizarlos por separado.
+- **Modelo NER**: tiene versión propia, independiente del ejecutable, y se instala o actualiza con `nemo model install` (ver «NER»). Los diccionarios siguen compilados dentro del ejecutable por ahora.
 
 ## Requisitos no funcionales
 
 - Multiplataforma: Windows, macOS y Linux. Se compila un ejecutable para cada uno.
 - Rutas: compatibles con Windows (separador `\`, tildes y espacios, más de 260 caracteres) y con sistemas de ficheros que no distinguen mayúsculas. Si dos ficheros de salida coinciden sin tener en cuenta las mayúsculas, se añade un sufijo.
-- Sin telemetría. Sin red, salvo el comando `update`. Nunca se escribe fuera de `--output` y `--map`.
+- Sin telemetría. Sin red, salvo `update`, `model install` y `model status --check`. Nunca se escribe fuera de `--output` y `--map`, salvo en el directorio del modelo, y solo con `nemo model install` o `nemo model remove`.
 - Ni los logs (`--verbose`) ni el informe muestran **nunca** valores detectados, solo tipos, recuentos y ubicaciones.
 
 ## Tests
@@ -332,7 +435,7 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
   - rechazo de rutas anidadas y de una salida `.md` con varias entradas.
 - Test del informe: ningún valor de las fixtures (DNI, nombres, emails…) puede aparecer en `report.md`.
 - Test de cancelación: si se cancela a mitad de un directorio, no debe quedar ningún fichero de salida escrito a medias.
-- Test de red: comprobar que `process` y `revert` no abren ninguna conexión. Basta con que el código de red solo exista en el módulo de `update` y que una feature de Cargo permita compilar sin él.
+- Test de red: comprobar que `process` y `revert` no abren ninguna conexión. Basta con que el código de red solo exista en el módulo de red (`update` y `model`) y que una feature de Cargo permita compilar sin él.
 - Test de actualización: un binario con una firma inválida debe rechazarse.
 - CI en GitHub Actions con una matriz `ubuntu-latest`, `macos-latest` y `windows-latest`: `cargo fmt --check`, `cargo clippy -D warnings` y `cargo test`.
 
@@ -340,7 +443,6 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
 
 **No forman parte del alcance actual. No hay que implementarlas ni preparar código específico para ellas.** Se listan solo para tenerlas en cuenta en el diseño general:
 
-- **NER local con ONNX** (`ort` + `tokenizers`) para detectar nombres, organizaciones y lugares que las reglas no detectan.
 - **Cabeceras de tabla como etiquetas**: en CSV y xlsx, usar la cabecera de la columna (`nombre`, `paciente`, `titular`…) como etiqueta de sus celdas, para que «Ana Zorbaldo» en la columna `nombre` sume los puntos de una etiqueta.
 - **Reversión exacta**: guardar en el mapa todas las formas originales de cada valor (por ejemplo, con tokens de variante como `[PERSON_01.2]`) para que `revert` devuelva el texto exacto.
 - **Generalización (`--generalize`)**, desactivada por defecto:
@@ -351,5 +453,5 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
 - **Interfaz gráfica con Slint**, sobre la misma API de `core`, con revisión de los casos dudosos antes de exportar.
 - **Salida en Word (.docx)** que conserve la maqueta del original, como alternativa a Markdown cuando el destino es una persona y no un LLM.
 - **Revisión con un LLM local** (por ejemplo, vía Ollama) como segunda pasada para buscar datos personales que se hayan escapado. Nunca con un LLM remoto.
-- **Versiones propias para el modelo NER y los diccionarios**, que se puedan actualizar sin cambiar de versión del ejecutable.
+- **Versión propia para los diccionarios**, que se puedan actualizar sin cambiar de versión del ejecutable (el modelo NER ya la tiene).
 - **Traducción de los mensajes y del informe** (castellano, catalán) con un sistema de i18n. Por defecto, en inglés.

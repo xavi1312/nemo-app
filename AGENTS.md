@@ -26,16 +26,17 @@ Trabaja por fases y no empieces una nueva hasta que la anterior tenga los tests 
 6. Mapa cifrado con `age` y modo `--pseudonymize`.
 7. CI en GitHub Actions (Linux, macOS, Windows).
 8. Publicación con `cargo-dist` (Homebrew y winget) y el comando `update` con verificación de firma.
+9. NER local con `ort` y `nemo model install`.
 
 ## Reglas
 
-- **Sin red**: ningún código puede hacer conexiones de red en tiempo de ejecución, excepto el comando `update`. El código de red vive solo en ese módulo, detrás de una feature de Cargo (`updater`), y `core` nunca depende de él.
+- **Sin red**: ningún código puede hacer conexiones de red en tiempo de ejecución, excepto `update`, `model install` y `model status --check`. El código de red vive solo en un módulo de red, detrás de la feature de Cargo `updater`, y `core` nunca depende de él.
 - **Escrituras atómicas**: los ficheros de salida se escriben en un temporal y después se renombran.
 - **Sin datos reales**: en tests, fixtures, ejemplos y comentarios, usa solo datos inventados.
 - **No registrar valores detectados** en logs, errores, panics ni en el informe: solo tipos, recuentos y ubicaciones.
 - **Errores**: `thiserror` en `core` y `anyhow` en `cli`. Nada de `unwrap()` ni `expect()` fuera de los tests.
 - **Expresiones regulares**: usa el crate `regex`. Solo `fancy-regex` si es imprescindible, y justifícalo en un comentario.
-- **Dependencias**: añade solo las necesarias y que sean de Rust puro siempre que sea posible (sin librerías del sistema).
+- **Dependencias**: añade solo las necesarias, preferiblemente de Rust puro. Se admite código nativo solo si se enlaza de forma estática dentro del ejecutable, para que el usuario final nunca tenga que instalar runtimes, lenguajes ni librerías del sistema (por ejemplo, ONNX Runtime con `ort`).
 - **Calidad**: `cargo fmt` y `cargo clippy -- -D warnings` sin avisos antes de dar una tarea por terminada.
 - **Idioma**: todo en inglés: código, identificadores, comentarios, comandos y opciones de la CLI, mensajes, errores, logs, nombres de ficheros generados, informe y tokens. Solo `SPEC.md` y este fichero están en castellano. Las reglas de detección buscan términos en castellano y catalán *dentro* de los documentos, pero se definen con identificadores en inglés.
 - **Dudas**: si una decisión no está en `SPEC.md`, pregunta antes de inventarla.
