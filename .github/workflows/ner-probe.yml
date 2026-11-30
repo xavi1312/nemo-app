@@ -39,7 +39,15 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - name: Build with ort
-        run: cargo build --release --features ort --target ${{ matrix.target }}
+        run: |
+          set +e
+          cargo build --release --features ort --target ${{ matrix.target }} 2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" != 0 ]; then
+            grep -nE '^(error|warning: ort-sys)|Undefined|undefined|ld: |ORT|onnxruntime|cannot|failed|not found' build.log \
+              | head -40 | while IFS= read -r line; do echo "::error title=build::${line:0:900}"; done
+          fi
+          exit "$status"
       - name: Binary size and dynamic dependencies
         run: |
           bin=target/${{ matrix.target }}/release/ner-engines-spike
