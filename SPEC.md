@@ -153,6 +153,11 @@ Reglas generales:
   | `tract` INT8 | 8,58 | 841 MiB |
 
   Todas las variantes dieron las mismas detecciones. `tract` es entre 7 y 20 veces más lento. Se usa INT8 porque, con las mismas detecciones, es más rápido y usa casi un tercio de la memoria que FP32.
+- **Plataformas** (comprobado en el CI con el mismo modelo y las mismas detecciones en todas):
+  - **Linux** (x86_64 y ARM64): el ONNX Runtime precompilado exige **glibc 2.38 o superior** (Ubuntu 24.04+, Debian 13+, Fedora 39+). Los binarios de Linux se compilan en Ubuntu 24.04, y ese pasa a ser el mínimo de Nemo en Linux, también sin NER.
+  - **Windows**: necesita el runtime de Visual C++ (`VCRUNTIME140.dll`, `MSVCP140.dll`); el ejecutable ya necesitaba `VCRUNTIME140.dll` antes del NER.
+  - **macOS Apple Silicon**: `ort` solo publica binarios con CoreML, así que en macOS se activa su feature `coreml` (CoreML es parte del sistema).
+  - **macOS Intel**: `ort` no publica binarios. Ese target se compila **sin NER**: funciona solo con reglas, el informe dice `NER: off (not available on this platform)` y `nemo model install` lo explica sin descargar nada.
 - **Resultado en fixtures inventadas**: el NER encontró 16/16 personas en castellano y 14/14 en catalán, frente a 11/16 y 6/14 de las reglas actuales, que tampoco encuentran organizaciones sin forma jurídica ni lugares.
 
 ### Activación
@@ -206,7 +211,7 @@ Reglas generales:
 
 ### Informe
 
-- Línea nueva en la cabecera: `NER: on (model <version>)`, `NER: off (no model installed)` o `NER: off (--no-ner)`.
+- Línea nueva en la cabecera: `NER: on (model <version>)`, `NER: off (no model installed)`, `NER: off (--no-ner)` o `NER: off (not available on this platform)`.
 - Categoría nueva `location` en las tablas de detecciones.
 - Los motivos `low confidence` y `possible location` aparecen en «Revisar», sin indicar que vienen del NER.
 
