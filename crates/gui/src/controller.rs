@@ -1204,14 +1204,22 @@ mod ui_tests {
 
         ui.state().set_select_mode(true);
         ui.pump("select mode", |_| true);
-        // From inside "en" to inside "Barcelona" on the line "Reunidos en
-        // Barcelona, de una parte…": a sloppy selection that cuts words.
+        // A short drag in the middle of the line "Reunidos en Barcelona, de
+        // una parte…", which cuts words. Which words it covers depends on the
+        // fonts of the system, so the test only checks they are whole.
         ui.drag((770.0, 240.0), (800.0, 240.0));
         let selected = ui.state().get_add_selection().to_string();
-        assert_eq!(
-            selected, "en Barcelona",
-            "the selection grows to whole words"
+        assert!(
+            !selected.is_empty(),
+            "dragging over the preview selects nothing"
         );
+        let plain = ui.state().get_preview_plain().to_string();
+        let whole = plain.match_indices(selected.as_str()).any(|(at, _)| {
+            let before = plain[..at].chars().next_back();
+            let after = plain[at + selected.len()..].chars().next();
+            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+        });
+        assert!(whole, "the selection grows to whole words: {selected:?}");
 
         ui.click(1193.0, 602.0);
         let found = ui.state().get_add_occurrences();
