@@ -1,6 +1,7 @@
 //! Rule-based detection of personal data in extracted text.
 
 mod names;
+pub mod ner;
 mod resolve;
 mod rules;
 
