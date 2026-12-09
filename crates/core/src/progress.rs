@@ -1,7 +1,8 @@
 //! Progress reporting and cancellation for long operations.
 //!
 //! Interfaces (the CLI, the future GUI) pass a [`ProgressSink`] to receive
-//! events and a [`CancellationToken`] to stop work between files or pages.
+//! events and a [`CancellationToken`] to stop work between files, pages or
+//! model windows.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -39,6 +40,9 @@ pub enum ProgressEvent {
     },
     /// A page of a paged document (PDF) is about to be extracted. 1-based.
     PageProgress { page: usize, total: usize },
+    /// Named-entity recognition finished `done` of the `total` windows of
+    /// the current file.
+    DetectionProgress { done: usize, total: usize },
     /// A file was processed (written, or found to need OCR).
     FileFinished {
         path: PathBuf,

@@ -74,7 +74,9 @@ const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 
 impl Manifest {
     /// Reads and validates `manifest.json` in `dir`, then checks that every
-    /// listed file exists with the declared size.
+    /// listed file exists with the declared size. A missing manifest (or a
+    /// missing `dir`) is [`NerError::NotInstalled`]; anything else wrong with
+    /// an installed model is a damaged or incompatible model.
     ///
     /// The SHA-256 of each file is not recomputed here (hashing ~280 MB on
     /// every run would be slow): it is verified once, when the model is
@@ -82,7 +84,10 @@ impl Manifest {
     pub fn read(dir: &Path) -> Result<Self, NerError> {
         let path = dir.join(MANIFEST_FILE);
         let length = std::fs::metadata(&path)
-            .map_err(NerError::ManifestRead)?
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => NerError::NotInstalled,
+                _ => NerError::ManifestRead(error),
+            })?
             .len();
         if length > MAX_MANIFEST_BYTES {
             return Err(NerError::InvalidManifest("manifest too large"));
@@ -445,8 +450,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn missing_manifest_is_reported() {
+    fn missing_manifest_means_not_installed() {
         let dir = TempDir::new();
+        let error = Manifest::read(dir.path()).unwrap_err();
+        assert!(matches!(error, NerError::NotInstalled));
+        assert_eq!(error.to_string(), "no model is installed");
+        let error = Manifest::read(&dir.path().join("missing")).unwrap_err();
+        assert!(matches!(error, NerError::NotInstalled));
+    }
+
+    #[test]
+    fn an_unreadable_manifest_is_reported() {
+        let dir = TempDir::new();
+        // A directory where the manifest should be cannot be read as a file.
+        std::fs::create_dir(dir.path().join(MANIFEST_FILE)).unwrap();
         let error = Manifest::read(dir.path()).unwrap_err();
         assert!(matches!(error, NerError::ManifestRead(_)));
         assert_eq!(error.to_string(), "cannot read the model manifest");

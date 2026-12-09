@@ -35,6 +35,7 @@ use aggregate::{Tag, aggregate};
 use trim::{trim_leading_whitespace, trim_span};
 
 use super::Confidence;
+use crate::progress::{CancellationToken, ProgressSink};
 
 /// Mean probability from which a person or organization span is `Medium`.
 pub const MEDIUM_SCORE: f32 = 0.80;
@@ -61,8 +62,12 @@ pub enum NerError {
     Tokenizer,
     #[error("inference failed")]
     Inference,
+    #[error("cancelled")]
+    Cancelled,
     #[error("NER is not available on this platform")]
     UnavailablePlatform,
+    #[error("no model is installed")]
+    NotInstalled,
     #[error("cannot read the model manifest")]
     ManifestRead(#[source] std::io::Error),
     #[error("the model manifest is not valid JSON")]
@@ -251,14 +256,31 @@ impl NerConfig {
     }
 }
 
+/// Something that finds entities in a text: the loaded model, or a fake in
+/// tests. The [`Detector`](super::Detector) holds one and merges its spans
+/// with the rule hits.
+pub trait Recognizer: Send {
+    /// Finds persons, organizations and locations in `text`. Returns
+    /// [`NerError::Cancelled`] when `cancel` is set during the work.
+    fn recognize(
+        &mut self,
+        text: &str,
+        cancel: &CancellationToken,
+        progress: &dyn ProgressSink,
+    ) -> Result<Vec<NerSpan>, NerError>;
+}
+
 /// Finds persons, organizations and locations in `text`.
 ///
-/// Empty text (or text without tokens) never calls the engine.
+/// Empty text (or text without tokens) never calls the engine. `cancel` is
+/// checked between windows, and progress is reported after each one.
 pub fn recognize<C, E>(
     text: &str,
     encoder: &C,
     engine: &mut E,
     config: &NerConfig,
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
 ) -> Result<Vec<NerSpan>, NerError>
 where
     C: Encoder + ?Sized,
@@ -269,7 +291,7 @@ where
     }
     let encoded = encoder.encode(text)?;
     let offsets = normalize_offsets(text, &encoded)?;
-    let predictions = window::predict(&encoded.ids, engine, config)?;
+    let predictions = window::predict(&encoded.ids, engine, config, cancel, progress)?;
     let mut spans = Vec::new();
     for raw in aggregate(&offsets, &encoded.word_start, &predictions, &config.tags) {
         let Some(Some(kind)) = config.entity_kinds.get(raw.entity).copied() else {
@@ -311,6 +333,7 @@ fn normalize_offsets(text: &str, encoded: &Encoded) -> Result<Vec<(usize, usize)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::progress::NoProgress;
 
     const LABELS: [&str; 9] = [
         "O", "B-DATE", "I-DATE", "B-PER", "I-PER", "B-ORG", "I-ORG", "B-LOC", "I-LOC",
@@ -406,17 +429,32 @@ mod tests {
 
     fn run(text: &str, labels: Vec<(&'static str, usize)>) -> Vec<(String, NerKind)> {
         let mut engine = LabelEngine::default();
-        recognize(text, &FakeEncoder { labels }, &mut engine, &config())
-            .unwrap()
-            .into_iter()
-            .map(|span| (text[span.start..span.end].to_string(), span.kind))
-            .collect()
+        recognize(
+            text,
+            &FakeEncoder { labels },
+            &mut engine,
+            &config(),
+            &CancellationToken::new(),
+            &NoProgress,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|span| (text[span.start..span.end].to_string(), span.kind))
+        .collect()
     }
 
     #[test]
     fn empty_text_never_calls_engine() {
         let mut engine = LabelEngine::default();
-        let spans = recognize("", &FakeEncoder { labels: vec![] }, &mut engine, &config()).unwrap();
+        let spans = recognize(
+            "",
+            &FakeEncoder { labels: vec![] },
+            &mut engine,
+            &config(),
+            &CancellationToken::new(),
+            &NoProgress,
+        )
+        .unwrap();
         assert!(spans.is_empty());
         assert_eq!(engine.calls, 0);
         let spans = recognize(
@@ -424,6 +462,8 @@ mod tests {
             &FakeEncoder { labels: vec![] },
             &mut engine,
             &config(),
+            &CancellationToken::new(),
+            &NoProgress,
         );
         assert!(spans.unwrap().is_empty());
         assert_eq!(engine.calls, 0);

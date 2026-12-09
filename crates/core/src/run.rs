@@ -11,7 +11,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::detect::{Category, Confidence, Detector, Hit, resolve_overlaps};
+use crate::detect::{Category, Confidence, DetectError, Detector, Hit, resolve_overlaps};
 use crate::extract::{ExtractError, Extracted, Format};
 use crate::plan::{Plan, PlannedFile};
 use crate::progress::{CancellationToken, ProgressEvent, ProgressSink};
@@ -252,7 +252,16 @@ fn process_file(
         return Ok(file);
     }
 
-    let analysis = analyze_text(detector, &extracted.text);
+    let analysis = match analyze_text(detector, &extracted.text, cancel, progress) {
+        Ok(analysis) => analysis,
+        Err(DetectError::Cancelled) => return Err(RunError::Cancelled),
+        Err(err) => {
+            file.status = FileStatus::Failed {
+                reason: err.to_string(),
+            };
+            return Ok(file);
+        }
+    };
     let output = match apply(&analysis, map) {
         Ok(output) => output,
         Err(err) => {

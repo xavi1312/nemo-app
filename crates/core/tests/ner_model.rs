@@ -6,7 +6,8 @@
 
 use std::path::PathBuf;
 
-use nemo_core::detect::ner::{NerKind, NerModel, available};
+use nemo_core::detect::ner::{NerKind, NerModel, Recognizer, available};
+use nemo_core::{CancellationToken, NoProgress};
 
 /// Model directory given to the test, if any.
 fn model_dir() -> Option<PathBuf> {
@@ -28,12 +29,18 @@ fn finds_a_person_in_spanish() {
     let mut model = NerModel::load(&dir).unwrap();
     let text =
         "Ayer por la tarde, la abogada Marta Vilaró Esteve presentó el recurso en el juzgado.";
-    let spans = model.recognize(text).unwrap();
+    let cancel = CancellationToken::new();
+    let spans = model.recognize(text, &cancel, &NoProgress).unwrap();
     let persons: Vec<&str> = spans
         .iter()
         .filter(|span| span.kind == NerKind::Person)
         .map(|span| &text[span.start..span.end])
         .collect();
     assert_eq!(persons, ["Marta Vilaró Esteve"]);
-    assert!(model.recognize("").unwrap().is_empty());
+    assert!(
+        model
+            .recognize("", &cancel, &NoProgress)
+            .unwrap()
+            .is_empty()
+    );
 }

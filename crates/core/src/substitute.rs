@@ -7,7 +7,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::detect::{Category, Confidence, Detector, Hit, resolve_overlaps};
+use crate::detect::{Category, Confidence, DetectError, Detector, Hit, resolve_overlaps};
+use crate::progress::{CancellationToken, ProgressSink};
 use crate::text::fold;
 
 /// Longest token kind accepted by [`revert`], to bound the scan.
@@ -24,12 +25,18 @@ pub struct Analysis {
     pub hits: Vec<Hit>,
 }
 
-/// Detects personal data in `text` without replacing anything.
-pub fn analyze_text(detector: &Detector, text: &str) -> Analysis {
-    Analysis {
+/// Detects personal data in `text` without replacing anything. `cancel` is
+/// checked between NER windows.
+pub fn analyze_text(
+    detector: &Detector,
+    text: &str,
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
+) -> Result<Analysis, DetectError> {
+    Ok(Analysis {
         text: text.to_owned(),
-        hits: detector.detect(text),
-    }
+        hits: detector.detect(text, cancel, progress)?,
+    })
 }
 
 /// What a token stands for.
@@ -177,6 +184,7 @@ pub fn token_kind(hit: &Hit) -> &'static str {
             Category::Legal => "LEGAL",
             Category::Secret => "SECRET",
             Category::Technical => "TECHNICAL",
+            Category::Location => "LOCATION",
         },
     }
 }
