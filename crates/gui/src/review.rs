@@ -1,0 +1,644 @@
+//! Review state between analyzing and applying: per-value decisions, the
+//! value list grouped by confidence, the text preview and values added by
+//! hand. Pure logic, without any Slint type, so it can be tested.
+//!
+//! Detected values live only here, in memory. The state is dropped when the
+//! run is applied or the window closes (SPEC «Privacidad de los valores»).
+
+use std::collections::BTreeMap;
+use std::fmt::Write;
+
+use nemo_core::review::{
+    Decision, ReviewValue, ValueId, commit_decisions, default_decision, preview_tokens,
+    review_values,
+};
+use nemo_core::{Analysis, Category, Confidence, ManualHitError, Occurrences, TokenMap};
+
+/// Every category, in the order the UI numbers them (`AppState.category-names`).
+pub const CATEGORIES: [Category; 10] = [
+    Category::Identity,
+    Category::Contact,
+    Category::Financial,
+    Category::Person,
+    Category::Organization,
+    Category::Health,
+    Category::Legal,
+    Category::Secret,
+    Category::Technical,
+    Category::Location,
+];
+
+/// Lines of text shown around the current occurrence in the preview.
+const PREVIEW_LINES: usize = 40;
+
+pub fn category_index(category: Category) -> usize {
+    CATEGORIES.iter().position(|c| *c == category).unwrap_or(0)
+}
+
+/// 0 uncertain, 1 medium, 2 high.
+fn level(confidence: Confidence) -> usize {
+    match confidence {
+        Confidence::Low => 0,
+        Confidence::Medium => 1,
+        Confidence::High => 2,
+    }
+}
+
+/// One row of the value list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowView {
+    pub id: usize,
+    pub value: String,
+    pub category: usize,
+    pub token: String,
+    pub occurrences: usize,
+    pub files: usize,
+    pub reason: String,
+    pub level: usize,
+    pub replaced: bool,
+    pub selected: bool,
+}
+
+/// A group of the value list: uncertain, medium or high.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupView {
+    pub level: usize,
+    /// Values in the group; for the uncertain group, those still undecided.
+    pub count: usize,
+    pub collapsed: bool,
+    /// Category the bulk action accepts, with how many values it accepts.
+    pub bulk: Option<(usize, usize)>,
+    pub rows: Vec<RowView>,
+}
+
+/// The extracted text around the current occurrence of the selected value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preview {
+    /// Index of the analysis (among the ready ones) shown.
+    pub analysis: usize,
+    /// Byte offset in the analysis text where `plain` starts.
+    pub offset: usize,
+    pub plain: String,
+    /// `plain` as Markdown, with every detection colored.
+    pub markdown: String,
+    pub value: String,
+    /// 1-based position of the occurrence among the value's occurrences.
+    pub index: usize,
+    pub total: usize,
+}
+
+pub struct ReviewState {
+    analyses: Vec<Analysis>,
+    values: Vec<ReviewValue>,
+    decisions: BTreeMap<ValueId, Decision>,
+    tokens: BTreeMap<ValueId, String>,
+    map: TokenMap,
+    collapsed: [bool; 3],
+    selected: Option<usize>,
+    occurrence: usize,
+}
+
+impl ReviewState {
+    /// `analyses` are the ready analyses of a run; `map` is the token map the
+    /// run will apply with (empty, or the loaded pseudonymize map).
+    pub fn new(analyses: Vec<Analysis>, map: TokenMap) -> Self {
+        let mut state = Self {
+            analyses,
+            values: Vec::new(),
+            decisions: BTreeMap::new(),
+            tokens: BTreeMap::new(),
+            map,
+            // High values are folded by default (SPEC «Revisión»).
+            collapsed: [false, false, true],
+            selected: None,
+            occurrence: 0,
+        };
+        state.refresh();
+        state.selected = (!state.values.is_empty()).then_some(0);
+        state
+    }
+
+    fn refresh(&mut self) {
+        let selected = self.selected.map(|i| self.values[i].id.clone());
+        self.values = review_values(&self.analyses);
+        self.selected = selected.and_then(|id| self.values.iter().position(|v| v.id == id));
+        let decisions = &self.decisions;
+        let values = &self.values;
+        self.tokens = preview_tokens(&self.analyses, &self.map, &|id| {
+            decision_of(decisions, values, id)
+        });
+    }
+
+    pub fn values(&self) -> &[ReviewValue] {
+        &self.values
+    }
+
+    pub fn file_count(&self) -> usize {
+        self.analyses.len()
+    }
+
+    pub fn decision(&self, index: usize) -> Decision {
+        let value = &self.values[index];
+        self.decisions
+            .get(&value.id)
+            .copied()
+            .unwrap_or_else(|| default_decision(value))
+    }
+
+    pub fn is_replaced(&self, index: usize) -> bool {
+        self.decision(index) == Decision::Replace
+    }
+
+    /// Accepts or leaves an uncertain value; discards or restores any other.
+    pub fn toggle(&mut self, index: usize) {
+        let Some(value) = self.values.get(index) else {
+            return;
+        };
+        let next = match (value.confidence, self.decision(index)) {
+            (Confidence::Low, Decision::Replace) => Decision::Leave,
+            (Confidence::Low, _) => Decision::Replace,
+            (_, Decision::Replace) => Decision::Discard,
+            (_, _) => Decision::Replace,
+        };
+        self.decisions.insert(value.id.clone(), next);
+        self.refresh();
+    }
+
+    /// Accepts every uncertain value of `category`.
+    pub fn accept_all(&mut self, category: usize) {
+        let ids: Vec<ValueId> = self
+            .values
+            .iter()
+            .filter(|v| v.confidence == Confidence::Low && category_index(v.category) == category)
+            .map(|v| v.id.clone())
+            .collect();
+        for id in ids {
+            self.decisions.insert(id, Decision::Replace);
+        }
+        self.refresh();
+    }
+
+    pub fn toggle_group(&mut self, level: usize) {
+        if let Some(collapsed) = self.collapsed.get_mut(level) {
+            *collapsed = !*collapsed;
+        }
+    }
+
+    /// Uncertain values that will stay in the text.
+    pub fn pending(&self) -> usize {
+        (0..self.values.len())
+            .filter(|&i| self.values[i].confidence == Confidence::Low && !self.is_replaced(i))
+            .count()
+    }
+
+    /// Medium or high values the user discarded.
+    pub fn discarded(&self) -> usize {
+        (0..self.values.len())
+            .filter(|&i| self.decision(i) == Decision::Discard)
+            .count()
+    }
+
+    /// Values per category index.
+    pub fn category_counts(&self) -> Vec<(usize, usize)> {
+        let mut counts = BTreeMap::new();
+        for value in &self.values {
+            *counts.entry(category_index(value.category)).or_insert(0) += 1;
+        }
+        counts.into_iter().collect()
+    }
+
+    /// The value list, filtered by category and by a case-insensitive search.
+    pub fn groups(&self, category: Option<usize>, search: &str) -> Vec<GroupView> {
+        let search = search.trim().to_lowercase();
+        let mut groups: Vec<GroupView> = (0..3)
+            .map(|level| GroupView {
+                level,
+                count: 0,
+                collapsed: self.collapsed[level],
+                bulk: None,
+                rows: Vec::new(),
+            })
+            .collect();
+        let mut bulk: BTreeMap<usize, usize> = BTreeMap::new();
+        for (i, value) in self.values.iter().enumerate() {
+            let level = level(value.confidence);
+            let replaced = self.is_replaced(i);
+            let cat = category_index(value.category);
+            if level == 0 && !replaced {
+                groups[0].count += 1;
+                *bulk.entry(cat).or_insert(0) += 1;
+            } else if level > 0 {
+                groups[level].count += 1;
+            }
+            let matches = category.is_none_or(|c| c == cat)
+                && (search.is_empty() || value.value.to_lowercase().contains(&search));
+            if !matches {
+                continue;
+            }
+            groups[level].rows.push(RowView {
+                id: i,
+                value: value.value.clone(),
+                category: cat,
+                token: self.tokens.get(&value.id).cloned().unwrap_or_default(),
+                occurrences: value.occurrence_count(),
+                files: value.file_count(),
+                reason: value.reason.clone().unwrap_or_default(),
+                level,
+                replaced,
+                selected: self.selected == Some(i),
+            });
+        }
+        // The bulk action accepts the filtered category, or else the one with
+        // the most undecided values.
+        groups[0].bulk = match category {
+            Some(c) => bulk.get(&c).map(|n| (c, *n)),
+            None => bulk
+                .iter()
+                .max_by_key(|(c, n)| (**n, std::cmp::Reverse(**c)))
+                .map(|(c, n)| (*c, *n)),
+        };
+        groups.retain(|g| !g.rows.is_empty());
+        groups
+    }
+
+    pub fn select(&mut self, index: usize) {
+        if index < self.values.len() {
+            self.selected = Some(index);
+            self.occurrence = 0;
+        }
+    }
+
+    /// Moves to the next (`step` 1) or previous (`step` -1) occurrence.
+    pub fn step_occurrence(&mut self, step: isize) {
+        if let Some(value) = self.selected.map(|i| &self.values[i]) {
+            let total = value.occurrences.len() as isize;
+            if total > 0 {
+                self.occurrence = (self.occurrence as isize + step).rem_euclid(total) as usize;
+            }
+        }
+    }
+
+    pub fn preview(&self) -> Option<Preview> {
+        let value = &self.values[self.selected?];
+        let location = value.occurrences.get(self.occurrence)?;
+        let text = &self.analyses.get(location.analysis)?.text;
+        let (start, end) = line_window(text, location.start, PREVIEW_LINES);
+        let mut spans: Vec<(usize, usize, usize)> = self
+            .values
+            .iter()
+            .enumerate()
+            .flat_map(|(i, v)| {
+                v.occurrences
+                    .iter()
+                    .filter(|o| o.analysis == location.analysis && o.start >= start && o.end <= end)
+                    .map(move |o| (o.start, o.end, i))
+            })
+            .collect();
+        spans.sort_unstable();
+        let mut markdown = String::new();
+        let mut cursor = start;
+        for (s, e, i) in spans {
+            if s < cursor {
+                continue;
+            }
+            push_escaped(&mut markdown, &text[cursor..s]);
+            let color = self.color(i);
+            let _ = write!(markdown, "<font color=\"{color}\">");
+            let current = Some(i) == self.selected;
+            if current {
+                markdown.push_str("<u>");
+            }
+            push_escaped(&mut markdown, &text[s..e]);
+            if current {
+                markdown.push_str("</u>");
+            }
+            markdown.push_str("</font>");
+            cursor = e;
+        }
+        push_escaped(&mut markdown, &text[cursor..end]);
+        Some(Preview {
+            analysis: location.analysis,
+            offset: start,
+            plain: text[start..end].to_owned(),
+            markdown,
+            value: value.value.clone(),
+            index: self.occurrence + 1,
+            total: value.occurrences.len(),
+        })
+    }
+
+    fn color(&self, index: usize) -> &'static str {
+        match self.decision(index) {
+            Decision::Discard => "#8A929C",
+            Decision::Leave => "#B45309",
+            Decision::Replace if self.values[index].confidence == Confidence::Medium => "#1E4FBF",
+            Decision::Replace => "#2F6B4F",
+        }
+    }
+
+    /// The text selected in the preview, from byte offsets in it. `None` when
+    /// the selection is empty or not on character boundaries.
+    pub fn selection(&self, preview: &Preview, a: usize, b: usize) -> Option<String> {
+        let (from, to) = (a.min(b), a.max(b));
+        let text = preview.plain.get(from..to)?.trim();
+        (!text.is_empty()).then(|| text.to_owned())
+    }
+
+    /// Finds every whole-word occurrence of `value` in every file.
+    pub fn find(&self, value: &str, category: usize) -> Result<Occurrences, ManualHitError> {
+        let category = CATEGORIES
+            .get(category)
+            .copied()
+            .unwrap_or(Category::Person);
+        nemo_core::find_occurrences(value, category, &self.analyses)
+    }
+
+    /// Adds the occurrences found by [`Self::find`] and selects their value.
+    pub fn add(&mut self, occurrences: Occurrences) -> Result<(), ManualHitError> {
+        let first = occurrences
+            .hits()
+            .iter()
+            .enumerate()
+            .find_map(|(i, hits)| hits.first().map(|h| (i, h.start)));
+        occurrences.add_to(&mut self.analyses)?;
+        self.refresh();
+        if let Some((analysis, start)) = first {
+            let found = self.values.iter().position(|v| {
+                v.occurrences
+                    .iter()
+                    .any(|o| o.analysis == analysis && o.start <= start && start < o.end)
+            });
+            if let Some(index) = found {
+                self.select(index);
+            }
+        }
+        Ok(())
+    }
+
+    /// The analyses with every decision applied, ready for `apply_plan`.
+    /// Consumes the state, so the values leave memory with it.
+    pub fn commit(self) -> Vec<Analysis> {
+        let Self {
+            mut analyses,
+            values,
+            decisions,
+            ..
+        } = self;
+        commit_decisions(&mut analyses, &|id| decision_of(&decisions, &values, id));
+        analyses
+    }
+}
+
+fn decision_of(
+    decisions: &BTreeMap<ValueId, Decision>,
+    values: &[ReviewValue],
+    id: &ValueId,
+) -> Option<Decision> {
+    decisions
+        .get(id)
+        .copied()
+        .or_else(|| values.iter().find(|v| &v.id == id).map(default_decision))
+}
+
+/// Byte range of the `lines` lines centered on `offset`.
+fn line_window(text: &str, offset: usize, lines: usize) -> (usize, usize) {
+    let half = lines / 2;
+    let before = &text[..offset];
+    let start = before
+        .match_indices('\n')
+        .rev()
+        .nth(half)
+        .map_or(0, |(i, _)| i + 1);
+    let end = text[offset..]
+        .match_indices('\n')
+        .nth(half)
+        .map_or(text.len(), |(i, _)| offset + i);
+    (start, end)
+}
+
+/// Appends `text` as literal Markdown: ASCII punctuation is escaped and
+/// every line break is kept as a hard break.
+fn push_escaped(out: &mut String, text: &str) {
+    for c in text.chars() {
+        match c {
+            '\n' => out.push_str("\\\n"),
+            '\r' => {}
+            c if c.is_ascii_punctuation() => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nemo_core::Hit;
+
+    fn hit(text: &str, value: &str, rule: &'static str, category: Category, c: Confidence) -> Hit {
+        let start = text.find(value).unwrap();
+        Hit {
+            start,
+            end: start + value.len(),
+            value: value.to_owned(),
+            rule_id: rule,
+            category,
+            confidence: c,
+            reason: (c == Confidence::Low).then(|| "invented reason".to_owned()),
+        }
+    }
+
+    fn state() -> ReviewState {
+        let a = "Signed by Laura Gomez in Sabadell.\nPhone 612 345 678.".to_owned();
+        let b = "Laura Gomez lives in Terrassa.".to_owned();
+        let hits_a = vec![
+            hit(
+                &a,
+                "Laura Gomez",
+                "person_name",
+                Category::Person,
+                Confidence::Medium,
+            ),
+            hit(
+                &a,
+                "Sabadell",
+                "ner_location",
+                Category::Location,
+                Confidence::Low,
+            ),
+            hit(
+                &a,
+                "612 345 678",
+                "phone_es",
+                Category::Contact,
+                Confidence::Medium,
+            ),
+        ];
+        let hits_b = vec![
+            hit(
+                &b,
+                "Laura Gomez",
+                "person_name",
+                Category::Person,
+                Confidence::Medium,
+            ),
+            hit(
+                &b,
+                "Terrassa",
+                "ner_location",
+                Category::Location,
+                Confidence::Low,
+            ),
+        ];
+        ReviewState::new(
+            vec![
+                Analysis {
+                    text: a,
+                    hits: hits_a,
+                },
+                Analysis {
+                    text: b,
+                    hits: hits_b,
+                },
+            ],
+            TokenMap::new(),
+        )
+    }
+
+    fn index_of(state: &ReviewState, value: &str) -> usize {
+        state
+            .values()
+            .iter()
+            .position(|v| v.value == value)
+            .unwrap()
+    }
+
+    #[test]
+    fn uncertain_values_come_first_and_start_pending() {
+        let state = state();
+        let groups = state.groups(None, "");
+        assert_eq!(groups[0].level, 0);
+        assert_eq!(groups[0].count, 2);
+        assert_eq!(state.pending(), 2);
+        assert!(groups[0].rows.iter().all(|r| !r.replaced));
+        assert_eq!(groups[1].level, 1);
+        assert!(groups[1].rows.iter().all(|r| r.replaced));
+    }
+
+    #[test]
+    fn a_value_shared_by_two_files_is_one_row() {
+        let state = state();
+        let row = state
+            .groups(None, "")
+            .into_iter()
+            .flat_map(|g| g.rows)
+            .find(|r| r.value == "Laura Gomez")
+            .unwrap();
+        assert_eq!((row.occurrences, row.files), (2, 2));
+        assert_eq!(row.token, "[PERSON_01]");
+    }
+
+    #[test]
+    fn accepting_all_locations_replaces_them_on_commit() {
+        let mut state = state();
+        let groups = state.groups(None, "");
+        assert_eq!(
+            groups[0].bulk,
+            Some((category_index(Category::Location), 2))
+        );
+        state.accept_all(category_index(Category::Location));
+        assert_eq!(state.pending(), 0);
+        let analyses = state.commit();
+        let mut map = TokenMap::new();
+        let out = nemo_core::apply(&analyses[0], &mut map).unwrap();
+        assert!(!out.text.contains("Sabadell"));
+    }
+
+    #[test]
+    fn discarding_a_value_keeps_it_in_the_text() {
+        let mut state = state();
+        let phone = index_of(&state, "612 345 678");
+        state.toggle(phone);
+        assert_eq!(state.discarded(), 1);
+        let analyses = state.commit();
+        let out = nemo_core::apply(&analyses[0], &mut TokenMap::new()).unwrap();
+        assert!(out.text.contains("612 345 678"));
+        assert!(!out.text.contains("Laura Gomez"));
+    }
+
+    #[test]
+    fn toggling_twice_restores_the_default() {
+        let mut state = state();
+        let place = index_of(&state, "Sabadell");
+        state.toggle(place);
+        assert!(state.is_replaced(place));
+        state.toggle(place);
+        assert!(!state.is_replaced(place));
+    }
+
+    #[test]
+    fn filters_by_category_and_search() {
+        let state = state();
+        let person = category_index(Category::Person);
+        let rows: Vec<_> = state
+            .groups(Some(person), "")
+            .into_iter()
+            .flat_map(|g| g.rows)
+            .collect();
+        assert_eq!(rows.len(), 1);
+        assert!(
+            state
+                .groups(None, "terra")
+                .iter()
+                .all(|g| g.rows.len() == 1)
+        );
+        assert!(state.groups(None, "nothing").is_empty());
+    }
+
+    #[test]
+    fn preview_colors_detections_and_escapes_markdown() {
+        let mut state = state();
+        state.select(index_of(&state, "612 345 678"));
+        let preview = state.preview().unwrap();
+        assert_eq!((preview.index, preview.total), (1, 1));
+        assert!(preview.markdown.contains("<u>612 345 678</u>"));
+        assert!(preview.markdown.contains("Sabadell</font>\\."));
+        assert!(preview.markdown.contains("\\\nPhone"));
+        assert_eq!(preview.plain, state.analyses[0].text);
+    }
+
+    #[test]
+    fn occurrence_navigation_wraps_around() {
+        let mut state = state();
+        state.select(index_of(&state, "Laura Gomez"));
+        state.step_occurrence(-1);
+        let preview = state.preview().unwrap();
+        assert_eq!((preview.index, preview.analysis), (2, 1));
+        state.step_occurrence(1);
+        assert_eq!(state.preview().unwrap().index, 1);
+    }
+
+    #[test]
+    fn a_value_added_by_hand_is_selected_and_replaced() {
+        let mut state = state();
+        let found = state
+            .find("Phone", category_index(Category::Contact))
+            .unwrap();
+        assert_eq!((found.occurrences(), found.files()), (1, 1));
+        state.add(found).unwrap();
+        let index = state.selected.unwrap();
+        assert_eq!(state.values()[index].value, "Phone");
+        assert!(state.is_replaced(index));
+    }
+
+    #[test]
+    fn an_empty_selection_is_not_offered() {
+        let state = state();
+        let preview = state.preview().unwrap();
+        assert_eq!(state.selection(&preview, 3, 3), None);
+        assert_eq!(state.selection(&preview, 9, 10), None);
+        assert_eq!(state.selection(&preview, 10, 15).as_deref(), Some("Laura"));
+    }
+}

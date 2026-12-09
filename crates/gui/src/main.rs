@@ -7,6 +7,12 @@
 // No console window on Windows.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
+// Used by the controller, added in the next commit.
+#[allow(dead_code)]
+mod platform;
+#[allow(dead_code)]
+mod review;
+
 use std::path::Path;
 use std::process::ExitCode;
 
