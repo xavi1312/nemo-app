@@ -6,12 +6,23 @@
 pub mod detect;
 pub mod extract;
 pub mod map_file;
+#[cfg(feature = "ocr")]
+pub mod ocr;
 pub mod plan;
 pub mod progress;
 pub mod run;
 pub mod substitute;
 pub mod text;
 pub mod validate;
+
+// `ner` enables the optional `tract-onnx`, but only its macOS Intel engine
+// uses it; this keeps the unused-dependency lint quiet elsewhere.
+#[cfg(all(
+    feature = "ner",
+    not(feature = "ocr"),
+    not(all(target_os = "macos", target_arch = "x86_64"))
+))]
+use tract_onnx as _;
 
 pub use age::secrecy::SecretString;
 pub use detect::{
