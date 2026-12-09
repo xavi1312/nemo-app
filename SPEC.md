@@ -11,7 +11,8 @@ Todo se procesa en local. **Procesar o revertir documentos nunca hace ninguna co
 - comandos, opciones y variables de entorno;
 - mensajes de la terminal, errores y logs;
 - nombres de los ficheros generados y contenido del informe;
-- tokens de sustitución.
+- tokens de sustitución;
+- textos de la interfaz gráfica, que se traducen al castellano con gettext (ver «Interfaz gráfica»).
 
 Solo este documento de especificación está en castellano. Los datos que se detectan son españoles, así que las reglas sí buscan términos en castellano y catalán dentro de los documentos (por ejemplo, «paciente:» o «firmado por»), pero los identificadores del código que las definen siguen en inglés.
 
@@ -494,6 +495,71 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
 - Si la herramienta se instaló con un gestor de paquetes (Homebrew o winget), `update` lo detecta por la ruta del ejecutable y muestra el comando del gestor (`brew upgrade nemo`, `winget upgrade xavi1312.nemo`) en vez de sustituirlo, para no dejar la instalación desincronizada.
 - **Modelos de NER y de OCR**: tienen versión propia, independiente del ejecutable, y se instalan o actualizan con `nemo model install` (ver «NER» y «OCR»). Los diccionarios siguen compilados dentro del ejecutable por ahora.
 
+## Interfaz gráfica
+
+Siguiente fase, después de la CLI. Es un crate `gui` (Slint) que usa la misma API de `core` que la CLI y nunca depende de `cli`. Su razón de ser es el paso que la CLI no tiene: **revisar las detecciones entre `analyze` y `apply`**.
+
+### Alcance
+
+- **v1**: el flujo principal (elegir entradas → opciones → analizar → revisar → aplicar → resultado) y el estado de los modelos NER y OCR, solo de lectura.
+- **v2**: `revert` y la instalación de los modelos desde la interfaz.
+- **Fuera**: `update`. La interfaz se actualiza con el instalador o el gestor de paquetes, igual que la CLI.
+- La v1 no contiene código de red. La instalación de modelos de la v2 seguirá la regla de siempre: solo en el módulo de red, detrás de la feature `updater`.
+
+### Estructura: asistente de 3 pantallas
+
+El flujo es secuencial y tiene un punto de no retorno («Aplicar» escribe en disco), así que la interfaz es un asistente con un indicador del paso actual.
+
+**Diseño de referencia**: la **opción A** del prototipo, con las pantallas *A1 · Wizard — Prepare*, *A2 · Wizard — Review* y *A3 · Wizard — Result*: <https://claude.ai/artifact/LbjmtHZYPAyuER5JXMozGo>.
+- La **opción B** (*B · Single window*: configuración en una barra lateral y revisión en la misma ventana) está **descartada**. Se dejó en el prototipo solo como comparación: obligaba a gestionar un análisis desactualizado cuando se cambian las opciones después de analizar.
+- El prototipo muestra la estructura y el comportamiento, no los textos finales. Sus textos en inglés son los que llevarán los `@tr()`, y los datos que aparecen son inventados.
+
+1. **Preparar**:
+   - entradas: arrastrar o elegir ficheros y carpetas, con la lista de lo añadido y la opción de quitar cada entrada;
+   - carpeta de salida, o fichero `.md` si solo hay una entrada, con las mismas reglas que `process`;
+   - modo anonimizar o seudonimizar; con seudonimizar, el mapa y su contraseña;
+   - interruptores de NER y OCR con el estado de cada modelo. Si un modelo no está instalado, su interruptor está desactivado y se indica qué implica, por ejemplo: «los PDF escaneados quedarán pendientes de OCR y las imágenes se omitirán»;
+   - botón «Analizar». Muestra el progreso con los eventos de `ProgressSink` y se puede cancelar con el `CancellationToken`.
+2. **Revisar**:
+   - a la izquierda, la lista de valores; a la derecha, la vista previa del texto extraído con las detecciones resaltadas;
+   - botón «Aplicar» y botón «Atrás» para volver a Preparar.
+3. **Resultado**:
+   - el resumen del `Report`, con la sección «Revisar» destacada y la tabla de ficheros con su estado;
+   - botones para abrir el informe, abrir la carpeta de salida y empezar otra ejecución.
+
+### Revisión
+
+- **Se revisa por valor, no por aparición.** Cada fila es un valor distinto (el mismo valor normalizado que comparte token), con su categoría, el token que recibirá y el número de apariciones y de ficheros. La fila se despliega para ver cada aparición en su contexto. Una decisión sobre un valor se aplica a todas sus apariciones.
+- **Orden y acciones según la confianza**:
+
+  | Confianza | Estado inicial | Acción | Lugar en la lista |
+  |---|---|---|---|
+  | `Low` (dudosa) | No se sustituye | Aceptar o dejar | Primero, destacada, con el motivo (`low score: 2/4…`) |
+  | `Medium` | Se sustituye | Descartar | Segundo: no tiene validación y concentra los falsos positivos |
+  | `High` | Se sustituye | Descartar | Último, plegado |
+
+- **Acciones en bloque** por categoría, por ejemplo «Aceptar todos los lugares».
+- **Se puede aplicar con dudosas pendientes.** Las que no se revisen quedan sin sustituir, igual que en la CLI, y el informe las lista. Junto al botón «Aplicar» se indica cuántas quedan («12 dudosas sin revisar»). No se obliga a decidirlas todas, porque con cientos de lugares del NER eso lleva a aceptarlas a ciegas.
+- **Añadir a mano**: el usuario selecciona texto en la vista previa y le asigna una categoría; no elige ninguna regla. La detección se añade a **todas las apariciones del valor en todos los ficheros** de la ejecución, solo con palabras completas («Ana» no coincide dentro de «Mariana»). La búsqueda vive en `core` (issue #29), no en la interfaz, y funciona en dos pasos:
+  1. `find_occurrences(value, category, &[Analysis])` busca sin modificar nada. Con `occurrences()` y `files()`, el diálogo de confirmación muestra el alcance, por ejemplo «23 apariciones en 7 ficheros».
+  2. Al confirmar, `Occurrences::add_to(&mut [Analysis])` añade las detecciones. Si los análisis ya no son los mismos con los que se buscó (por ejemplo, porque se ha vuelto a analizar), devuelve `StaleOccurrences` sin añadir nada. En ese caso la interfaz repite la búsqueda y vuelve a pedir confirmación.
+  - Las detecciones añadidas a mano tienen `rule_id: "manual"` y confianza `High`, así que se sustituyen y se listan con las de confianza alta. Se pueden descartar como cualquier otra.
+  - **Normalización**: el token sale de la categoría, así que solo los secretos se comparan tal cual. Un nombre de usuario o un email añadidos a mano usan la normalización por defecto (sin distinguir mayúsculas, acentos, espacios ni guiones), no la comparación de su propia regla. Se aceptó así para mantener la API simple.
+  - Una selección vacía, o sin letras ni dígitos, devuelve `EmptyValue`, de modo que la interfaz no ofrece la acción «Añadir».
+  - Si una dudosa (`Low`) se solapa con una detección añadida a mano, se descarta, para que nunca la tape.
+
+### Privacidad de los valores
+
+- Para revisar hay que ver los valores detectados, así que la vista de revisión **sí los muestra**. Es la única excepción a la regla de no mostrar valores, y no se extiende a logs, errores, panics ni al informe.
+- Los valores **solo están en memoria**: no se guardan en disco (ni caché, ni sesión guardada, ni recientes) y se descartan al aplicar o al cerrar la ventana. La pantalla Resultado ya no muestra ninguno.
+
+### Idioma de la interfaz
+
+- La interfaz se muestra en castellano. En el futuro será multiidioma.
+- Los textos se escriben **en inglés** con `@tr("...")`, como el resto del programa (ver «Idioma»). La traducción al castellano es un fichero gettext (`es/LC_MESSAGES/<crate>.po`).
+- `slint_build` incluye las traducciones dentro del ejecutable con `with_bundled_translations()`, y al arrancar se selecciona el castellano con `select_bundled_translation("es")`. No hace falta ningún fichero ni librería externa.
+- Añadir un idioma consiste en añadir otro `.po`, sin tocar el código.
+
 ## Requisitos no funcionales
 
 - Multiplataforma: Windows, macOS y Linux. Se compila un ejecutable para cada uno.
@@ -530,7 +596,6 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
   - en texto libre: edades a rangos, municipios a comarca o provincia, fechas a mes o año;
   - en tablas: k-anonimato;
   - configuración por columnas con `--columns rules.toml`.
-- **Interfaz gráfica con Slint**, sobre la misma API de `core`, con revisión de los casos dudosos antes de exportar.
 - **Salida en Word (.docx)** que conserve la maqueta del original, como alternativa a Markdown cuando el destino es una persona y no un LLM.
 - **Revisión con un LLM local** (por ejemplo, vía Ollama) como segunda pasada para buscar datos personales que se hayan escapado. Nunca con un LLM remoto.
 - **Versión propia para los diccionarios**, que se puedan actualizar sin cambiar de versión del ejecutable (el modelo NER ya la tiene).
