@@ -21,6 +21,8 @@ pub enum MapError {
     ClashesWithRun,
     #[error("the map is in use by another nemo run; if none is running, delete {}", .0.display())]
     InUse(PathBuf),
+    #[error("the map was created or removed by something else meanwhile; run again")]
+    Changed,
     #[error("cannot lock the map")]
     Lock(#[source] std::io::Error),
     #[error(transparent)]
@@ -75,20 +77,41 @@ impl Drop for MapLock {
 pub struct PendingMap {
     path: PathBuf,
     lock: MapLock,
+    /// Whether the file existed when the lock was taken: the password asked
+    /// for depends on it, so [`PendingMap::open`] must decide the same way.
+    existed: bool,
 }
 
 impl PendingMap {
+    fn new(path: PathBuf, lock: MapLock) -> Self {
+        let existed = path.exists();
+        Self {
+            path,
+            lock,
+            existed,
+        }
+    }
+
     /// Whether the map file exists (ask for its password) or will be created
     /// (ask for a new one).
     pub fn exists(&self) -> bool {
-        self.path.exists()
+        self.existed
     }
 
-    /// Loads the map with `password`, or starts a new one when the file does
-    /// not exist.
+    /// Loads the map with `password`, or starts a new one when the file did
+    /// not exist. Refused with [`MapError::Changed`] if the file appeared or
+    /// disappeared since [`prepare_map`]: a new map would overwrite it, or
+    /// the password was asked for the wrong case.
     pub fn open(self, password: SecretString) -> Result<(MapTarget, TokenMap), MapError> {
-        let Self { path, lock } = self;
-        if path.exists() {
+        let Self {
+            path,
+            lock,
+            existed,
+        } = self;
+        if path.exists() != existed {
+            return Err(MapError::Changed);
+        }
+        if existed {
             let loaded = load_map(&path, &password)?;
             let target = MapTarget {
                 path,
@@ -115,7 +138,7 @@ pub fn prepare_map(map_path: &Path, cwd: &Path, plan: &Plan) -> Result<PendingMa
     let path = resolve_path(cwd, map_path);
     check_map_location(&path, plan)?;
     let lock = MapLock::acquire(&path)?;
-    Ok(PendingMap { path, lock })
+    Ok(PendingMap::new(path, lock))
 }
 
 /// The map must stay out of the output (which may be shared with an LLM) and
@@ -157,15 +180,59 @@ pub fn display_input(input: &Path, cwd: &Path) -> String {
 mod tests {
     use super::*;
 
+    /// A temporary folder, removed when dropped, also when a test fails.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("nemo-host-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("temp dir");
+            Self(dir)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn a_second_lock_on_the_same_map_is_refused_until_the_first_is_dropped() {
-        let dir = std::env::temp_dir().join(format!("nemo-host-lock-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        let map = dir.join("run.map");
+        let dir = Scratch::new("lock");
+        let map = dir.0.join("run.map");
         let first = MapLock::acquire(&map).expect("first lock");
         assert!(matches!(MapLock::acquire(&map), Err(MapError::InUse(_))));
         drop(first);
         assert!(MapLock::acquire(&map).is_ok());
-        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_map_created_after_preparing_is_not_overwritten() {
+        let dir = Scratch::new("changed");
+        let map = dir.0.join("run.map");
+        let pending = PendingMap::new(map.clone(), MapLock::acquire(&map).expect("lock"));
+        assert!(!pending.exists());
+        std::fs::write(&map, "invented other map").expect("write");
+        let result = pending.open(SecretString::from("invented-pass".to_owned()));
+        assert!(matches!(result, Err(MapError::Changed)));
+        assert_eq!(std::fs::read(&map).expect("read"), b"invented other map");
+    }
+
+    #[test]
+    fn location_errors_keep_the_cli_messages() {
+        assert_eq!(
+            MapError::InsideOutput.to_string(),
+            "the map cannot be inside --output: anything there may be shared"
+        );
+        assert_eq!(
+            MapError::ClashesWithRun.to_string(),
+            "the map cannot be an input, an output or the report"
+        );
+        assert_eq!(
+            MapError::InUse(PathBuf::from("run.map.lock")).to_string(),
+            "the map is in use by another nemo run; if none is running, delete run.map.lock"
+        );
     }
 }
