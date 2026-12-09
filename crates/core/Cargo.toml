@@ -8,6 +8,11 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Local named-entity recognition with ONNX Runtime. Off by default in core;
+# the CLI enables it.
+ner = ["dep:ort", "dep:tokenizers"]
+
 [dependencies]
 age = "0.12.1"
 calamine = "0.38.0"
@@ -20,6 +25,17 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+# ort ships prebuilt ONNX Runtime binaries for every release target except
+# macOS Intel, where the NER runtime is left out (see build.rs). Its version
+# is pinned because it downloads those binaries at build time.
+[target.'cfg(not(all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
+ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["std", "download-binaries", "tls-rustls", "api-31"] }
+tokenizers = { version = "0.23.2", optional = true, default-features = false, features = ["fancy-regex"] }
+
+# Apple Silicon binaries are only published with CoreML.
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["coreml"] }
 
 [dev-dependencies]
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

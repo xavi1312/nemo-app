@@ -200,7 +200,7 @@ Reglas generales:
 ### Paquete del modelo e instalación
 
 - **Paquete**: release aparte en GitHub Releases, con su propio tag `model-ner-v<N>`, independiente de la versión del ejecutable. Contiene `nemo-ner-<N>.tar.xz` y su `.minisig`, firmado con la misma clave que el ejecutable. El comentario de confianza debe ser exactamente `nemo-ner-model <tag> <archivo>`, por el mismo motivo que en `update`.
-- El `.tar.xz` incluye `model.onnx` (INT8), `tokenizer.json`, `manifest.json` y la licencia y atribución del modelo. `manifest.json` lleva `format`, `version`, `labels`, `source`, `license` y la SHA-256 de cada fichero.
+- El `.tar.xz` incluye `model.onnx` (INT8), `tokenizer.json`, `manifest.json` y la licencia y atribución del modelo. `manifest.json` lleva `format` (entero; hoy `1`), `version` (texto, por ejemplo `"1"`), `labels`, `special_tokens` (`bos`, `eos`, `pad`), `source`, `license` y `files`, un objeto con el nombre de cada fichero y su `sha256` y `size`. Al cargar el modelo solo se comprueban la existencia y el tamaño de los ficheros; las SHA-256 se verifican al instalarlo.
 - El ejecutable declara qué `format` de manifiesto admite y rechaza los demás.
 - **Comandos**:
   - `nemo model install`: descarga el último paquete compatible (solo HTTPS y con tamaños máximos), verifica la firma, lo extrae con límites de descompresión, comprueba las SHA-256 del manifiesto y lo instala de forma atómica: lo extrae en un directorio temporal y después lo renombra. Con `--from <FILE>`, instala sin red un paquete descargado a mano, con las mismas comprobaciones (la firma `<FILE>.minisig` va al lado).

@@ -38,6 +38,11 @@ jobs:
       - name: Test
         # Run every test binary even if one fails, to see all failures at once.
         run: cargo test --workspace --no-fail-fast
+      - name: Lint with NER
+        run: cargo clippy -p nemo-core --features ner --all-targets -- -D warnings
+      - name: Test with NER
+        # Tests that need the real model are ignored here.
+        run: cargo test -p nemo-core --features ner --no-fail-fast
       - name: Lint without the updater
         if: runner.os == 'Linux'
         run: cargo clippy -p nemo-cli --no-default-features --all-targets -- -D warnings
@@ -55,4 +60,5 @@ jobs:
             fi
           }
           check -p nemo-core
+          check -p nemo-core --features ner
           check -p nemo-cli --no-default-features

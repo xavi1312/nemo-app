@@ -7,10 +7,29 @@
 //!
 //! Both seams are traits so tests can run with a fake tokenizer and a fake
 //! model; the real implementations live behind the `ner` feature.
+//!
+//! With that feature, [`NerModel`] loads an installed model directory
+//! (validated by its [`Manifest`]) and runs [`recognize`] with ONNX Runtime.
+//! On targets without prebuilt ONNX Runtime binaries (macOS Intel) the
+//! feature still compiles, but [`available`] is `false` and loading fails
+//! with [`NerError::UnavailablePlatform`].
 
 mod aggregate;
+#[cfg(feature = "ner")]
+mod manifest;
+#[cfg(feature = "ner")]
+mod model;
+#[cfg(ner_runtime)]
+mod runtime;
 mod trim;
 mod window;
+
+#[cfg(feature = "ner")]
+pub use manifest::{
+    MANIFEST_FILE, MANIFEST_FORMAT, MODEL_FILE, Manifest, ManifestFile, TOKENIZER_FILE,
+};
+#[cfg(feature = "ner")]
+pub use model::{NerModel, available};
 
 use aggregate::{Tag, aggregate};
 use trim::{trim_leading_whitespace, trim_span};
@@ -20,10 +39,9 @@ use super::Confidence;
 /// Mean probability from which a person or organization span is `Medium`.
 pub const MEDIUM_SCORE: f32 = 0.80;
 
-/// Boxed error from a tokenizer or inference backend.
-pub type BackendError = Box<dyn std::error::Error + Send + Sync + 'static>;
-
-/// Errors raised by NER. Messages never contain document text.
+/// Errors raised by NER. Messages never contain document text: errors from
+/// the tokenizer and ONNX Runtime are replaced by fixed messages, because
+/// theirs could quote the input.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum NerError {
@@ -40,9 +58,41 @@ pub enum NerError {
     #[error("model returned a non-finite value")]
     NonFiniteOutput,
     #[error("tokenizer failed")]
-    Tokenizer(#[source] BackendError),
+    Tokenizer,
     #[error("inference failed")]
-    Inference(#[source] BackendError),
+    Inference,
+    #[error("NER is not available on this platform")]
+    UnavailablePlatform,
+    #[error("cannot read the model manifest")]
+    ManifestRead(#[source] std::io::Error),
+    #[error("the model manifest is not valid JSON")]
+    ManifestSyntax(#[source] serde_json::Error),
+    #[error("invalid model manifest: {0}")]
+    InvalidManifest(&'static str),
+    #[error("incompatible model: manifest format {found} is not supported (expected {supported})")]
+    UnsupportedFormat { found: u64, supported: u64 },
+    #[error("model file {name} is missing")]
+    MissingFile { name: String },
+    #[error("cannot read model file {name}")]
+    FileRead {
+        name: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("model file {name} has {actual} bytes, expected {expected}")]
+    FileSize {
+        name: String,
+        expected: u64,
+        actual: u64,
+    },
+    #[error("cannot load the model tokenizer")]
+    TokenizerLoad,
+    #[error("cannot create the inference session")]
+    SessionCreation,
+    #[error("model inputs are not input_ids and attention_mask")]
+    ModelInputs,
+    #[error("model output does not match the manifest labels")]
+    ModelOutputs,
 }
 
 /// Kind of entity kept from the model output. `DATE` and any other label
