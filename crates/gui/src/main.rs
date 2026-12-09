@@ -1,0 +1,46 @@
+//! `nemo-gui`: the graphical interface of Nemo (SPEC «Interfaz gráfica»).
+//!
+//! A three-step wizard on top of the same `nemo-core` API as the CLI:
+//! prepare, review the detections, and apply. Runs locally and never opens
+//! network connections.
+
+// No console window on Windows.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use slint::ComponentHandle;
+
+// The code Slint generates from ui/*.slint unwraps internally; the project's
+// no-unwrap rule applies to the code written here.
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod ui {
+    slint::include_modules!();
+}
+use ui::AppWindow;
+
+fn main() -> ExitCode {
+    // PDFs are extracted by this same executable in a child process.
+    let args: Vec<_> = std::env::args_os().collect();
+    if let [_, command, path] = args.as_slice()
+        && command == "extract-worker"
+    {
+        return nemo_host::worker_main(Path::new(path));
+    }
+
+    let window = match AppWindow::new() {
+        Ok(window) => window,
+        Err(err) => {
+            eprintln!("nemo-gui: cannot open the window: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match window.run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("nemo-gui: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}

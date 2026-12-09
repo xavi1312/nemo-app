@@ -1,0 +1,30 @@
+[package]
+name = "nemo-gui"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+license.workspace = true
+description = "Graphical interface of Nemo: review detections before anonymizing"
+
+[[bin]]
+name = "nemo-gui"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+nemo-core = { path = "../core" }
+nemo-host = { path = "../host" }
+# `unstable-winit-030` gives access to winit's window events: Slint 1.19 has
+# no event for files dropped from the operating system.
+slint = { version = "=1.19.1", features = ["unstable-winit-030"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[features]
+default = ["ner"]
+# Named-entity recognition with the locally installed model. Never opens
+# network connections.
+ner = ["nemo-core/ner", "nemo-host/ner"]
