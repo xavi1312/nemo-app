@@ -139,7 +139,8 @@ struct Rule {
 pub struct Detector {
     rules: RuleSet,
     names: names::NameDetector,
-    /// Folded first words that turn a NER location into an organization.
+    /// Folded first words or phrases that turn a NER location into an
+    /// organization.
     org_keywords: HashSet<String>,
     ner: Option<NerState>,
 }
@@ -285,14 +286,21 @@ fn ner_hit(text: &str, span: &NerSpan, org_keywords: &HashSet<String>) -> Option
     })
 }
 
-/// True when the first word is an organization keyword and another word
-/// with a letter follows: `Hospital Comarcal de …`, but not `Hospital` alone.
+/// True when the span starts with an organization keyword (a word or a
+/// whole phrase) and another word with a letter follows: `Hospital Comarcal
+/// de …` and `Centro de Salud Vallnova`, but not `Hospital` alone or
+/// `Centro de Vallnova`. Typographic apostrophes match straight ones.
 fn starts_with_org_keyword(value: &str, org_keywords: &HashSet<String>) -> bool {
-    let mut words = value.split_whitespace();
-    words
-        .next()
-        .is_some_and(|first| org_keywords.contains(&fold(first)))
-        && words.any(|word| word.chars().any(char::is_alphabetic))
+    let words: Vec<String> = value
+        .split_whitespace()
+        .map(|word| fold(word).replace('’', "'"))
+        .collect();
+    (1..words.len()).any(|len| {
+        org_keywords.contains(&words[..len].join(" "))
+            && words[len..]
+                .iter()
+                .any(|word| word.chars().any(char::is_alphabetic))
+    })
 }
 
 /// The compiled set of pattern rules (everything except person names).

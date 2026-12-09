@@ -200,19 +200,48 @@ fn organization_keywords_ignore_case_and_accents() {
 }
 
 #[test]
+fn a_center_is_an_organization_only_as_a_known_phrase() {
+    let d = detector(Fake(vec![
+        ("Centro de Salud Vallnova", NerKind::Location, 0.9),
+        ("Centre d’Atenció Primària Pradell", NerKind::Location, 0.9),
+        ("CENTRO MÉDICO ROURE", NerKind::Location, 0.9),
+    ]));
+    let hits = detect(
+        &d,
+        "Centro de Salud Vallnova. Centre d’Atenció Primària Pradell. CENTRO MÉDICO ROURE.",
+    );
+    for value in [
+        "Centro de Salud Vallnova",
+        "Centre d’Atenció Primària Pradell",
+        "CENTRO MÉDICO ROURE",
+    ] {
+        let h = hit(&hits, value);
+        assert_eq!(h.rule_id, "ner_org", "{value}");
+        assert_eq!(h.category, Category::Organization, "{value}");
+    }
+}
+
+#[test]
 fn a_location_stays_a_location_unless_it_starts_with_a_keyword_and_has_more_words() {
     let d = detector(Fake(vec![
         ("Barri del Hospital", NerKind::Location, 0.95),
         ("Hospital", NerKind::Location, 0.95),
         ("Generalitat de Catalunya", NerKind::Location, 0.95),
         ("Ministerio de Sanidad", NerKind::Location, 0.95),
+        ("Centro de Vallnova", NerKind::Location, 0.95),
+        ("Centre Històric de Pradell", NerKind::Location, 0.95),
+        ("Hospital 12", NerKind::Location, 0.95),
     ]));
-    let text = "Barri del Hospital. Hospital. Generalitat de Catalunya. Ministerio de Sanidad.";
+    let text = "Barri del Hospital. Hospital. Generalitat de Catalunya. Ministerio de Sanidad. \
+                Centro de Vallnova. Centre Històric de Pradell. Hospital 12.";
     let hits = detect(&d, text);
     for value in [
         "Barri del Hospital",
         "Generalitat de Catalunya",
         "Ministerio de Sanidad",
+        "Centro de Vallnova",
+        "Centre Històric de Pradell",
+        "Hospital 12",
     ] {
         let h = hit(&hits, value);
         assert_eq!(h.rule_id, "ner_location", "{value}");
