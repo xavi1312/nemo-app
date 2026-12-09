@@ -1,0 +1,385 @@
+# Spanish translation of the Nemo graphical interface.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: es\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Use"
+msgstr "Usar"
+
+msgid "Runs locally · no network"
+msgstr "Se ejecuta en local · sin red"
+
+msgid "What do you want to anonymize?"
+msgstr "¿Qué quieres anonimizar?"
+
+msgid "Drop files or folders here"
+msgstr "Arrastra aquí ficheros o carpetas"
+
+msgid "Add files…"
+msgstr "Añadir ficheros…"
+
+msgid "Add folder…"
+msgstr "Añadir carpeta…"
+
+msgid "{n} input"
+msgid_plural "{n} inputs"
+msgstr[0] "{n} entrada"
+msgstr[1] "{n} entradas"
+
+msgid "{n} file"
+msgid_plural "{n} files"
+msgstr[0] "{n} fichero"
+msgstr[1] "{n} ficheros"
+
+msgid "Same tokens across all of them"
+msgstr "Los mismos tokens en todas"
+
+msgid "unsupported"
+msgstr "no compatible"
+
+msgid "Remove input"
+msgstr "Quitar entrada"
+
+msgid "Output folder or .md file"
+msgstr "Carpeta de salida o fichero .md"
+
+msgid "Output folder"
+msgstr "Carpeta de salida"
+
+msgid "Choose a folder"
+msgstr "Elige una carpeta"
+
+msgid "Choose…"
+msgstr "Elegir…"
+
+msgid "Must be empty. The report is written as report.md inside it."
+msgstr "Debe estar vacía. El informe se escribe dentro, como report.md."
+
+msgid "Mode"
+msgstr "Modo"
+
+msgid "Anonymize"
+msgstr "Anonimizar"
+
+msgid "Pseudonymize"
+msgstr "Seudonimizar"
+
+msgid "Tokens live only in memory and are discarded at the end. The text cannot be reverted."
+msgstr "Los tokens solo están en memoria y se descartan al terminar. El texto no se puede revertir."
+
+msgid "Encrypted map"
+msgstr "Mapa cifrado"
+
+msgid "Map password"
+msgstr "Contraseña del mapa"
+
+msgid "Keep the map outside the output folder."
+msgstr "Guarda el mapa fuera de la carpeta de salida."
+
+msgid "Existing map: it is unlocked before analyzing and extended."
+msgstr "Mapa existente: se desbloquea antes de analizar y se amplía."
+
+msgid "New map: it is created with this password. Without it the outputs cannot be reverted."
+msgstr "Mapa nuevo: se crea con esta contraseña. Sin ella no se podrán revertir las salidas."
+
+msgid "Local models"
+msgstr "Modelos locales"
+
+msgid "Names, organizations, places (NER)"
+msgstr "Nombres, organizaciones y lugares (NER)"
+
+msgid "Installed · model {}"
+msgstr "Instalado · modelo {}"
+
+msgid "Not installed · names are found with the dictionary only"
+msgstr "No instalado · los nombres se buscan solo con el diccionario"
+
+msgid "Not available on this platform"
+msgstr "No disponible en esta plataforma"
+
+msgid "Damaged or incompatible · reinstall it with “nemo model install”"
+msgstr "Dañado o incompatible · reinstálalo con «nemo model install»"
+
+msgid "Scanned pages and images (OCR)"
+msgstr "Páginas escaneadas e imágenes (OCR)"
+
+msgid "Not available in this version · scanned PDFs will need OCR"
+msgstr "No disponible en esta versión · los PDF escaneados quedarán pendientes de OCR"
+
+msgid "Install models with “nemo model install” (in-app install comes in a later version)."
+msgstr "Instala los modelos con «nemo model install» (la instalación desde la aplicación llegará en una versión posterior)."
+
+msgid "Analyzing {} of {} · {}"
+msgstr "Analizando {} de {} · {}"
+
+msgid "Nothing is written until you apply."
+msgstr "No se escribe nada hasta que apliques."
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Analyze {n} file"
+msgid_plural "Analyze {n} files"
+msgstr[0] "Analizar {n} fichero"
+msgstr[1] "Analizar {n} ficheros"
+
+msgid "Analyze"
+msgstr "Analizar"
+
+msgid "ok"
+msgstr "ok"
+
+msgid "renamed"
+msgstr "renombrado"
+
+msgid "needs OCR"
+msgstr "pendiente de OCR"
+
+msgid "skipped"
+msgstr "omitido"
+
+msgid "failed"
+msgstr "fallido"
+
+msgid "Detected values cleared from memory"
+msgstr "Valores detectados borrados de la memoria"
+
+msgid "{n} file written to {}"
+msgid_plural "{n} files written to {}"
+msgstr[0] "{n} fichero escrito en {}"
+msgstr[1] "{n} ficheros escritos en {}"
+
+msgid "Cancelled: the remaining files were not written."
+msgstr "Cancelado: los ficheros restantes no se han escrito."
+
+msgid "Completed with points to review · report.md written next to them"
+msgstr "Completado con puntos que revisar · report.md escrito junto a ellos"
+
+msgid "Completed · report.md written next to them"
+msgstr "Completado · report.md escrito junto a ellos"
+
+msgid "Open report"
+msgstr "Abrir el informe"
+
+msgid "Open output folder"
+msgstr "Abrir la carpeta de salida"
+
+msgid "files processed"
+msgstr "ficheros procesados"
+
+msgid "need OCR"
+msgstr "pendientes de OCR"
+
+msgid "values replaced"
+msgstr "valores sustituidos"
+
+msgid "distinct values"
+msgstr "valores distintos"
+
+msgid "Needs review"
+msgstr "Revisar"
+
+msgid "{n} uncertain value left: not replaced, listed with file, line and column in the report"
+msgid_plural "{n} uncertain values left: not replaced, listed with file, line and column in the report"
+msgstr[0] "{n} valor dudoso sin sustituir: el informe indica su fichero, línea y columna"
+msgstr[1] "{n} valores dudosos sin sustituir: el informe indica su fichero, línea y columna"
+
+msgid "Health data detected in {n} file: special category (GDPR art. 9); review the free text"
+msgid_plural "Health data detected in {n} files: special category (GDPR art. 9); review the free text"
+msgstr[0] "Datos de salud en {n} fichero: categoría especial (art. 9 RGPD); revisa el texto libre"
+msgstr[1] "Datos de salud en {n} ficheros: categoría especial (art. 9 RGPD); revisa el texto libre"
+
+msgid "{n} scanned PDF not read: it needs OCR"
+msgid_plural "{n} scanned PDFs not read: they need OCR"
+msgstr[0] "{n} PDF escaneado sin leer: necesita OCR"
+msgstr[1] "{n} PDF escaneados sin leer: necesitan OCR"
+
+msgid "{n} file failed or was skipped: see the report"
+msgid_plural "{n} files failed or were skipped: see the report"
+msgstr[0] "{n} fichero ha fallado o se ha omitido: consulta el informe"
+msgstr[1] "{n} ficheros han fallado o se han omitido: consulta el informe"
+
+msgid "{n} file without detections: a document with nothing found is suspicious"
+msgid_plural "{n} files without detections: a document with nothing found is suspicious"
+msgstr[0] "{n} fichero sin detecciones: un documento sin nada detectado es sospechoso"
+msgstr[1] "{n} ficheros sin detecciones: un documento sin nada detectado es sospechoso"
+
+msgid "Files"
+msgstr "Ficheros"
+
+msgid "Input"
+msgstr "Entrada"
+
+msgid "Output"
+msgstr "Salida"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "Replaced"
+msgstr "Sustituidos"
+
+msgid "Nemo reduces the risk but does not guarantee anonymization. Review the documents before sharing them."
+msgstr "Nemo reduce el riesgo, pero no garantiza la anonimización. Revisa los documentos antes de compartirlos."
+
+msgid "Start a new run"
+msgstr "Empezar otra ejecución"
+
+msgid "in {n} file"
+msgid_plural "in {n} files"
+msgstr[0] "en {n} fichero"
+msgstr[1] "en {n} ficheros"
+
+msgid "Accepted ✓"
+msgstr "Aceptado ✓"
+
+msgid "Accept"
+msgstr "Aceptar"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Undo"
+msgstr "Deshacer"
+
+msgid "Uncertain · {} to decide"
+msgstr "Dudosas · {} por decidir"
+
+msgid "Medium · replaced"
+msgstr "Media · se sustituyen"
+
+msgid "High · replaced"
+msgstr "Alta · se sustituyen"
+
+msgid "Not replaced unless you accept them"
+msgstr "No se sustituyen salvo que las aceptes"
+
+msgid "Pattern match without validation — worth a look"
+msgstr "Patrón sin validación: conviene revisarlas"
+
+msgid "Passed a checksum or has an unambiguous format"
+msgstr "Con dígito de control o formato inequívoco"
+
+msgid "Accept all: {} ({})"
+msgstr "Aceptar todas: {} ({})"
+
+msgid "{n} file analyzed"
+msgid_plural "{n} files analyzed"
+msgstr[0] "{n} fichero analizado"
+msgstr[1] "{n} ficheros analizados"
+
+msgid "{n} distinct value"
+msgid_plural "{n} distinct values"
+msgstr[0] "{n} valor distinto"
+msgstr[1] "{n} valores distintos"
+
+msgid "Search values…"
+msgstr "Buscar valores…"
+
+msgid "Category:"
+msgstr "Categoría:"
+
+msgid "No values match the filter."
+msgstr "Ningún valor coincide con el filtro."
+
+msgid "“{}” · {} of {}"
+msgstr "«{}» · {} de {}"
+
+msgid "Previous occurrence"
+msgstr "Aparición anterior"
+
+msgid "Next occurrence"
+msgstr "Aparición siguiente"
+
+msgid "Select the text to add in the preview above."
+msgstr "Selecciona en la vista previa el texto que quieres añadir."
+
+msgid "Add “{}” as"
+msgstr "Añadir «{}» como"
+
+msgid "Find occurrences"
+msgstr "Buscar apariciones"
+
+msgid "No whole-word occurrences found."
+msgstr "No hay apariciones como palabra completa."
+
+msgid "Will replace {} occurrences in {} files (whole words only)."
+msgstr "Se sustituirán {} apariciones en {} ficheros (solo palabras completas)."
+
+msgid "Add"
+msgstr "Añadir"
+
+msgid "Uncertain, not replaced"
+msgstr "Dudosa, no se sustituye"
+
+msgid "Medium, replaced"
+msgstr "Media, se sustituye"
+
+msgid "High, replaced"
+msgstr "Alta, se sustituye"
+
+msgid "Add a value by hand…"
+msgstr "Añadir un valor a mano…"
+
+msgid "Back"
+msgstr "Atrás"
+
+msgid "Writing {} of {} · {}"
+msgstr "Escribiendo {} de {} · {}"
+
+msgid "{n} uncertain value left as it is"
+msgid_plural "{n} uncertain values left as they are"
+msgstr[0] "{n} dudosa se queda como está"
+msgstr[1] "{n} dudosas se quedan como están"
+
+msgid "{n} discarded"
+msgid_plural "{n} discarded"
+msgstr[0] "{n} descartada"
+msgstr[1] "{n} descartadas"
+
+msgid "Apply and write files"
+msgstr "Aplicar y escribir los ficheros"
+
+msgid "Identity"
+msgstr "Identidad"
+
+msgid "Contact"
+msgstr "Contacto"
+
+msgid "Financial"
+msgstr "Financiero"
+
+msgid "Person"
+msgstr "Persona"
+
+msgid "Organization"
+msgstr "Organización"
+
+msgid "Health"
+msgstr "Salud"
+
+msgid "Legal"
+msgstr "Legal"
+
+msgid "Secret"
+msgstr "Secreto"
+
+msgid "Technical"
+msgstr "Técnico"
+
+msgid "Location"
+msgstr "Lugar"
+
+msgid "All"
+msgstr "Todas"
+
+msgid "Prepare"
+msgstr "Preparar"
+
+msgid "Review"
+msgstr "Revisar"
+
+msgid "Result"
+msgstr "Resultado"

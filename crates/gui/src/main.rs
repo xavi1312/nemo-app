@@ -36,6 +36,12 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // The interface is shown in Spanish (SPEC «Idioma de la interfaz»). It
+    // needs a component to exist first; if it fails, the texts stay in
+    // English.
+    if let Err(err) = slint::select_bundled_translation("es") {
+        eprintln!("nemo-gui: cannot select the Spanish texts: {err}");
+    }
     match window.run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

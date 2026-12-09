@@ -1,0 +1,409 @@
+// Screen 2 · Review: values on the left, extracted text on the right.
+
+import { LineEdit, ScrollView, ComboBox } from "std-widgets.slint";
+import { Theme, NemoButton, StepHeader, Footer } from "theme.slint";
+import { AppState, ValueRow, ValueGroup } from "state.slint";
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <int> count;
+    in property <bool> active;
+    callback clicked();
+    height: 36px;
+    width: chip-layout.preferred-width;
+    border-radius: 18px;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : Theme.border-strong;
+    background: root.active ? Theme.info-bg : Theme.surface;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+    chip-layout := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        Text { text: root.text; font-size: 13px; vertical-alignment: center; }
+        Text { text: root.count; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component ValueLine inherits Rectangle {
+    in property <ValueRow> item;
+    background: root.item.selected ? Theme.info-head
+        : (root.item.level > 0 && !root.item.replaced) ? Theme.background : Theme.surface;
+
+    TouchArea { clicked => { AppState.select-value(root.item.id); } }
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: root.item.value;
+                    font-weight: 500;
+                    overflow: elide;
+                    min-width: min(self.preferred-width, 280px);
+                    color: root.item.level > 0 && !root.item.replaced ? Theme.faint : Theme.text;
+                }
+                Rectangle {
+                    background: Theme.chip;
+                    border-radius: 9px;
+                    width: cat.preferred-width + 14px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2;
+                    cat := Text { text: AppState.category-name(root.item.category); font-size: 11px; color: #3E4651; }
+                }
+                Text {
+                    text: root.item.token;
+                    font-family: "monospace";
+                    font-size: 12px;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                Text {
+                    text: "×" + root.item.occurrences + " " + @tr("in {n} file" | "in {n} files" % root.item.files)
+                        + (root.item.reason != "" ? " · " : "");
+                    font-size: 12px;
+                    color: Theme.muted;
+                }
+                Text { text: root.item.reason; font-size: 12px; color: Theme.warn; overflow: elide; }
+            }
+        }
+        NemoButton {
+            y: (parent.height - self.height) / 2;
+            control-height: 36px;
+            font-size: 13px;
+            min-width: 96px;
+            primary: root.item.level == 0 && root.item.replaced;
+            text: root.item.level == 0
+                ? (root.item.replaced ? @tr("Accepted ✓") : @tr("Accept"))
+                : (root.item.replaced ? @tr("Discard") : @tr("Undo"));
+            clicked => { AppState.toggle-value(root.item.id); }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.divider; }
+}
+
+component GroupHeader inherits Rectangle {
+    in property <ValueGroup> group;
+    in property <int> index;
+    background: root.group.level == 0 ? Theme.warn-head : root.group.level == 1 ? Theme.info-head : Theme.ok-head;
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 10px;
+        Text {
+            text: (root.group.collapsed ? "▸ " : "▾ ")
+                + (root.group.level == 0 ? @tr("Uncertain · {} to decide", root.group.count)
+                    : root.group.level == 1 ? @tr("Medium · replaced") : @tr("High · replaced"));
+            font-weight: 600;
+            vertical-alignment: center;
+            color: root.group.level == 0 ? Theme.warn : root.group.level == 1 ? Theme.info : Theme.ok;
+            TouchArea { mouse-cursor: pointer; clicked => { AppState.toggle-group(root.index); } }
+        }
+        Text {
+            text: root.group.level == 0 ? @tr("Not replaced unless you accept them")
+                : root.group.level == 1 ? @tr("Pattern match without validation — worth a look")
+                : @tr("Passed a checksum or has an unambiguous format");
+            font-size: 12px;
+            color: Theme.muted;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        if root.group.bulk-category >= 0: NemoButton {
+            control-height: 32px;
+            font-size: 12px;
+            text: @tr("Accept all: {} ({})", AppState.category-name(root.group.bulk-category), root.group.bulk-count);
+            clicked => { AppState.bulk(root.index); }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+}
+
+component Legend inherits HorizontalLayout {
+    in property <color> swatch;
+    in property <string> text;
+    spacing: 6px;
+    alignment: start;
+    VerticalLayout {
+        alignment: center;
+        Rectangle { width: 10px; height: 10px; background: root.swatch; border-radius: 2px; }
+    }
+    Text { text: root.text; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+}
+
+export component ReviewScreen inherits Rectangle {
+    background: Theme.background;
+    property <int> add-category: 3;
+
+    VerticalLayout {
+        StepHeader {
+            step: 1;
+            note: @tr("{n} file analyzed" | "{n} files analyzed" % AppState.analyzed-files) + " · "
+                + @tr("{n} distinct value" | "{n} distinct values" % AppState.distinct-values);
+        }
+
+        // Filters.
+        Rectangle {
+            background: Theme.surface;
+            height: 60px;
+            HorizontalLayout {
+                padding-left: 28px;
+                padding-right: 28px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 8px;
+                alignment: start;
+                LineEdit {
+                    width: 220px;
+                    placeholder-text: @tr("Search values…");
+                    text <=> AppState.search;
+                    edited => { AppState.filter-changed(); }
+                }
+                Text { text: @tr("Category:"); font-size: 13px; color: Theme.muted; vertical-alignment: center; }
+                for chip in AppState.categories: Chip {
+                    y: (parent.height - self.height) / 2;
+                    text: AppState.category-name(chip.id);
+                    count: chip.count;
+                    active: AppState.category-filter == chip.id;
+                    clicked => {
+                        AppState.category-filter = chip.id;
+                        AppState.filter-changed();
+                    }
+                }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            // Values.
+            Rectangle {
+                horizontal-stretch: 6;
+                min-width: 480px;
+                background: Theme.surface;
+                ScrollView {
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        alignment: start;
+                        for group[gi] in AppState.groups: VerticalLayout {
+                            GroupHeader { group: group; index: gi; }
+                            if !group.collapsed: VerticalLayout {
+                                for row in group.values: ValueLine { item: row; }
+                            }
+                        }
+                        if AppState.groups.length == 0: Text {
+                            text: @tr("No values match the filter.");
+                            color: Theme.muted;
+                            horizontal-alignment: center;
+                            height: 80px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
+            }
+
+            // Preview.
+            Rectangle {
+                horizontal-stretch: 5;
+                background: #FBFBFC;
+                VerticalLayout {
+                    Rectangle {
+                        height: 56px;
+                        HorizontalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 10px;
+                            Text {
+                                text: AppState.preview-file;
+                                font-family: "monospace";
+                                font-size: 13px;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            if AppState.has-preview: Text {
+                                text: @tr("“{}” · {} of {}", AppState.preview-value, AppState.preview-index, AppState.preview-total);
+                                font-size: 12px;
+                                color: Theme.muted;
+                                vertical-alignment: center;
+                            }
+                            NemoButton {
+                                y: (parent.height - self.height) / 2;
+                                control-height: 36px;
+                                text: "‹";
+                                enabled: AppState.has-preview;
+                                accessible-label: @tr("Previous occurrence");
+                                clicked => { AppState.previous-occurrence(); }
+                            }
+                            NemoButton {
+                                y: (parent.height - self.height) / 2;
+                                control-height: 36px;
+                                text: "›";
+                                enabled: AppState.has-preview;
+                                accessible-label: @tr("Next occurrence");
+                                clicked => { AppState.next-occurrence(); }
+                            }
+                        }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+                    }
+
+                    ScrollView {
+                        vertical-stretch: 1;
+                        content-width: self.visible-width;
+                        VerticalLayout {
+                            padding: 24px;
+                            if !AppState.select-mode: StyledText {
+                                text: AppState.preview-text;
+                                default-font-size: 14px;
+                                default-color: Theme.text;
+                            }
+                            if AppState.select-mode: selector := TextInput {
+                                text: AppState.preview-plain;
+                                read-only: true;
+                                wrap: word-wrap;
+                                font-size: 14px;
+                                selection-background-color: #D6E2FF;
+                                selection-foreground-color: Theme.text;
+                                cursor-position-changed => {
+                                    AppState.selection-changed(
+                                        self.anchor-position-byte-offset,
+                                        self.cursor-position-byte-offset);
+                                }
+                            }
+                        }
+                    }
+
+                    // Add a value by hand.
+                    if AppState.select-mode: Rectangle {
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border-strong;
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+                            Text {
+                                text: AppState.add-selection == ""
+                                    ? @tr("Select the text to add in the preview above.")
+                                    : @tr("Add “{}” as", AppState.add-selection);
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                ComboBox {
+                                    model: AppState.category-names;
+                                    current-index <=> root.add-category;
+                                    enabled: AppState.add-selection != "";
+                                    selected => { AppState.prepare-add(root.add-category); }
+                                }
+                                NemoButton {
+                                    text: @tr("Find occurrences");
+                                    enabled: AppState.add-selection != "";
+                                    clicked => { AppState.prepare-add(root.add-category); }
+                                }
+                            }
+                            if AppState.add-occurrences >= 0: Text {
+                                text: AppState.add-occurrences == 0 ? @tr("No whole-word occurrences found.")
+                                    : @tr("Will replace {} occurrences in {} files (whole words only).", AppState.add-occurrences, AppState.add-file-count);
+                                font-size: 12px;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: end;
+                                NemoButton { text: @tr("Cancel"); control-height: 36px; clicked => { AppState.cancel-add(); } }
+                                NemoButton {
+                                    text: @tr("Add");
+                                    primary: true;
+                                    control-height: 36px;
+                                    enabled: AppState.add-occurrences > 0;
+                                    clicked => { AppState.confirm-add(); }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 44px;
+                        HorizontalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 14px;
+                            Legend { swatch: Theme.warn; text: @tr("Uncertain, not replaced"); }
+                            Legend { swatch: Theme.info; text: @tr("Medium, replaced"); }
+                            Legend { swatch: Theme.ok; text: @tr("High, replaced"); }
+                            Rectangle { horizontal-stretch: 1; }
+                            if !AppState.select-mode: NemoButton {
+                                y: (parent.height - self.height) / 2;
+                                control-height: 32px;
+                                font-size: 12px;
+                                text: @tr("Add a value by hand…");
+                                enabled: AppState.has-preview;
+                                clicked => { AppState.select-mode = true; }
+                            }
+                        }
+                        Rectangle { y: 0; height: 1px; background: Theme.border; }
+                    }
+                }
+            }
+        }
+
+        Footer {
+            HorizontalLayout {
+                padding-left: 28px;
+                padding-right: 28px;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                spacing: 16px;
+                NemoButton { text: @tr("Back"); enabled: !AppState.busy; clicked => { AppState.back(); } }
+                Text {
+                    text: AppState.error != "" ? AppState.error
+                        : AppState.busy ? @tr("Writing {} of {} · {}", AppState.progress-index, AppState.progress-total, AppState.progress-path) : "";
+                    color: AppState.error != "" ? #B42318 : Theme.muted;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                if AppState.pending > 0 || AppState.discarded > 0: Rectangle {
+                    background: Theme.warn-bg;
+                    border-radius: 8px;
+                    width: pending.preferred-width + 24px;
+                    pending := Text {
+                        text: @tr("{n} uncertain value left as it is" | "{n} uncertain values left as they are" % AppState.pending)
+                            + (AppState.discarded > 0 ? " · " + @tr("{n} discarded" | "{n} discarded" % AppState.discarded) : "");
+                        font-size: 13px;
+                        color: Theme.warn;
+                    }
+                }
+                NemoButton {
+                    text: @tr("Apply and write files");
+                    primary: true;
+                    enabled: !AppState.busy;
+                    clicked => { AppState.apply(); }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,156 @@
+// Everything the screens show and every action they trigger. The Rust side
+// (crates/gui/src/controller.rs) fills these properties with data and
+// numbers and handles the callbacks; every text the user reads is composed
+// here with @tr(), so it can be translated.
+
+export struct InputRow {
+    path: string,
+    is-dir: bool,
+    // Supported files inside a folder; unused for a file.
+    files: int,
+    // Format name of a file, such as "PDF"; empty when unsupported.
+    format: string,
+}
+
+export struct CategoryChip {
+    // Category index (see AppState.category-name), or -1 for every category.
+    id: int,
+    count: int,
+}
+
+export struct ValueRow {
+    // Index of the value in the Rust review list.
+    id: int,
+    value: string,
+    category: int,
+    token: string,
+    occurrences: int,
+    files: int,
+    reason: string,
+    // 0 uncertain (Low), 1 Medium, 2 High.
+    level: int,
+    replaced: bool,
+    selected: bool,
+}
+
+export struct ValueGroup {
+    level: int,
+    // Values in the group; for the uncertain group, those still undecided.
+    count: int,
+    collapsed: bool,
+    // Category the bulk action accepts, or -1 when there is none.
+    bulk-category: int,
+    bulk-count: int,
+    values: [ValueRow],
+}
+
+export struct Notice {
+    // 0 uncertain left, 1 health data, 2 needs OCR, 3 failed or skipped,
+    // 4 files without detections.
+    kind: int,
+    count: int,
+}
+
+export struct FileRow {
+    input: string,
+    output: string,
+    // 0 ok, 1 renamed, 2 needs OCR, 3 skipped, 4 failed.
+    status: int,
+    replaced: int,
+}
+
+export global AppState {
+    // 0 Prepare, 1 Review, 2 Result.
+    in-out property <int> step;
+    // An error to show; English text from the core, never a detected value.
+    in property <string> error;
+
+    // Category names, in the order the Rust side numbers them.
+    out property <[string]> category-names: [
+        @tr("Identity"), @tr("Contact"), @tr("Financial"), @tr("Person"), @tr("Organization"),
+        @tr("Health"), @tr("Legal"), @tr("Secret"), @tr("Technical"), @tr("Location")
+    ];
+    public pure function category-name(id: int) -> string {
+        id < 0 ? @tr("All") : category-names[id]
+    }
+
+    // Prepare.
+    in property <[InputRow]> inputs;
+    in property <int> file-count;
+    in-out property <string> output-path;
+    in-out property <bool> pseudonymize;
+    in-out property <string> map-path;
+    in-out property <string> map-password;
+    in property <bool> map-exists;
+    // NER: 0 installed, 1 not installed, 2 not available on this platform,
+    // 3 damaged or incompatible.
+    in property <int> ner-state;
+    in property <string> ner-version;
+    in-out property <bool> use-ner: true;
+    in property <bool> can-analyze;
+    in property <bool> busy;
+    // 0 analyzing, 1 applying.
+    in property <int> phase;
+    in property <int> progress-index;
+    in property <int> progress-total;
+    in property <string> progress-path;
+
+    callback add-files();
+    callback add-folder();
+    callback remove-input(int);
+    callback choose-output();
+    callback choose-map();
+    callback options-changed();
+    callback analyze();
+    callback cancel();
+
+    // Review.
+    in property <[CategoryChip]> categories;
+    in-out property <int> category-filter: -1;
+    in-out property <string> search;
+    in property <[ValueGroup]> groups;
+    in property <int> analyzed-files;
+    in property <int> distinct-values;
+    in property <int> pending;
+    in property <int> discarded;
+    in property <string> preview-file;
+    in property <styled-text> preview-text;
+    in property <string> preview-plain;
+    in property <string> preview-value;
+    in property <int> preview-index;
+    in property <int> preview-total;
+    in property <bool> has-preview;
+    in-out property <bool> select-mode;
+    in property <string> add-selection;
+    // Occurrences found for the selection, or -1 before searching.
+    in property <int> add-occurrences: -1;
+    in property <int> add-file-count;
+
+    callback filter-changed();
+    callback toggle-value(int);
+    callback select-value(int);
+    callback bulk(int);
+    callback toggle-group(int);
+    callback previous-occurrence();
+    callback next-occurrence();
+    callback selection-changed(int, int);
+    callback prepare-add(int);
+    callback confirm-add();
+    callback cancel-add();
+    callback back();
+    callback apply();
+
+    // Result.
+    in property <int> processed;
+    in property <int> replaced;
+    in property <int> distinct-replaced;
+    in property <int> needs-ocr;
+    in property <string> output-shown;
+    in property <bool> cancelled;
+    in property <[Notice]> notices;
+    in property <[FileRow]> files;
+
+    callback open-report();
+    callback open-output();
+    callback new-run();
+}
