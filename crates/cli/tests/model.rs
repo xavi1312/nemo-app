@@ -182,18 +182,34 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
+/// Entries of the directory that holds the model, sorted, without the lock
+/// file that `nemo model` keeps there.
+fn models_entries(sandbox: &Sandbox) -> Vec<String> {
+    let models = sandbox.model_dir().parent().expect("models").to_path_buf();
+    if !models.exists() {
+        return Vec::new();
+    }
+    let mut names: Vec<String> = fs::read_dir(&models)
+        .expect("models")
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|name| name != ".ner.lock")
+        .collect();
+    names.sort();
+    names
+}
+
 /// Asserts that a rejected install left nothing behind: no model and no
 /// temporary directories next to it.
 fn assert_nothing_installed(sandbox: &Sandbox) {
     assert!(!sandbox.model_dir().exists());
-    let models = sandbox.model_dir().parent().expect("models").to_path_buf();
-    if models.exists() {
-        let left: Vec<_> = fs::read_dir(&models)
-            .expect("models")
-            .map(|entry| entry.expect("entry").file_name())
-            .collect();
-        assert!(left.is_empty(), "left behind: {left:?}");
-    }
+    let left = models_entries(sandbox);
+    assert!(left.is_empty(), "left behind: {left:?}");
 }
 
 #[test]
@@ -238,8 +254,7 @@ fn installing_a_newer_package_replaces_the_model() {
         stdout(&sandbox.nemo(&["model", "status"])),
         "NER model: 2\n"
     );
-    let models = sandbox.model_dir().parent().expect("models").to_path_buf();
-    assert_eq!(fs::read_dir(models).expect("models").count(), 1);
+    assert_eq!(models_entries(&sandbox), ["ner"]);
 }
 
 #[test]
@@ -370,6 +385,17 @@ fn a_package_needs_its_signature_and_its_published_name() {
         stderr(&output)
     );
 
+    // A mistyped path names the package, not its signature.
+    let missing = sandbox.root.join("downloads/nemo-ner-9.tar.xz");
+    let output = sandbox.install_from(&missing);
+    assert_eq!(code(&output), 1);
+    assert!(
+        stderr(&output).contains("cannot open") && stderr(&output).contains("nemo-ner-9.tar.xz"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!stderr(&output).contains("minisig"), "{}", stderr(&output));
+
     let renamed = sandbox.write_package("model (1).tar.xz", &package(1), &comment(1));
     let output = sandbox.install_from(&renamed);
     assert_eq!(code(&output), 1);
@@ -391,11 +417,7 @@ fn leftovers_of_an_interrupted_install_are_cleared() {
     fs::write(models.join(".ner-package.tar-1"), b"partial").expect("tar");
     let file = sandbox.write_package("nemo-ner-1.tar.xz", &package(1), &comment(1));
     assert_eq!(code(&sandbox.install_from(&file)), 0);
-    let left: Vec<_> = fs::read_dir(&models)
-        .expect("models")
-        .map(|entry| entry.expect("entry").file_name())
-        .collect();
-    assert_eq!(left, ["ner"]);
+    assert_eq!(models_entries(&sandbox), ["ner"]);
 
     fs::write(models.join(".ner-download-1"), b"partial").expect("download");
     assert_eq!(code(&sandbox.nemo(&["model", "remove"])), 0);

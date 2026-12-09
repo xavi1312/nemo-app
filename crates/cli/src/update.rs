@@ -322,21 +322,40 @@ fn latest_release(agent: &ureq::Agent) -> anyhow::Result<Release> {
 }
 
 /// The releases of the repository (the CLI and the model packages share
-/// it), newest first, following the pages of the list up to 1,000 releases.
+/// it), newest first. Follows the pages of the list, up to 1,000 releases,
+/// until `enough` says the releases read so far suffice, so a common check
+/// costs one request of the hourly GitHub allowance.
 #[cfg(feature = "ner")]
-pub(crate) fn list_releases(agent: &ureq::Agent) -> anyhow::Result<Vec<Release>> {
+pub(crate) fn list_releases(
+    agent: &ureq::Agent,
+    enough: impl Fn(&[Release]) -> bool,
+) -> anyhow::Result<Vec<Release>> {
+    collect_pages(
+        |page| {
+            let url = format!(
+                "https://api.github.com/repos/{REPOSITORY}/releases?per_page={RELEASES_PER_PAGE}&page={page}"
+            );
+            let body = download(agent, &url, MAX_RELEASE_LIST_BYTES)
+                .context("cannot list the releases")?;
+            serde_json::from_slice(&body).context("unexpected response from GitHub")
+        },
+        enough,
+    )
+}
+
+/// Reads pages from `fetch` (numbered from 1) until a short page, `enough`,
+/// or [`MAX_RELEASE_PAGES`].
+#[cfg(feature = "ner")]
+fn collect_pages(
+    mut fetch: impl FnMut(usize) -> anyhow::Result<Vec<Release>>,
+    enough: impl Fn(&[Release]) -> bool,
+) -> anyhow::Result<Vec<Release>> {
     let mut releases = Vec::new();
     for page in 1..=MAX_RELEASE_PAGES {
-        let url = format!(
-            "https://api.github.com/repos/{REPOSITORY}/releases?per_page={RELEASES_PER_PAGE}&page={page}"
-        );
-        let body =
-            download(agent, &url, MAX_RELEASE_LIST_BYTES).context("cannot list the releases")?;
-        let batch: Vec<Release> =
-            serde_json::from_slice(&body).context("unexpected response from GitHub")?;
+        let batch = fetch(page)?;
         let last = batch.len() < RELEASES_PER_PAGE;
         releases.extend(batch);
-        if last {
+        if last || enough(&releases) {
             break;
         }
     }
@@ -537,6 +556,68 @@ mod tests {
             "nemo-cli-x86_64-pc-windows-msvc.zip"
         );
         assert!(archive_name("").is_err());
+    }
+
+    #[cfg(feature = "ner")]
+    fn releases(count: usize, model_at: Option<usize>) -> Vec<Release> {
+        (0..count)
+            .map(|index| Release {
+                tag_name: if Some(index) == model_at {
+                    "model-ner-v1".to_owned()
+                } else {
+                    format!("v0.{index}.0")
+                },
+                draft: false,
+                prerelease: false,
+                assets: Vec::new(),
+            })
+            .collect()
+    }
+
+    #[cfg(feature = "ner")]
+    #[test]
+    fn release_pages_are_read_until_a_short_page() {
+        let mut asked = Vec::new();
+        let all = collect_pages(
+            |page| {
+                asked.push(page);
+                Ok(releases(if page < 3 { RELEASES_PER_PAGE } else { 7 }, None))
+            },
+            |_| false,
+        )
+        .expect("pages");
+        assert_eq!(asked, [1, 2, 3]);
+        assert_eq!(all.len(), 2 * RELEASES_PER_PAGE + 7);
+    }
+
+    #[cfg(feature = "ner")]
+    #[test]
+    fn release_pages_stop_when_enough_is_found_or_at_the_cap() {
+        let mut asked = Vec::new();
+        let enough = |all: &[Release]| all.iter().any(|r| r.tag_name.starts_with("model-"));
+        collect_pages(
+            |page| {
+                asked.push(page);
+                Ok(releases(RELEASES_PER_PAGE, (page == 2).then_some(5)))
+            },
+            enough,
+        )
+        .expect("pages");
+        assert_eq!(asked, [1, 2]);
+
+        let mut pages = 0;
+        let all = collect_pages(
+            |_| {
+                pages += 1;
+                Ok(releases(RELEASES_PER_PAGE, None))
+            },
+            |_| false,
+        )
+        .expect("pages");
+        assert_eq!(pages, MAX_RELEASE_PAGES);
+        assert_eq!(all.len(), MAX_RELEASE_PAGES * RELEASES_PER_PAGE);
+
+        assert!(collect_pages(|_| Err(anyhow!("offline")), |_| false).is_err());
     }
 
     #[test]

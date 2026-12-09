@@ -171,6 +171,22 @@ mod tests {
     }
 
     #[test]
+    fn a_read_error_is_reported_as_unreadable() {
+        struct Failing;
+        impl Read for Failing {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("disk error"))
+            }
+        }
+        let keys = minisign::KeyPair::generate_unencrypted_keypair().expect("keypair");
+        let signature = sign(&keys, b"package", COMMENT);
+        assert_eq!(
+            verify_signature_reader(Failing, &signature, &keys.pk.to_base64(), COMMENT),
+            Err(SignatureError::Unreadable)
+        );
+    }
+
+    #[test]
     fn decompression_is_bounded() {
         let mut writer = LimitedWriter::new(Vec::new(), 4);
         assert!(writer.write_all(b"1234").is_ok());

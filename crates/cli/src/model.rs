@@ -80,6 +80,7 @@ fn install_from_file(file: &Path) -> anyhow::Result<()> {
     let version = archive_version(name).ok_or_else(|| {
         anyhow!("the package file must keep its published name, nemo-ner-<N>.tar.xz")
     })?;
+    check_size(file, MAX_ARCHIVE_BYTES)?;
     let mut signature_path = file.as_os_str().to_owned();
     signature_path.push(".minisig");
     let signature_path = PathBuf::from(signature_path);
@@ -92,7 +93,7 @@ fn install_from_file(file: &Path) -> anyhow::Result<()> {
         })?;
     let key = public_key()?;
     let target = model_dir()?;
-    prepare_parent(&target)?;
+    let _lock = lock_and_prepare(&target)?;
     // The package is copied first, so the bytes verified are the bytes
     // unpacked even if the original changes meanwhile.
     let copy = sibling(&target, "download")?;
@@ -116,7 +117,7 @@ fn install_latest() -> anyhow::Result<()> {
     };
 
     let agent = large_download_agent();
-    let releases = list_releases(&agent)?;
+    let releases = list_releases(&agent, |releases| latest_package(releases).is_some())?;
     let (version, release) =
         latest_package(&releases).ok_or_else(|| anyhow!("no model package is published yet"))?;
     let target = model_dir()?;
@@ -128,7 +129,7 @@ fn install_latest() -> anyhow::Result<()> {
     let archive_url = asset_url(release, &name)?;
     let signature_url = asset_url(release, &format!("{name}.minisig"))?;
     let key = public_key()?;
-    prepare_parent(&target)?;
+    let _lock = lock_and_prepare(&target)?;
     let signature = download(&agent, signature_url, MAX_SIGNATURE_BYTES)?;
     println!("Downloading NER model {version}; this can take a few minutes.");
     let archive = sibling(&target, "download")?;
@@ -182,7 +183,7 @@ fn show_status(check: bool) -> anyhow::Result<()> {
 fn check_for_newer(installed: Option<&str>) -> anyhow::Result<()> {
     use crate::update::{agent, list_releases};
 
-    let releases = list_releases(&agent())?;
+    let releases = list_releases(&agent(), |releases| latest_package(releases).is_some())?;
     let latest = latest_package(&releases).map(|(version, _)| version);
     println!("{}", availability(installed, latest));
     Ok(())
@@ -221,7 +222,10 @@ fn is_older(current: &str, latest: u64) -> bool {
 
 fn remove_installed() -> anyhow::Result<()> {
     let dir = model_dir()?;
-    sweep_temporaries(&dir);
+    let _lock = match dir.parent() {
+        Some(parent) if parent.exists() => Some(lock_and_prepare(&dir)?),
+        _ => None,
+    };
     match std::fs::symlink_metadata(&dir) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             println!("No NER model is installed.");
@@ -321,9 +325,15 @@ fn no_key() -> anyhow::Error {
     )
 }
 
-/// Creates the directory that holds the model directory and clears what
-/// interrupted runs left in it.
-fn prepare_parent(target: &Path) -> anyhow::Result<()> {
+/// Held while a `nemo model` command changes the model directory, so two of
+/// them never run at once. The operating system releases the lock when the
+/// file is closed, also when nemo is killed.
+struct ModelLock(#[allow(dead_code)] File);
+
+/// Creates the directory that holds the model directory, takes the model
+/// lock and clears what interrupted runs left behind. Fails at once if
+/// another `nemo model` command holds the lock.
+fn lock_and_prepare(target: &Path) -> anyhow::Result<ModelLock> {
     let parent = target
         .parent()
         .ok_or_else(|| anyhow!("invalid model directory {}", target.display()))?;
@@ -333,12 +343,36 @@ fn prepare_parent(target: &Path) -> anyhow::Result<()> {
             parent.display()
         )
     })?;
+    let name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let path = parent.join(format!(".{name}.lock"));
+    // The lock file is never deleted: removing it while another process
+    // waits to open it would let two processes lock different files.
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("cannot open {}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            bail!("another `nemo model` command is changing the model; try again when it finishes")
+        }
+        Err(std::fs::TryLockError::Error(error)) => {
+            return Err(error).with_context(|| format!("cannot lock {}", path.display()));
+        }
+    }
     sweep_temporaries(target);
-    Ok(())
+    Ok(ModelLock(file))
 }
 
 /// Removes the temporary entries next to `target` that other (interrupted)
-/// runs left behind; this run's own entries are kept. If an install was cut
+/// runs left behind; this run's own entries are kept. Only call it with the
+/// model lock held: every run that makes such entries holds it, so entries
+/// of another process are never in use. If an install was cut
 /// between its two renames, so `target` is missing and the previous model is
 /// still aside, that model is put back first. Best effort: errors are ignored.
 fn sweep_temporaries(target: &Path) {
@@ -401,16 +435,21 @@ fn sweep_temporaries(target: &Path) {
     }
 }
 
-/// Copies `from` to `to`, refusing files larger than `limit` bytes.
-fn copy_limited(from: &Path, to: &Path, limit: u64) -> anyhow::Result<()> {
-    let file = File::open(from).with_context(|| format!("cannot open {}", from.display()))?;
-    let length = file
-        .metadata()
-        .with_context(|| format!("cannot read {}", from.display()))?
+/// Refuses a package file larger than `limit` bytes, before reading it.
+fn check_size(path: &Path, limit: u64) -> anyhow::Result<()> {
+    let length = std::fs::metadata(path)
+        .with_context(|| format!("cannot open {}", path.display()))?
         .len();
     if length > limit {
         bail!("the package is larger than expected ({length} bytes, at most {limit})");
     }
+    Ok(())
+}
+
+/// Copies `from` to `to`, refusing files larger than `limit` bytes.
+fn copy_limited(from: &Path, to: &Path, limit: u64) -> anyhow::Result<()> {
+    check_size(from, limit)?;
+    let file = File::open(from).with_context(|| format!("cannot open {}", from.display()))?;
     let mut output = File::create(to).with_context(|| format!("cannot create {}", to.display()))?;
     let copied = std::io::copy(&mut file.take(limit + 1), &mut output)
         .with_context(|| format!("cannot copy {}", from.display()))?;
@@ -534,9 +573,10 @@ fn unpack(archive: &Path, tar_path: &Path, dir: &Path, limit: u64) -> anyhow::Re
         return Err(too_large());
     }
     decompressed.map_err(|error| match error {
-        lzma_rs::error::Error::IoError(error) => {
-            anyhow!(error).context("cannot unpack the package")
-        }
+        lzma_rs::error::Error::IoError(error) => anyhow!(error).context(format!(
+            "cannot unpack the package into {}",
+            tar_path.display()
+        )),
         _ => anyhow!("the package is not a valid .tar.xz"),
     })?;
     tar_writer
@@ -904,6 +944,33 @@ mod tests {
             ]
         );
         assert!(target.join("manifest.json").is_file());
+    }
+
+    #[test]
+    fn copies_are_bounded() {
+        let temp = TempDir::new();
+        let from = temp.0.join("from");
+        std::fs::write(&from, b"0123456789").expect("from");
+        assert!(copy_limited(&from, &temp.0.join("ok"), 10).is_ok());
+        let err = copy_limited(&from, &temp.0.join("big"), 9).expect_err("refused");
+        assert!(err.to_string().contains("larger than expected"), "{err}");
+        assert!(!temp.0.join("big").exists());
+    }
+
+    #[test]
+    fn a_second_model_command_waits_for_the_lock() {
+        let temp = TempDir::new();
+        let target = temp.0.join("models").join("ner");
+        let held = lock_and_prepare(&target).expect("first lock");
+        let err = lock_and_prepare(&target)
+            .err()
+            .expect("second lock refused");
+        assert!(
+            err.to_string().contains("another `nemo model` command"),
+            "{err}"
+        );
+        drop(held);
+        assert!(lock_and_prepare(&target).is_ok());
     }
 
     #[test]

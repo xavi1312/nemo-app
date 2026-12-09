@@ -124,7 +124,8 @@ side by side with their published names, and pass the package to `--from`.
 Either way, the package is installed only if its minisign signature matches
 the key built into nemo and every file matches the SHA-256 in its manifest.
 It is unpacked into a temporary directory and renamed into place, so a
-failed install keeps the previous model.
+failed install keeps the previous model. Only one `nemo model` command can
+change the model at a time.
 
 The model lives in `nemo/models/ner` inside the user data directory:
 `$XDG_DATA_HOME` or `~/.local/share` on Linux, `~/Library/Application Support`
