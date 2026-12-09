@@ -51,6 +51,16 @@ jobs:
           rustup target add x86_64-apple-darwin
           cargo clippy -p nemo-core --features ner --all-targets --target x86_64-apple-darwin -- -D warnings
           cargo test -p nemo-core --features ner --no-fail-fast --target x86_64-apple-darwin
+      - name: Lint with OCR
+        run: cargo clippy -p nemo-core --features ocr --all-targets -- -D warnings
+      - name: Test with OCR
+        # Tests that need the real model are ignored here.
+        run: cargo test -p nemo-core --features ocr --no-fail-fast
+      - name: Lint the CLI with one model feature
+        if: runner.os == 'Linux'
+        run: |
+          cargo clippy -p nemo-cli --no-default-features --features ner --all-targets -- -D warnings
+          cargo clippy -p nemo-cli --no-default-features --features ocr --all-targets -- -D warnings
       - name: Lint without the updater
         if: runner.os == 'Linux'
         run: cargo clippy -p nemo-cli --no-default-features --all-targets -- -D warnings
@@ -70,6 +80,7 @@ jobs:
           check -p nemo-core
           check -p nemo-core --features ner
           check -p nemo-core --features ner --target x86_64-apple-darwin
+          check -p nemo-core --features ocr
           check -p nemo-cli --no-default-features
       - name: Inference engines per target
         # NER runs on ort except on macOS Intel, where it runs on tract. OCR
