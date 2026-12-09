@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/xavi1312/nemo-app/compare/v0.2.0...v0.3.0) (2026-12-09)
+
+
+### Features
+
+* **cli:** add nemo model install, status and remove ([#18](https://github.com/xavi1312/nemo-app/issues/18)) ([233c605](https://github.com/xavi1312/nemo-app/commit/233c605f98e655a3feae30c4bc22ff751efd6cba))
+* **cli:** run NER by default in process, with --no-ner ([#16](https://github.com/xavi1312/nemo-app/issues/16)) ([41b71ec](https://github.com/xavi1312/nemo-app/commit/41b71ec124ef4173d03640a1ed9afbed923d2699))
+* **core:** add engine-independent NER windowing and span aggregation ([#13](https://github.com/xavi1312/nemo-app/issues/13)) ([55283a8](https://github.com/xavi1312/nemo-app/commit/55283a83792261f105b3d1363582d0c83f8b2c87))
+* **core:** merge NER detections and cancel between model windows ([#15](https://github.com/xavi1312/nemo-app/issues/15)) ([932650c](https://github.com/xavi1312/nemo-app/commit/932650cfbf4eb2cd7e743be47d7679419dd3210b))
+* **core:** run NER with ort behind the ner feature ([#14](https://github.com/xavi1312/nemo-app/issues/14)) ([4ade368](https://github.com/xavi1312/nemo-app/commit/4ade368fb821d64265857d9691e9fc79a80cbf0f))
+* **core:** run NER with tract on macOS Intel ([#17](https://github.com/xavi1312/nemo-app/issues/17)) ([510ab6d](https://github.com/xavi1312/nemo-app/commit/510ab6db915c0840e77161fd7859c5d8d53ce6b1))
+
 ## [0.2.0](https://github.com/xavi1312/nemo-app/compare/v0.1.1...v0.2.0) (2026-11-29)
 
 
