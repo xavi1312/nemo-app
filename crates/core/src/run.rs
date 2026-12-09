@@ -149,6 +149,95 @@ pub enum RunError {
     Write { path: PathBuf, kind: io::ErrorKind },
 }
 
+/// Why [`apply_plan`] or [`set_ready_analyses`] stopped. A separate type from
+/// [`RunError`] so that matches on it elsewhere keep compiling.
+#[derive(Debug, thiserror::Error)]
+pub enum ApplyError {
+    /// The analyses are not the ones [`analyze_plan`] returned for the plan.
+    /// Nothing was written.
+    #[error("the analyses do not match the plan")]
+    AnalysesMismatch,
+    #[error(transparent)]
+    Run(#[from] RunError),
+}
+
+/// Outcome of analyzing one planned file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Analyzed {
+    /// Text extracted and detections found; ready to review and apply.
+    Ready {
+        analysis: Analysis,
+        /// PDF pages or sheets that could not be read.
+        skipped_parts: usize,
+    },
+    /// A scanned document: there is no text to analyze.
+    NeedsOcr { skipped_parts: usize },
+    /// Not processed, for example an unsupported format.
+    Skipped { reason: String },
+    /// Extraction or detection failed. The reason never has values.
+    Failed { reason: String },
+}
+
+/// A planned file after [`analyze_plan`]: nothing has been written for it.
+///
+/// [`apply_plan`] takes one per planned file, in plan order. To review or add
+/// detections, use [`ready_analyses`] and [`set_ready_analyses`]: they expose
+/// exactly the `Ready` analyses as a plain `Vec<Analysis>`, the shape that
+/// [`crate::review_values`] and [`crate::find_occurrences`] work on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileAnalysis {
+    /// Position of the file in the plan (0-based).
+    pub index: usize,
+    /// Input path relative to the working directory.
+    pub input: PathBuf,
+    pub format: Option<Format>,
+    pub outcome: Analyzed,
+}
+
+/// Positions in `files` of the `Ready` analyses, in order. Position `i` of
+/// [`ready_analyses`] is `ready_indices(files)[i]`.
+pub fn ready_indices(files: &[FileAnalysis]) -> Vec<usize> {
+    files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| matches!(f.outcome, Analyzed::Ready { .. }))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Copies of the `Ready` analyses, in file order. Edit them (manual hits,
+/// review decisions) and put them back with [`set_ready_analyses`].
+pub fn ready_analyses(files: &[FileAnalysis]) -> Vec<Analysis> {
+    files
+        .iter()
+        .filter_map(|f| match &f.outcome {
+            Analyzed::Ready { analysis, .. } => Some(analysis.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Replaces the `Ready` analyses of `files` with `analyses`, which must have
+/// the same length and order as [`ready_analyses`] returned. Nothing changes
+/// if the length does not match.
+pub fn set_ready_analyses(
+    files: &mut [FileAnalysis],
+    analyses: Vec<Analysis>,
+) -> Result<(), ApplyError> {
+    if ready_indices(files).len() != analyses.len() {
+        return Err(ApplyError::AnalysesMismatch);
+    }
+    let mut analyses = analyses.into_iter();
+    for file in files.iter_mut() {
+        if let Analyzed::Ready { analysis, .. } = &mut file.outcome
+            && let Some(new) = analyses.next()
+        {
+            *analysis = new;
+        }
+    }
+    Ok(())
+}
+
 /// Processes every file of `plan` in order, sharing `map` so tokens stay
 /// coherent across files.
 pub fn run(
@@ -171,54 +260,188 @@ pub fn run(
             total,
             path: planned.relative_input.clone(),
         });
-        let file = process_file(
-            planned,
-            detector,
-            map,
-            extractor,
-            cancel,
-            progress,
-            &mut used_tokens,
-        )?;
-        match &file.status {
-            FileStatus::Failed { reason } | FileStatus::Skipped { reason } => {
+        let analysis = analyze_file(index, planned, detector, extractor, cancel, progress)?;
+        let file = apply_file(planned, analysis, map, &mut used_tokens);
+        emit_finished(progress, planned, &file);
+        files.push(file);
+    }
+    Ok(finish_report(files, &used_tokens, map))
+}
+
+/// First phase of a run: extracts and analyzes every planned file without
+/// writing anything. Review the result, then pass it to [`apply_plan`].
+///
+/// Emits `FileStarted` per file, then `FileFailed` for failed or skipped
+/// files and `FileFinished` for the rest, where `replaced` counts the
+/// detections that would be replaced and `uncertain` the ones left in the text.
+pub fn analyze_plan(
+    plan: &Plan,
+    detector: &Detector,
+    extractor: &Extractor<'_>,
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
+) -> Result<Vec<FileAnalysis>, RunError> {
+    let total = plan.files.len();
+    let mut out = Vec::with_capacity(total);
+    for (index, planned) in plan.files.iter().enumerate() {
+        if cancel.is_cancelled() {
+            return Err(RunError::Cancelled);
+        }
+        progress.event(ProgressEvent::FileStarted {
+            index: index + 1,
+            total,
+            path: planned.relative_input.clone(),
+        });
+        let analysis = analyze_file(index, planned, detector, extractor, cancel, progress)?;
+        match &analysis.outcome {
+            Analyzed::Skipped { reason } | Analyzed::Failed { reason } => {
                 progress.event(ProgressEvent::FileFailed {
                     path: planned.relative_input.clone(),
                     error: reason.clone(),
                 });
             }
-            _ => progress.event(ProgressEvent::FileFinished {
+            Analyzed::NeedsOcr { .. } => progress.event(ProgressEvent::FileFinished {
                 path: planned.relative_input.clone(),
-                replaced: file.counts.values().sum(),
-                uncertain: file.uncertain.len(),
+                replaced: 0,
+                uncertain: 0,
             }),
+            Analyzed::Ready { analysis, .. } => {
+                let hits = resolve_overlaps(&analysis.text, analysis.hits.clone());
+                let uncertain = hits
+                    .iter()
+                    .filter(|h| h.confidence == Confidence::Low)
+                    .count();
+                progress.event(ProgressEvent::FileFinished {
+                    path: planned.relative_input.clone(),
+                    replaced: hits.len() - uncertain,
+                    uncertain,
+                });
+            }
         }
+        out.push(analysis);
+    }
+    Ok(out)
+}
+
+/// Second phase of a run: replaces and writes every analyzed file, sharing
+/// `map`. Produces the same [`Report`] as [`run`] would for the same
+/// (possibly reviewed) analyses.
+///
+/// `analyses` must be the result of [`analyze_plan`] for this same `plan`;
+/// otherwise [`ApplyError::AnalysesMismatch`] is returned before anything is
+/// written. Emits `FileFinished` or `FileFailed` per file (not `FileStarted`:
+/// the files were announced during analysis).
+pub fn apply_plan(
+    plan: &Plan,
+    analyses: Vec<FileAnalysis>,
+    map: &mut TokenMap,
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
+) -> Result<Report, ApplyError> {
+    let matches = analyses.len() == plan.files.len()
+        && analyses
+            .iter()
+            .zip(&plan.files)
+            .enumerate()
+            .all(|(i, (a, p))| a.index == i && a.input == p.relative_input);
+    if !matches {
+        return Err(ApplyError::AnalysesMismatch);
+    }
+    let mut files = Vec::with_capacity(analyses.len());
+    let mut used_tokens: BTreeSet<String> = BTreeSet::new();
+    for (planned, analysis) in plan.files.iter().zip(analyses) {
+        if cancel.is_cancelled() {
+            return Err(RunError::Cancelled.into());
+        }
+        let file = apply_file(planned, analysis, map, &mut used_tokens);
+        emit_finished(progress, planned, &file);
         files.push(file);
     }
+    Ok(finish_report(files, &used_tokens, map))
+}
 
+fn emit_finished(progress: &dyn ProgressSink, planned: &PlannedFile, file: &FileReport) {
+    match &file.status {
+        FileStatus::Failed { reason } | FileStatus::Skipped { reason } => {
+            progress.event(ProgressEvent::FileFailed {
+                path: planned.relative_input.clone(),
+                error: reason.clone(),
+            });
+        }
+        _ => progress.event(ProgressEvent::FileFinished {
+            path: planned.relative_input.clone(),
+            replaced: file.counts.values().sum(),
+            uncertain: file.uncertain.len(),
+        }),
+    }
+}
+
+fn finish_report(files: Vec<FileReport>, used_tokens: &BTreeSet<String>, map: &TokenMap) -> Report {
     let mut distinct = BTreeMap::new();
-    for token in &used_tokens {
+    for token in used_tokens {
         if let Some(entry) = map.get(token) {
             *distinct.entry(entry.category).or_insert(0) += 1;
         }
     }
-    Ok(Report {
+    Report {
         version: env!("CARGO_PKG_VERSION"),
         files,
         distinct,
-    })
+    }
 }
 
-fn process_file(
+fn analyze_file(
+    index: usize,
     planned: &PlannedFile,
     detector: &Detector,
-    map: &mut TokenMap,
     extractor: &Extractor<'_>,
     cancel: &CancellationToken,
     progress: &dyn ProgressSink,
-    used_tokens: &mut BTreeSet<String>,
-) -> Result<FileReport, RunError> {
+) -> Result<FileAnalysis, RunError> {
     let format = Format::from_path(&planned.input);
+    let done = |outcome| FileAnalysis {
+        index,
+        input: planned.relative_input.clone(),
+        format,
+        outcome,
+    };
+    if format.is_none() {
+        return Ok(done(Analyzed::Skipped {
+            reason: unsupported_reason(&planned.input),
+        }));
+    }
+    let extracted = match extractor(&planned.input, cancel, progress) {
+        Ok(extracted) => extracted,
+        Err(ExtractError::Cancelled) => return Err(RunError::Cancelled),
+        Err(err) => {
+            return Ok(done(Analyzed::Failed {
+                reason: err.to_string(),
+            }));
+        }
+    };
+    if extracted.needs_ocr {
+        return Ok(done(Analyzed::NeedsOcr {
+            skipped_parts: extracted.skipped_parts,
+        }));
+    }
+    match analyze_text(detector, &extracted.text, cancel, progress) {
+        Ok(analysis) => Ok(done(Analyzed::Ready {
+            analysis,
+            skipped_parts: extracted.skipped_parts,
+        })),
+        Err(DetectError::Cancelled) => Err(RunError::Cancelled),
+        Err(err) => Ok(done(Analyzed::Failed {
+            reason: err.to_string(),
+        })),
+    }
+}
+
+fn apply_file(
+    planned: &PlannedFile,
+    analyzed: FileAnalysis,
+    map: &mut TokenMap,
+    used_tokens: &mut BTreeSet<String>,
+) -> FileReport {
     let mut file = FileReport {
         input: planned.relative_input.clone(),
         output: None,
@@ -227,48 +450,35 @@ fn process_file(
         uncertain: Vec::new(),
         renamed_from: planned.renamed_from.clone(),
         skipped_parts: 0,
-        format,
+        format: analyzed.format,
     };
-    if format.is_none() {
-        file.status = FileStatus::Skipped {
-            reason: unsupported_reason(&planned.input),
-        };
-        return Ok(file);
-    }
-
-    let extracted = match extractor(&planned.input, cancel, progress) {
-        Ok(extracted) => extracted,
-        Err(ExtractError::Cancelled) => return Err(RunError::Cancelled),
-        Err(err) => {
-            file.status = FileStatus::Failed {
-                reason: err.to_string(),
-            };
-            return Ok(file);
+    let (analysis, skipped_parts) = match analyzed.outcome {
+        Analyzed::Skipped { reason } => {
+            file.status = FileStatus::Skipped { reason };
+            return file;
         }
-    };
-    file.skipped_parts = extracted.skipped_parts;
-    if extracted.needs_ocr {
-        file.status = FileStatus::NeedsOcr;
-        return Ok(file);
-    }
-
-    let analysis = match analyze_text(detector, &extracted.text, cancel, progress) {
-        Ok(analysis) => analysis,
-        Err(DetectError::Cancelled) => return Err(RunError::Cancelled),
-        Err(err) => {
-            file.status = FileStatus::Failed {
-                reason: err.to_string(),
-            };
-            return Ok(file);
+        Analyzed::Failed { reason } => {
+            file.status = FileStatus::Failed { reason };
+            return file;
         }
+        Analyzed::NeedsOcr { skipped_parts } => {
+            file.skipped_parts = skipped_parts;
+            file.status = FileStatus::NeedsOcr;
+            return file;
+        }
+        Analyzed::Ready {
+            analysis,
+            skipped_parts,
+        } => (analysis, skipped_parts),
     };
+    file.skipped_parts = skipped_parts;
     let output = match apply(&analysis, map) {
         Ok(output) => output,
         Err(err) => {
             file.status = FileStatus::Failed {
                 reason: err.to_string(),
             };
-            return Ok(file);
+            return file;
         }
     };
     // A write failure (full disk, permissions, a file in the way) only fails
@@ -277,7 +487,7 @@ fn process_file(
         file.status = FileStatus::Failed {
             reason: format!("cannot write the output ({kind})"),
         };
-        return Ok(file);
+        return file;
     }
 
     used_tokens.extend(output.tokens);
@@ -287,7 +497,7 @@ fn process_file(
     if planned.renamed_from.is_some() {
         file.status = FileStatus::Renamed;
     }
-    Ok(file)
+    file
 }
 
 fn unsupported_reason(path: &Path) -> String {
