@@ -6,11 +6,12 @@ name: Publish NER model
 # key built into nemo (minisign.pub), the manifest and every SHA-256, and the
 # real-model tests run on the installed model.
 #
-# Run it by hand from the Actions tab. With `publish` off (the default) it
-# only builds, signs and verifies, and keeps the package as a workflow
-# artifact for a week. With `publish` on, and only from main, it also creates
-# the release `model-ner-v<N>` marked as not latest: `nemo update` reads
-# GitHub's latest release, which must always be a nemo release.
+# Run it by hand from the Actions tab, from main only: the release key signs
+# nothing but reviewed code. With `publish` off (the default) it only builds,
+# signs and verifies, and keeps the package as a workflow artifact for a
+# week. With `publish` on it also creates the release `model-ner-v<N>` marked
+# as not latest: `nemo update` reads GitHub's latest release, which must
+# always be a nemo release.
 #
 # The signature's trusted comment is `nemo-ner-model <tag> <archive>`, the
 # format crates/cli/src/model.rs checks. It binds the signature to one tag
@@ -49,22 +50,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the version
+      - name: Check the branch and the version
         env:
           GH_TOKEN: ${{ github.token }}
-          PUBLISH: ${{ inputs.publish }}
         shell: bash
         run: |
-          if [ "$PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "Publishing runs only from main; run it from main or turn publish off."
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "This workflow signs with the release key, so it runs only from main."
             exit 1
           fi
           if ! [[ "$VERSION" =~ ^[1-9][0-9]*$ ]]; then
             echo "The version must be a positive integer without leading zeros."
             exit 1
           fi
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/model-ner-v$VERSION" --silent 2>/dev/null; then
+          # Only a 404 means the tag is free; any other error stops the run.
+          if answer=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/model-ner-v$VERSION" 2>&1); then
             echo "The tag model-ner-v$VERSION already exists; choose a new version."
+            exit 1
+          elif ! grep -q "HTTP 404" <<<"$answer"; then
+            echo "Cannot check whether model-ner-v$VERSION exists: $answer"
             exit 1
           fi
       - name: Build the package
@@ -99,14 +103,20 @@ jobs:
           path: package/
           retention-days: 7
           if-no-files-found: error
+          # The archive is already xz-compressed.
+          compression-level: 0
 
   verify:
     needs: package
     runs-on: ubuntu-24.04
-    env:
-      XDG_DATA_HOME: ${{ runner.temp }}/data
-      NEMO_NER_MODEL_DIR: ${{ runner.temp }}/data/nemo/models/ner
     steps:
+      # A job-level env cannot read the runner context, so the paths are set
+      # here for every later step.
+      - name: Set the model paths
+        shell: bash
+        run: |
+          echo "XDG_DATA_HOME=$RUNNER_TEMP/data" >> "$GITHUB_ENV"
+          echo "NEMO_NER_MODEL_DIR=$RUNNER_TEMP/data/nemo/models/ner" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

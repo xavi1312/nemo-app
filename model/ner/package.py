@@ -22,12 +22,14 @@ import os
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MANIFEST_FORMAT = 1
 CHUNK = 1024 * 1024
+ATTEMPTS = 3
 
 
 def sha256_of(path: Path) -> str:
@@ -38,13 +40,8 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def fetch(url: str, target: Path, size: int, sha256: str) -> None:
-    """Downloads url into target, refusing more than size bytes or a wrong SHA-256."""
-    if target.is_file() and target.stat().st_size == size and sha256_of(target) == sha256:
-        print(f"cached {target.name}")
-        return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(target.name + ".part")
+def download(url: str, partial: Path, size: int) -> tuple[int, str]:
+    """Downloads url into partial; returns the bytes received and their SHA-256."""
     digest = hashlib.sha256()
     received = 0
     with urllib.request.urlopen(url, timeout=60) as response, partial.open("wb") as out:
@@ -55,7 +52,29 @@ def fetch(url: str, target: Path, size: int, sha256: str) -> None:
                 sys.exit(f"{url} is larger than the pinned {size} bytes")
             digest.update(chunk)
             out.write(chunk)
-    if received != size or digest.hexdigest() != sha256:
+    return received, digest.hexdigest()
+
+
+def fetch(url: str, target: Path, size: int, sha256: str) -> None:
+    """Downloads url into target, refusing more than size bytes or a wrong SHA-256."""
+    if target.is_file() and target.stat().st_size == size and sha256_of(target) == sha256:
+        print(f"cached {target.name}")
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(target.name + ".part")
+    # Network errors (a dropped connection, a stalled read, an HTTP error) are
+    # retried from the start; a size or SHA-256 mismatch is not.
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            received, digest = download(url, partial, size)
+            break
+        except OSError as error:
+            partial.unlink(missing_ok=True)
+            if attempt == ATTEMPTS:
+                sys.exit(f"cannot download {url} after {ATTEMPTS} attempts: {error}")
+            print(f"download of {target.name} failed ({error}); retrying")
+            time.sleep(5 * attempt)
+    if received != size or digest != sha256:
         partial.unlink()
         sys.exit(f"{url} does not match the size and SHA-256 pinned in sources.json")
     partial.replace(target)
