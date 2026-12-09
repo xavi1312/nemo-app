@@ -10,17 +10,26 @@
 //!
 //! With that feature, [`NerModel`] loads an installed model directory
 //! (validated by its [`Manifest`]) and runs [`recognize`] with ONNX Runtime.
-//! On targets without prebuilt ONNX Runtime binaries (macOS Intel) the
-//! feature still compiles, but [`available`] is `false` and loading fails
-//! with [`NerError::UnavailablePlatform`].
+//! On macOS Intel, where ONNX Runtime has no prebuilt binaries, the same
+//! model package runs on the pure-Rust `tract` instead.
+
+/// Model input names, as exported for Hugging Face token classification.
+#[cfg(ner_runtime)]
+const INPUT_IDS: &str = "input_ids";
+#[cfg(ner_runtime)]
+const ATTENTION_MASK: &str = "attention_mask";
 
 mod aggregate;
 #[cfg(feature = "ner")]
 mod manifest;
 #[cfg(feature = "ner")]
 mod model;
+#[cfg(ner_ort)]
+mod ort_engine;
 #[cfg(ner_runtime)]
-mod runtime;
+mod tokenizer;
+#[cfg(any(ner_tract, all(test, feature = "ner")))]
+mod tract_engine;
 mod trim;
 mod window;
 
@@ -248,6 +257,11 @@ impl NerConfig {
         self.window = window;
         self.overlap = overlap;
         Ok(self)
+    }
+
+    /// Window length in tokens, special tokens included.
+    pub fn window(&self) -> usize {
+        self.window
     }
 
     /// Number of labels per token in the model output.
