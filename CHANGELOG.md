@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.0](https://github.com/xavi1312/nemo-app/compare/v0.3.0...v0.4.0) (2026-12-09)
+
+
+### Features
+
+* **cli:** manage the NER and OCR models with nemo model ([#27](https://github.com/xavi1312/nemo-app/issues/27)) ([09b37ed](https://github.com/xavi1312/nemo-app/commit/09b37ed34c3210ba3e724352b12c6f2b8c943c24))
+* **core:** add the OCR engine on tract behind the ocr feature ([#26](https://github.com/xavi1312/nemo-app/issues/26)) ([5fb9652](https://github.com/xavi1312/nemo-app/commit/5fb965215f688f96d35307ce3c941a6a3ea4abc4))
+* **core:** reclassify NER locations that start with an organization keyword ([#22](https://github.com/xavi1312/nemo-app/issues/22)) ([f80ad93](https://github.com/xavi1312/nemo-app/commit/f80ad9371ea88a95fa66ca7a0d969ef0117d2df0))
+* read images and text-less PDF pages with OCR ([#28](https://github.com/xavi1312/nemo-app/issues/28)) ([2984618](https://github.com/xavi1312/nemo-app/commit/2984618a68a2e3fb987d2322668aca17016bf1cc))
+
+
+### Documentation
+
+* **spec:** specify OCR for scanned PDFs and images ([#24](https://github.com/xavi1312/nemo-app/issues/24)) ([8d13088](https://github.com/xavi1312/nemo-app/commit/8d13088c2f7a09c86a9f271cc633203f95418e1f))
+
 ## [0.3.0](https://github.com/xavi1312/nemo-app/compare/v0.2.0...v0.3.0) (2026-12-09)
 
 
