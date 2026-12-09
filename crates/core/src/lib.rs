@@ -5,6 +5,7 @@
 
 pub mod detect;
 pub mod extract;
+pub mod manual;
 pub mod map_file;
 pub mod plan;
 pub mod progress;
@@ -18,6 +19,7 @@ pub use detect::{
     Category, Confidence, DetectError, Detector, Hit, NAME_THRESHOLD, RuleSet, resolve_overlaps,
 };
 pub use extract::{ExtractError, Extracted, Format, decode_text, extract_bytes, extract_file};
+pub use manual::{MANUAL_RULE, ManualHitError, Occurrences, find_occurrences};
 pub use map_file::{LoadedMap, MapError, load_map, save_map};
 pub use plan::{
     Plan, PlanError, PlannedFile, REPORT_FILE, collect_files, plan, relative_to, resolve_path,
