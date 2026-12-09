@@ -2,8 +2,12 @@
 
 mod clock;
 #[cfg(feature = "ner")]
+mod model;
+#[cfg(feature = "ner")]
 mod model_dir;
 mod ner;
+#[cfg(any(feature = "ner", feature = "updater"))]
+mod package;
 mod password;
 mod process;
 mod report;
@@ -42,9 +46,33 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Install, check or remove the local NER model.
+    Model {
+        #[command(subcommand)]
+        command: ModelCommand,
+    },
     /// Extract one PDF in an isolated process (used internally).
     #[command(name = "extract-worker", hide = true)]
     ExtractWorker { path: PathBuf },
+}
+
+#[derive(Debug, Subcommand)]
+enum ModelCommand {
+    /// Download the latest model package, verify its signature and install it.
+    Install {
+        /// Install a package downloaded by hand (`nemo-ner-<N>.tar.xz`, with
+        /// its `.minisig` next to it), without connecting to the network.
+        #[arg(long, value_name = "FILE")]
+        from: Option<PathBuf>,
+    },
+    /// Show the installed model version, without connecting to the network.
+    Status {
+        /// Also ask GitHub whether a newer model package exists; download nothing.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Delete the installed model.
+    Remove,
 }
 
 #[derive(Debug, Args)]
@@ -111,8 +139,28 @@ fn main() -> ExitCode {
             install_panic_hook();
             run_update(check)
         }
+        Command::Model { command } => {
+            install_panic_hook();
+            run_model(command)
+        }
         Command::ExtractWorker { path } => worker::serve(&path),
     }
+}
+
+#[cfg(feature = "ner")]
+fn run_model(command: ModelCommand) -> ExitCode {
+    match command {
+        ModelCommand::Install { from } => model::install(from.as_deref()),
+        ModelCommand::Status { check } => model::status(check),
+        ModelCommand::Remove => model::remove(),
+    }
+}
+
+/// Builds without the `ner` feature never run a model.
+#[cfg(not(feature = "ner"))]
+fn run_model(_command: ModelCommand) -> ExitCode {
+    eprintln!("nemo: this build has no NER support, so it cannot use a model");
+    ExitCode::FAILURE
 }
 
 #[cfg(feature = "updater")]
