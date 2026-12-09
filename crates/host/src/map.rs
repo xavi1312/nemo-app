@@ -221,6 +221,18 @@ mod tests {
     }
 
     #[test]
+    fn a_map_deleted_after_preparing_is_not_replaced_by_a_new_one() {
+        let dir = Scratch::new("deleted");
+        let map = dir.0.join("run.map");
+        std::fs::write(&map, "invented map").expect("write");
+        let pending = PendingMap::new(map.clone(), MapLock::acquire(&map).expect("lock"));
+        assert!(pending.exists());
+        std::fs::remove_file(&map).expect("remove");
+        let result = pending.open(SecretString::from("invented-pass".to_owned()));
+        assert!(matches!(result, Err(MapError::Changed)));
+    }
+
+    #[test]
     fn location_errors_keep_the_cli_messages() {
         assert_eq!(
             MapError::InsideOutput.to_string(),

@@ -102,7 +102,9 @@ pub fn install(window: &AppWindow) {
         if let Ok(index) = usize::try_from(index)
             && index < session.inputs.len()
         {
-            session.inputs.remove(index);
+            let path = session.inputs.remove(index);
+            // Counted again if added again: the folder may have changed.
+            session.listings.remove(&path);
         }
         drop(session);
         refresh_inputs(&ui, s);
@@ -225,14 +227,7 @@ pub fn install(window: &AppWindow) {
         }
     });
     on!(on_new_run, |ui, s| {
-        // The folder counts stay: they describe the disk, not the run.
-        let mut session = lock(s);
-        let listings = std::mem::take(&mut session.listings);
-        *session = Session {
-            listings,
-            ..Session::default()
-        };
-        drop(session);
+        *lock(s) = Session::default();
         let state = ui.global::<AppState>();
         state.set_map_password(SharedString::new());
         state.set_error(SharedString::new());
@@ -308,6 +303,8 @@ fn install_drop(window: &AppWindow, session: &Shared) {
 fn add_inputs(ui: &AppWindow, session: &Shared, paths: Vec<PathBuf>) {
     let mut guard = lock(session);
     for path in paths {
+        // Adding an input again counts its files again.
+        guard.listings.remove(&path);
         if !guard.inputs.contains(&path) {
             guard.inputs.push(path);
         }
@@ -350,20 +347,7 @@ fn refresh_inputs(ui: &AppWindow, session: &Shared) {
                 .into(),
         })
         .collect();
-    let total = inputs
-        .iter()
-        .map(|path| guard.listings.get(path))
-        .collect::<Option<Vec<_>>>()
-        // Inputs can overlap: a file is counted once.
-        .map_or(-1, |listings| {
-            count(
-                listings
-                    .into_iter()
-                    .flatten()
-                    .collect::<BTreeSet<_>>()
-                    .len(),
-            )
-        });
+    let total = total_files(&inputs, &guard.listings);
     drop(guard);
     let state = ui.global::<AppState>();
     state.set_inputs(model(rows));
@@ -374,9 +358,14 @@ fn refresh_inputs(ui: &AppWindow, session: &Shared) {
         let weak = ui.as_weak();
         let session = session.clone();
         std::thread::spawn(move || {
-            let listing = collect_files(std::slice::from_ref(&path))
-                .map(|files| supported(&files))
-                .unwrap_or_default();
+            // A folder that cannot be read, or a panic while walking it,
+            // counts as empty instead of staying "counting" forever.
+            let listing = std::panic::catch_unwind(|| {
+                collect_files(std::slice::from_ref(&path)).map(|files| supported(&files))
+            })
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 let mut guard = lock(&session);
                 guard.counting.remove(&path);
@@ -386,6 +375,24 @@ fn refresh_inputs(ui: &AppWindow, session: &Shared) {
             });
         });
     }
+}
+
+/// The supported files of all `inputs`, each counted once even when inputs
+/// overlap; -1 while a folder is still being counted.
+fn total_files(inputs: &[PathBuf], listings: &HashMap<PathBuf, Vec<PathBuf>>) -> i32 {
+    inputs
+        .iter()
+        .map(|path| listings.get(path))
+        .collect::<Option<Vec<_>>>()
+        .map_or(-1, |listings| {
+            count(
+                listings
+                    .into_iter()
+                    .flatten()
+                    .collect::<BTreeSet<_>>()
+                    .len(),
+            )
+        })
 }
 
 fn supported(files: &[PathBuf]) -> Vec<PathBuf> {
@@ -729,10 +736,13 @@ fn write(
     // Writing offers no cancel: the review screen has no cancel control.
     let result = apply_plan(&plan, files, &mut map, &CancellationToken::new(), progress)
         .map_err(|err| {
-            format!(
-                "{}; some files may already be in the output folder: empty it or choose another one",
-                err
-            )
+            if plan.files.iter().any(|f| f.output.exists()) {
+                format!(
+                    "{err}; some files are already in the output folder: empty it or choose another one"
+                )
+            } else {
+                err.to_string()
+            }
         });
     // Saved whatever happened: outputs already written use its tokens.
     let saved = map_target.as_ref().map_or(Ok(()), |target| {
@@ -744,20 +754,7 @@ fn write(
             &nemo_host::utc_now(),
         )
     });
-    let report = match (result, saved) {
-        (Ok(report), Ok(())) => report,
-        (Ok(_), Err(err)) => {
-            return Err(format!(
-                "the outputs were written but the map could not be saved: {err}"
-            ));
-        }
-        (Err(message), Ok(())) => return Err(message),
-        (Err(message), Err(err)) => {
-            return Err(format!(
-                "{message}; the map could not be saved either: {err}"
-            ));
-        }
-    };
+    let report = written_or_error(result, saved)?;
     let header = Header {
         date: nemo_host::utc_now(),
         mode: if map_target.is_some() {
@@ -786,6 +783,24 @@ fn write(
             output,
         },
     ))
+}
+
+/// The outcome of writing: the apply error comes first, and a map that could
+/// not be saved is always reported, with its cause.
+fn written_or_error<T>(
+    applied: Result<T, String>,
+    saved: Result<(), impl std::fmt::Display>,
+) -> Result<T, String> {
+    match (applied, saved) {
+        (Ok(report), Ok(())) => Ok(report),
+        (Ok(_), Err(err)) => Err(format!(
+            "the outputs were written but the map could not be saved: {err}"
+        )),
+        (Err(message), Ok(())) => Err(message),
+        (Err(message), Err(err)) => Err(format!(
+            "{message}; the map could not be saved either: {err}"
+        )),
+    }
 }
 
 fn show_result(ui: &AppWindow, report: &Report, written: &Written) {
@@ -937,6 +952,35 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(saved, "the map must be saved");
         assert!(text.contains("pseudonymize (map used)"), "{text}");
+    }
+
+    #[test]
+    fn the_apply_error_comes_first_and_a_map_failure_is_never_hidden() {
+        let ok: Result<(), &str> = Ok(());
+        assert_eq!(written_or_error(Ok(1), ok), Ok(1));
+        assert_eq!(
+            written_or_error(Ok(1), Err("disk full")),
+            Err("the outputs were written but the map could not be saved: disk full".to_owned())
+        );
+        assert_eq!(
+            written_or_error::<i32>(Err("write failed".to_owned()), ok),
+            Err("write failed".to_owned())
+        );
+        assert_eq!(
+            written_or_error::<i32>(Err("write failed".to_owned()), Err("disk full")),
+            Err("write failed; the map could not be saved either: disk full".to_owned())
+        );
+    }
+
+    #[test]
+    fn overlapping_inputs_count_a_file_once_and_unknown_folders_are_pending() {
+        let (folder, file) = (PathBuf::from("docs"), PathBuf::from("docs/a.txt"));
+        let mut listings = HashMap::new();
+        listings.insert(file.clone(), vec![file.clone()]);
+        let inputs = [folder.clone(), file.clone()];
+        assert_eq!(total_files(&inputs, &listings), -1);
+        listings.insert(folder, vec![file, PathBuf::from("docs/b.txt")]);
+        assert_eq!(total_files(&inputs, &listings), 2);
     }
 
     #[test]
