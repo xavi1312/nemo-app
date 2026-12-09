@@ -1,6 +1,9 @@
 //! `nemo` command-line interface. Only orchestrates calls into `nemo-core`.
 
 mod clock;
+#[cfg(feature = "ner")]
+mod model_dir;
+mod ner;
 mod password;
 mod process;
 mod report;
@@ -64,6 +67,9 @@ pub struct ProcessArgs {
     /// Encrypted map file; extended if it exists. Never inside --output.
     #[arg(long, value_name = "FILE", requires = "pseudonymize")]
     pub map: Option<PathBuf>,
+    /// Do not use the installed NER model: detect with the rules only.
+    #[arg(long)]
+    pub no_ner: bool,
 }
 
 #[derive(Debug, Args)]

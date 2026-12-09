@@ -34,7 +34,10 @@ insta = { version = "1.49.0", features = ["filters"] }
 minisign = "0.10.0"
 
 [features]
-default = ["updater"]
+default = ["updater", "ner"]
+# Named-entity recognition with a locally installed model. Running it never
+# opens network connections.
+ner = ["nemo-core/ner"]
 # `nemo update`: the only code that opens network connections. Building
 # with --no-default-features leaves it out entirely.
 updater = [

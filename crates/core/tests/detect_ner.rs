@@ -289,11 +289,11 @@ fn without_a_recognizer_there_is_no_model_version() {
 #[test]
 fn a_missing_model_directory_is_not_installed() {
     let dir = std::env::temp_dir().join("nemo-detect-ner-no-such-model");
-    let error = Detector::new()
-        .unwrap()
-        .with_ner_model(&dir)
-        .err()
-        .expect("the model does not load");
+    let mut detector = Detector::new().unwrap();
+    let error = detector.load_ner_model(&dir).unwrap_err();
+    // The detector keeps working with the rules only.
+    assert!(detector.ner_model_version().is_none());
+    assert!(!detect(&detector, "Sr. Joan Puig").is_empty());
     if nemo_core::detect::ner::available() {
         assert!(matches!(error, DetectError::NerModelNotInstalled));
     } else {
@@ -309,11 +309,11 @@ fn a_missing_model_directory_is_not_installed() {
 fn a_damaged_model_is_a_model_error() {
     let dir = sandbox();
     fs::write(dir.join("manifest.json"), "not json").unwrap();
-    let error = Detector::new()
-        .unwrap()
-        .with_ner_model(&dir)
-        .err()
-        .expect("the model does not load");
+    let mut detector = Detector::new().unwrap();
+    let error = detector.load_ner_model(&dir).unwrap_err();
+    // The detector keeps working with the rules only.
+    assert!(detector.ner_model_version().is_none());
+    assert!(!detect(&detector, "Sr. Joan Puig").is_empty());
     if nemo_core::detect::ner::available() {
         assert!(matches!(
             error,

@@ -33,6 +33,10 @@ Spanish and Catalan documents, by validated rules plus a name dictionary:
 | secret | API keys, JWT, private keys, connection strings, `password=` values |
 | technical | IPv4 addresses, user names in paths |
 
+With an installed NER model, names without a title or label, organizations
+without a legal form and places are found too; places are always listed for
+review instead of being replaced.
+
 Doubtful matches (a name with too little evidence, a DNI with a wrong
 control letter) are **not** replaced: they are listed in the report for you
 to review.
@@ -91,6 +95,20 @@ Each run writes the Markdown outputs and a `report.md` that lists what was
 replaced, what needs review and what failed. The report never contains the
 detected values.
 
+### Named-entity recognition (NER)
+
+When a NER model is installed, `process` also runs it locally to find
+people, organizations and places that the rules miss. It never opens a
+network connection. Without a model, a single line says how to install one
+and the rules run as usual. `--no-ner` turns it off for a run, and the
+report header says whether it ran (`NER: on (model 1)`,
+`NER: off (no model installed)`, `NER: off (--no-ner)`).
+
+The model lives in `nemo/models/ner` inside the user data directory:
+`$XDG_DATA_HOME` or `~/.local/share` on Linux, `~/Library/Application Support`
+on macOS and `%LOCALAPPDATA%` on Windows. A damaged or incompatible model
+stops the run with exit code 1 instead of silently using the rules only.
+
 ### Pseudonymize and revert
 
 Keep an encrypted map of the replacements to put the original values back
@@ -112,7 +130,7 @@ nemo revert --map ~/secret.map --input answer.md      # writes answer.reverted.m
 | Code | Meaning |
 |---|---|
 | 0 | Everything was processed |
-| 1 | The run could not start (arguments, permissions, password) |
+| 1 | The run could not start (arguments, permissions, password, a damaged NER model) |
 | 2 | Completed, but some files failed or need OCR |
 | 130 | Cancelled with Ctrl+C |
 

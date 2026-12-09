@@ -13,6 +13,8 @@ pub struct Header {
     pub date: String,
     pub mode: &'static str,
     pub options: Vec<&'static str>,
+    /// Whether NER ran, and why not: `on (model 1)`, `off (--no-ner)`…
+    pub ner: String,
     /// Inputs as given, relative to the working directory.
     pub inputs: Vec<String>,
 }
@@ -27,6 +29,7 @@ pub fn render(report: &Report, header: &Header) -> String {
     if !header.options.is_empty() {
         let _ = writeln!(out, "- Options: {}", header.options.join(", "));
     }
+    let _ = writeln!(out, "- NER: {}", header.ner);
     let _ = writeln!(out, "- Inputs: {}", header.inputs.join(", "));
 
     summary(&mut out, report);

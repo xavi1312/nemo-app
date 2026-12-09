@@ -15,7 +15,7 @@ use nemo_core::{
 
 use crate::password::{self, Purpose};
 use crate::report::{self, Header};
-use crate::{EXIT_CANCELLED, EXIT_PROBLEMS, ProcessArgs, clock, worker};
+use crate::{EXIT_CANCELLED, EXIT_PROBLEMS, ProcessArgs, clock, ner, worker};
 
 /// Where the pseudonymize map is saved after the run, and how. Holds the
 /// map's lock until it is dropped, after the map is saved.
@@ -71,7 +71,9 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     let cwd = std::env::current_dir().context("cannot read the working directory")?;
     let plan = plan(&args.inputs, &args.output, &cwd, args.force)
         .map_err(|err| anyhow!(plan_message(err)))?;
-    let detector = Detector::new()?;
+    let mut detector = Detector::new()?;
+    // Before the map: a damaged model must stop the run before any prompt.
+    let ner_state = ner::attach(&mut detector, args.no_ner, &plan)?;
 
     // Pseudonymize: load the map (or start a new one) before doing any work,
     // so a wrong password fails fast.
@@ -141,6 +143,9 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     if args.verbose {
         options.push("--verbose");
     }
+    if args.no_ner {
+        options.push("--no-ner");
+    }
     let header = Header {
         date: clock::utc_now(),
         mode: if target.is_some() {
@@ -149,6 +154,7 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
             "anonymize"
         },
         options,
+        ner: ner_state.header(),
         inputs: args.inputs.iter().map(|i| display_input(i, &cwd)).collect(),
     };
     write_atomically(&plan.report_path, report::render(&report, &header))?;

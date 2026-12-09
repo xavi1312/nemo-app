@@ -167,34 +167,36 @@ impl Detector {
     ///
     /// A missing model is [`DetectError::NerModelNotInstalled`], a platform
     /// without NER is [`DetectError::NerUnavailable`], and a model that
-    /// cannot be loaded is [`DetectError::NerModel`].
+    /// cannot be loaded is [`DetectError::NerModel`]. On error the detector
+    /// keeps working with the rules only.
     #[cfg(feature = "ner")]
-    pub fn with_ner_model(self, dir: &std::path::Path) -> Result<Self, DetectError> {
+    pub fn load_ner_model(&mut self, dir: &std::path::Path) -> Result<(), DetectError> {
         let model = ner::NerModel::load(dir).map_err(|error| match error {
             NerError::NotInstalled => DetectError::NerModelNotInstalled,
             NerError::UnavailablePlatform => DetectError::NerUnavailable,
             error => DetectError::NerModel(error),
         })?;
         let version = model.manifest().version().to_owned();
-        Ok(self.attach(Box::new(model), Some(version)))
+        self.attach(Box::new(model), Some(version));
+        Ok(())
     }
 
     /// Runs `recognizer` on every text from now on, for example a fake one
     /// in tests.
-    pub fn with_recognizer(self, recognizer: Box<dyn Recognizer>) -> Self {
-        self.attach(recognizer, None)
+    pub fn with_recognizer(mut self, recognizer: Box<dyn Recognizer>) -> Self {
+        self.attach(recognizer, None);
+        self
     }
 
-    fn attach(mut self, recognizer: Box<dyn Recognizer>, version: Option<String>) -> Self {
+    fn attach(&mut self, recognizer: Box<dyn Recognizer>, version: Option<String>) {
         self.ner = Some(NerState {
             recognizer: Mutex::new(recognizer),
             version,
         });
-        self
     }
 
     /// Version of the loaded NER model, if one was loaded with
-    /// [`Self::with_ner_model`].
+    /// [`Self::load_ner_model`].
     pub fn ner_model_version(&self) -> Option<&str> {
         self.ner.as_ref()?.version.as_deref()
     }

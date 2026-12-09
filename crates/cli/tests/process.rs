@@ -58,13 +58,30 @@ impl Sandbox {
         fs::read_to_string(self.path(relative)).expect("read")
     }
 
-    /// Runs `nemo` with `args`, from inside the sandbox.
+    /// Runs `nemo` with `args`, from inside the sandbox. The user data
+    /// directory is inside the sandbox too, so no installed model is used.
     fn nemo(&self, args: &[&str]) -> Output {
+        let data = self.path("userdata");
         Command::new(env!("CARGO_BIN_EXE_nemo"))
             .args(args)
             .current_dir(&self.0)
+            .env("HOME", &data)
+            .env("XDG_DATA_HOME", &data)
+            .env("LOCALAPPDATA", &data)
             .output()
             .expect("runs nemo")
+    }
+
+    /// Where `nemo` looks for the NER model with the environment of [`Self::nemo`].
+    #[cfg(feature = "ner")]
+    fn model_dir(&self) -> PathBuf {
+        let data = self.path("userdata");
+        let data = if cfg!(target_os = "macos") {
+            data.join("Library").join("Application Support")
+        } else {
+            data
+        };
+        data.join("nemo").join("models").join("ner")
     }
 }
 
@@ -119,10 +136,12 @@ fn processing_the_fixtures_matches_the_snapshot() {
             s.read(&format!("anon/{name}"))
         ));
     }
-    // The date and the version change on every run and every release.
+    // The date and the version change on every run and every release; the
+    // NER line depends on the build (its values have their own tests).
     let filters = vec![
         (r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC", "[DATE]"),
         (r"Version: \d+\.\d+\.\d+\S*", "Version: [VERSION]"),
+        (r"NER: .*", "NER: [STATE]"),
     ];
     insta::with_settings!({filters => filters}, {
         insta::assert_snapshot!(combined);
@@ -361,4 +380,177 @@ fn a_report_that_would_replace_an_input_is_explained() {
         stderr(&out)
     );
     assert_eq!(s.read("out.report.md"), "original document");
+}
+
+// --- NER activation ---------------------------------------------------------
+
+/// Writes an installed model with a valid manifest whose files are not a
+/// real model: it passes the cheap checks and fails when loaded.
+#[cfg(feature = "ner")]
+fn install_fake_model(s: &Sandbox, version: &str) {
+    let dir = s.model_dir();
+    fs::create_dir_all(&dir).expect("model dir");
+    let model = b"not a model";
+    let tokenizer = b"not a tokenizer";
+    fs::write(dir.join("model.onnx"), model).expect("model");
+    fs::write(dir.join("tokenizer.json"), tokenizer).expect("tokenizer");
+    let hash = "0".repeat(64);
+    let manifest = format!(
+        r#"{{"format": 1, "version": "{version}", "labels": ["O", "B-PER", "I-PER"],
+            "source": "Invented test model", "license": "Invented-1.0",
+            "special_tokens": {{"bos": 0, "eos": 2, "pad": 1}},
+            "files": {{
+                "model.onnx": {{"sha256": "{hash}", "size": {}}},
+                "tokenizer.json": {{"sha256": "{hash}", "size": {}}}
+            }}}}"#,
+        model.len(),
+        tokenizer.len()
+    );
+    fs::write(dir.join("manifest.json"), manifest).expect("manifest");
+}
+
+#[cfg(feature = "ner")]
+fn hint_lines(output: &Output) -> usize {
+    stderr(output)
+        .lines()
+        .filter(|line| line.contains("nemo model install"))
+        .count()
+}
+
+#[cfg(feature = "ner")]
+#[test]
+fn without_a_model_ner_is_off_and_one_line_says_how_to_install_it() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", "Firmado por Laura García.".as_bytes());
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    assert_eq!(hint_lines(&out), 1, "stderr: {}", stderr(&out));
+    assert!(
+        stderr(&out).contains("no NER model installed"),
+        "stderr: {}",
+        stderr(&out)
+    );
+    let report = s.read("anon/report.md");
+    assert!(
+        report.contains("\n- NER: off (no model installed)\n"),
+        "{report}"
+    );
+    assert_eq!(s.read("anon/a.md"), "Firmado por [PERSON_01].\n");
+}
+
+#[cfg(feature = "ner")]
+#[test]
+fn no_ner_turns_it_off_without_the_install_hint() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Nothing here.");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon", "--no-ner"]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    assert_eq!(hint_lines(&out), 0, "stderr: {}", stderr(&out));
+    let report = s.read("anon/report.md");
+    assert!(report.contains("\n- NER: off (--no-ner)\n"), "{report}");
+    assert!(report.contains("- Options: --no-ner\n"), "{report}");
+}
+
+#[cfg(feature = "ner")]
+#[test]
+fn a_damaged_model_aborts_with_code_1_and_writes_nothing() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Nothing here.");
+    fs::create_dir_all(s.model_dir()).expect("model dir");
+    fs::write(s.model_dir().join("manifest.json"), "{").expect("manifest");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 1, "stderr: {}", stderr(&out));
+    let err = stderr(&out);
+    assert!(
+        err.contains("the NER model is damaged or incompatible"),
+        "{err}"
+    );
+    assert!(
+        err.contains("reinstall it with `nemo model install`"),
+        "{err}"
+    );
+    assert!(!s.path("anon").exists());
+}
+
+#[cfg(feature = "ner")]
+#[test]
+fn an_incompatible_model_aborts_with_code_1() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Nothing here.");
+    fs::create_dir_all(s.model_dir()).expect("model dir");
+    fs::write(s.model_dir().join("manifest.json"), r#"{"format": 99}"#).expect("manifest");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 1, "stderr: {}", stderr(&out));
+    assert!(
+        stderr(&out).contains("the NER model is damaged or incompatible"),
+        "stderr: {}",
+        stderr(&out)
+    );
+}
+
+#[cfg(feature = "ner")]
+#[test]
+fn a_model_that_fails_to_load_aborts_with_code_1() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Nothing here.");
+    install_fake_model(&s, "7");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 1, "stderr: {}", stderr(&out));
+    assert!(!s.path("anon").exists());
+}
+
+#[cfg(feature = "ner")]
+#[test]
+fn no_ner_ignores_a_damaged_model() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Nothing here.");
+    fs::create_dir_all(s.model_dir()).expect("model dir");
+    fs::write(s.model_dir().join("manifest.json"), "{").expect("manifest");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon", "--no-ner"]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+}
+
+#[cfg(feature = "ner")]
+#[test]
+fn the_model_is_not_loaded_when_no_file_can_be_analyzed() {
+    let s = Sandbox::new();
+    s.write("docs/photo.png", b"not text");
+    install_fake_model(&s, "7");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    // Loading the fake model would exit with 1.
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    let report = s.read("anon/report.md");
+    assert!(report.contains("\n- NER: on (model 7)\n"), "{report}");
+}
+
+#[test]
+fn process_help_lists_no_ner() {
+    let out = Sandbox::new().nemo(&["process", "--help"]);
+    assert_eq!(code(&out), 0);
+    let help = String::from_utf8_lossy(&out.stdout);
+    assert!(help.contains("--no-ner"), "{help}");
+}
+
+/// With the real model, copied from `NEMO_NER_MODEL_DIR` into the sandbox.
+#[cfg(feature = "ner")]
+#[test]
+#[ignore = "needs the real model: set NEMO_NER_MODEL_DIR"]
+fn with_the_real_model_ner_is_on_and_finds_people() {
+    let Some(source) = std::env::var_os("NEMO_NER_MODEL_DIR").map(PathBuf::from) else {
+        eprintln!("skipped: NEMO_NER_MODEL_DIR is not set");
+        return;
+    };
+    let s = Sandbox::new();
+    copy_dir(&source, &s.model_dir());
+    s.write(
+        "docs/a.txt",
+        "Ayer por la tarde, la abogada Marta Vilaró Esteve presentó el recurso.".as_bytes(),
+    );
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    assert_eq!(
+        s.read("anon/a.md"),
+        "Ayer por la tarde, la abogada [PERSON_01] presentó el recurso.\n"
+    );
+    assert!(s.read("anon/report.md").contains("\n- NER: on (model "));
 }
