@@ -130,8 +130,8 @@ impl Kind {
     /// Directory of the installed model.
     fn dir(self) -> anyhow::Result<PathBuf> {
         match self {
-            Kind::Ner => crate::model_dir::ner_model_dir(),
-            Kind::Ocr => crate::model_dir::ocr_model_dir(),
+            Kind::Ner => nemo_host::ner_model_dir(),
+            Kind::Ocr => nemo_host::ocr_model_dir(),
         }
         .ok_or_else(|| anyhow!("cannot find the user data directory to keep the model in"))
     }

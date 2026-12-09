@@ -1,0 +1,143 @@
+// Colors and shared building blocks of the reference design (option A).
+
+export global Theme {
+    out property <color> background: #F6F7F9;
+    out property <color> surface: #FFFFFF;
+    out property <color> border: #E3E6EB;
+    out property <color> border-strong: #C9D0DA;
+    out property <color> divider: #F0F2F5;
+    out property <color> text: #1B1F24;
+    out property <color> muted: #5B6470;
+    out property <color> faint: #8A929C;
+    out property <color> accent: #2457D6;
+    out property <color> accent-text: #FFFFFF;
+    out property <color> ok: #2F6B4F;
+    out property <color> ok-bg: #E5F2EB;
+    out property <color> warn: #9A4A06;
+    out property <color> warn-bg: #FEF3C7;
+    out property <color> warn-head: #FFF8E6;
+    out property <color> warn-border: #F2D9A6;
+    out property <color> info: #1E4FBF;
+    out property <color> info-bg: #E6EEFF;
+    out property <color> info-head: #F2F6FF;
+    out property <color> ok-head: #F1F8F4;
+    out property <color> chip: #EEF1F5;
+    out property <length> radius: 12px;
+    out property <length> control-height: 44px;
+}
+
+// A button drawn like the prototype: primary (filled) or secondary (outlined).
+export component NemoButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    in property <length> control-height: Theme.control-height;
+    in property <length> font-size: 14px;
+    callback clicked();
+
+    min-width: label.preferred-width + 32px;
+    height: root.control-height;
+    border-radius: 8px;
+    background: !root.enabled ? Theme.chip
+        : root.primary ? (touch.has-hover ? Theme.accent.darker(0.15) : Theme.accent)
+        : (touch.has-hover ? Theme.background : Theme.surface);
+    border-width: root.primary ? 0 : 1px;
+    border-color: Theme.border-strong;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    label := Text {
+        text: root.text;
+        color: !root.enabled ? Theme.faint : root.primary ? Theme.accent-text : Theme.text;
+        font-size: root.font-size;
+        font-weight: root.primary ? 600 : 500;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A white card with a border, as used for every panel of the design.
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.radius;
+}
+
+// Header with the logo and the step indicator; `step` is 0, 1 or 2.
+export component StepHeader inherits Rectangle {
+    in property <int> step;
+    in property <string> note;
+    background: Theme.surface;
+    height: 56px;
+
+    HorizontalLayout {
+        padding-left: 28px;
+        padding-right: 28px;
+        spacing: 16px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 28px;
+                height: 28px;
+                border-radius: 7px;
+                background: Theme.text;
+                Text { text: "N"; color: Theme.accent-text; font-weight: 700; }
+            }
+            Text { text: "Nemo"; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: center;
+            for label[index] in [@tr("Prepare"), @tr("Review"), @tr("Result")]: HorizontalLayout {
+                spacing: 8px;
+                if index > 0: Text { text: "—"; color: #9AA2AD; vertical-alignment: center; }
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 30px;
+                    width: pill.preferred-width + 24px;
+                    border-radius: 15px;
+                    background: index == root.step ? Theme.accent : transparent;
+                    pill := Text {
+                        text: (index < root.step ? "✓ " : (index + 1) + " ") + label;
+                        font-size: 13px;
+                        font-weight: index == root.step ? 600 : 400;
+                        color: index == root.step ? Theme.accent-text
+                            : index < root.step ? Theme.ok : Theme.muted;
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: root.note;
+            font-size: 12px;
+            color: Theme.muted;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+    }
+
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+}
+
+// The bar at the bottom of each screen.
+export component Footer inherits Rectangle {
+    background: Theme.surface;
+    height: 72px;
+    Rectangle { y: 0; height: 1px; background: Theme.border; }
+    @children
+}

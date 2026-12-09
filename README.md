@@ -171,10 +171,22 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 cargo run -p nemo-cli -- process --input tests/fixtures/input --output /tmp/anon
+cargo run -p nemo-gui
 ```
 
 The workspace has a `core` library (detection, substitution, extraction,
-map) and the `nemo` command-line interface. All test data is invented.
+map), a `host` library with what both interfaces share (PDF extraction in a
+child process, the Markdown report, the NER model location, the map lock),
+the `nemo` command-line interface and the `nemo-gui` graphical interface.
+All test data is invented.
+
+`nemo-gui` (in development, not released yet) is a three-step wizard:
+prepare the inputs and options, review the detections value by value
+(accept uncertain ones, discard false positives, add missed values by
+hand), and apply. Detected values stay in memory and are never saved. Its
+texts are written in English with Slint `@tr()` and translated to Spanish
+in `crates/gui/lang/es/LC_MESSAGES/nemo-gui.po`, which is bundled into the
+executable.
 
 ## Releases and versioning
 

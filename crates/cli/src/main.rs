@@ -1,10 +1,7 @@
 //! `nemo` command-line interface. Only orchestrates calls into `nemo-core`.
 
-mod clock;
 #[cfg(any(feature = "ner", feature = "ocr"))]
 mod model;
-#[cfg(any(feature = "ner", feature = "ocr"))]
-mod model_dir;
 mod ner;
 mod ocr;
 #[cfg(any(feature = "ner", feature = "ocr", feature = "updater"))]
@@ -15,7 +12,6 @@ mod report;
 mod revert;
 #[cfg(feature = "updater")]
 mod update;
-mod worker;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -180,7 +176,9 @@ fn main() -> ExitCode {
             install_panic_hook();
             run_model(command)
         }
-        Command::ExtractWorker { path, ocr_model } => worker::serve(&path, ocr_model.as_deref()),
+        Command::ExtractWorker { path, ocr_model } => {
+            nemo_host::worker_main(&path, ocr_model.as_deref())
+        }
     }
 }
 

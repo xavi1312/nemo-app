@@ -5,11 +5,13 @@
 
 pub mod detect;
 pub mod extract;
+pub mod manual;
 pub mod map_file;
 #[cfg(feature = "ocr")]
 pub mod ocr;
 pub mod plan;
 pub mod progress;
+pub mod review;
 pub mod run;
 pub mod substitute;
 pub mod text;
@@ -33,14 +35,20 @@ pub use extract::{
 };
 #[cfg(feature = "ocr")]
 pub use extract::{extract_bytes_ocr, extract_file_ocr};
+pub use manual::{MANUAL_RULE, ManualHitError, Occurrences, find_occurrences};
 pub use map_file::{LoadedMap, MapError, load_map, save_map};
 pub use plan::{
     Plan, PlanError, PlannedFile, REPORT_FILE, collect_files, plan, relative_to, resolve_path,
 };
 pub use progress::{CancellationToken, NoProgress, ProgressEvent, ProgressSink};
+pub use review::{
+    Decision, Location, ReviewValue, ValueId, commit_decisions, default_decision, preview_tokens,
+    replaced_by_default, review_values,
+};
 pub use run::{
-    Extractor, FileReport, FileStatus, Report, RunError, StatusCounts, UNCERTAIN_MARK,
-    UncertainItem, run, write_atomically,
+    Analyzed, ApplyError, Extractor, FileAnalysis, FileReport, FileStatus, Report, RunError,
+    StatusCounts, UNCERTAIN_MARK, UncertainItem, analyze_plan, apply_plan, ready_analyses,
+    ready_indices, run, set_ready_analyses, write_atomically,
 };
 pub use substitute::{
     Analysis, MapEntry, Output, Reverted, SubstituteError, TokenMap, analyze_text, apply, revert,

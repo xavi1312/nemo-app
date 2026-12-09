@@ -126,7 +126,7 @@ impl TokenMap {
 /// share it. Secrets and user names are compared exactly, because `Hunter2`
 /// and `hunter2` are different passwords; emails only ignore case, because
 /// `juan-perez@` and `juanperez@` are different addresses.
-fn coherence_key(kind: &str, value: &str) -> String {
+pub(crate) fn coherence_key(kind: &str, value: &str) -> String {
     match kind {
         "SECRET" | "USERNAME" => value.to_owned(),
         "EMAIL" => value.to_lowercase(),

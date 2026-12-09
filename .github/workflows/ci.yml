@@ -31,6 +31,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the GUI build dependencies
+        # Slint finds fonts through fontconfig and reads the keyboard layout
+        # through xkbcommon; their headers are not on the Linux runner.
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev
       - name: Format
         run: cargo fmt --all --check
       - name: Lint
@@ -65,7 +70,8 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo clippy -p nemo-cli --no-default-features --all-targets -- -D warnings
       - name: Network isolation
-        # Only the `updater` feature of the CLI may pull in network crates.
+        # Only the `updater` feature of the CLI may pull in network crates; the
+        # GUI never does.
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -81,7 +87,11 @@ jobs:
           check -p nemo-core --features ner
           check -p nemo-core --features ner --target x86_64-apple-darwin
           check -p nemo-core --features ocr
+          check -p nemo-host
+          check -p nemo-host --features ner
+          check -p nemo-host --features ocr
           check -p nemo-cli --no-default-features
+          check -p nemo-gui
       - name: Inference engines per target
         # NER runs on ort except on macOS Intel, where it runs on tract. OCR
         # runs on tract everywhere; tract-onnx is one dependency shared by both
