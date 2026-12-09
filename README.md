@@ -63,6 +63,11 @@ Or download the archive for your system, with its SHA-256 checksum, from the
 macOS (Apple Silicon and Intel), Linux (x86_64 and ARM64) and Windows
 (x86_64).
 
+Requirements: on Linux, glibc 2.38 or later (Ubuntu 24.04, Debian 13,
+Fedora 39 or later). On Windows, the Microsoft Visual C++ Redistributable
+(x64), which most systems already have; if Windows says `VCRUNTIME140.dll`
+or `MSVCP140.dll` is missing when nemo starts, install it from Microsoft.
+
 To update an installed copy:
 
 ```sh
