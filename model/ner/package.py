@@ -16,6 +16,7 @@ the publish-model workflow.
 
 import argparse
 import hashlib
+import http.client
 import json
 import lzma
 import os
@@ -62,13 +63,14 @@ def fetch(url: str, target: Path, size: int, sha256: str) -> None:
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(target.name + ".part")
-    # Network errors (a dropped connection, a stalled read, an HTTP error) are
-    # retried from the start; a size or SHA-256 mismatch is not.
+    # Network errors (a dropped connection, a body cut short, a stalled read,
+    # an HTTP error) are retried from the start; a size or SHA-256 mismatch
+    # is not.
     for attempt in range(1, ATTEMPTS + 1):
         try:
             received, digest = download(url, partial, size)
             break
-        except OSError as error:
+        except (OSError, http.client.HTTPException) as error:
             partial.unlink(missing_ok=True)
             if attempt == ATTEMPTS:
                 sys.exit(f"cannot download {url} after {ATTEMPTS} attempts: {error}")
