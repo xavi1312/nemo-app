@@ -64,17 +64,13 @@ pub fn extract(
     progress: &dyn ProgressSink,
     ocr: Option<&OcrRuntime>,
 ) -> Result<Extracted, ExtractError> {
-    match Format::from_path(path) {
-        Some(Format::Pdf) => {}
+    match (Format::from_path(path), ocr) {
+        (Some(Format::Pdf), _) => {}
         #[cfg(feature = "ocr")]
-        Some(Format::Image) if ocr.is_some() => {
-            let read = |model: &mut nemo_core::ocr::Ocr| {
+        (Some(Format::Image), Some(ocr)) => {
+            return ocr.with_model(|model: &mut nemo_core::ocr::Ocr| {
                 nemo_core::extract_file_ocr(path, Some(model), cancel, progress)
-            };
-            return match ocr {
-                Some(ocr) => ocr.with_model(read),
-                None => extract_file(path, cancel, progress),
-            };
+            });
         }
         _ => return extract_file(path, cancel, progress),
     }
