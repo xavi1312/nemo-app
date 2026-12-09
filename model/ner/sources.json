@@ -1,0 +1,21 @@
+{
+  "repository": "tjruesch/xlm-roberta-base-ner-hrl-onnx",
+  "revision": "c460d3b8fedc898fed4e6f4b879cb67ad4fb04f9",
+  "files": {
+    "model.onnx": {
+      "path": "onnx/model_quantized.onnx",
+      "sha256": "fa6ce51b0f642ca452372e916902124fdf3bdc48957010241fccaefb9ca5f64f",
+      "size": 278294552
+    },
+    "tokenizer.json": {
+      "path": "tokenizer.json",
+      "sha256": "69564b696052886ed0ac63fa393e928384e0f8caada38c1f4864a9bfbf379c15",
+      "size": 17098273
+    }
+  },
+  "labels": ["O", "B-DATE", "I-DATE", "B-PER", "I-PER", "B-ORG", "I-ORG", "B-LOC", "I-LOC"],
+  "special_tokens": { "bos": 0, "eos": 2, "pad": 1 },
+  "source": "Davlan/xlm-roberta-base-ner-hrl, ONNX INT8 export tjruesch/xlm-roberta-base-ner-hrl-onnx@c460d3b8fedc898fed4e6f4b879cb67ad4fb04f9",
+  "license": "AFL-3.0",
+  "license_files": ["LICENSE-AFL-3.0.txt", "LICENSE-MIT-XLM-RoBERTa.txt", "NOTICE.md"]
+}

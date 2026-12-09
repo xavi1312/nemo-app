@@ -1,0 +1,173 @@
+name: Publish NER model
+
+# Builds the NER model package with model/ner/package.py, signs it with the
+# release key, and checks it with a release build of nemo before anything is
+# published: `nemo model install --from` verifies the signature against the
+# key built into nemo (minisign.pub), the manifest and every SHA-256, and the
+# real-model tests run on the installed model.
+#
+# Run it by hand from the Actions tab, from main only: the release key signs
+# nothing but reviewed code. With `publish` off (the default) it only builds,
+# signs and verifies, and keeps the package as a workflow artifact for a
+# week. With `publish` on it also creates the release `model-ner-v<N>` marked
+# as not latest: `nemo update` reads GitHub's latest release, which must
+# always be a nemo release.
+#
+# The signature's trusted comment is `nemo-ner-model <tag> <archive>`, the
+# format crates/cli/src/model.rs checks. It binds the signature to one tag
+# and one archive, like `nemo-cli <tag> <archive>` in sign-release.yml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Package version N (release tag model-ner-v<N>)
+        required: true
+        type: string
+      publish:
+        description: Create the GitHub release (otherwise build, sign and verify only)
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-model
+  cancel-in-progress: false
+
+env:
+  # Inputs reach the scripts only through the environment, never expanded
+  # into the script text.
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      # Actions are pinned to commit SHAs; the comment gives the version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the branch and the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "This workflow signs with the release key, so it runs only from main."
+            exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^[1-9][0-9]*$ ]]; then
+            echo "The version must be a positive integer without leading zeros."
+            exit 1
+          fi
+          # Only a 404 means the tag is free; any other error stops the run.
+          if answer=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/model-ner-v$VERSION" 2>&1); then
+            echo "The tag model-ner-v$VERSION already exists; choose a new version."
+            exit 1
+          elif ! grep -q "HTTP 404" <<<"$answer"; then
+            echo "Cannot check whether model-ner-v$VERSION exists: $answer"
+            exit 1
+          fi
+      - name: Build the package
+        run: python3 -I model/ner/package.py --version "$VERSION" --out package
+      - name: Install minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends minisign
+      - name: Sign
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        shell: bash
+        run: |
+          if [ -z "$MINISIGN_SECRET_KEY" ] || [ -z "$MINISIGN_PASSWORD" ]; then
+            echo "The MINISIGN_SECRET_KEY and MINISIGN_PASSWORD secrets are required."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/minisign.key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key")
+          name="nemo-ner-$VERSION.tar.xz"
+          printf '%s\n' "$MINISIGN_PASSWORD" |
+            minisign -S -s "$key" -m "package/$name" -x "package/$name.minisig" \
+              -t "nemo-ner-model model-ner-v$VERSION $name"
+          # Catch a key that does not match the public key nemo has.
+          minisign -V -p minisign.pub -m "package/$name" -x "package/$name.minisig" -q
+          echo "signed $name"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: model-package
+          path: package/
+          retention-days: 7
+          if-no-files-found: error
+          # The archive is already xz-compressed.
+          compression-level: 0
+
+  verify:
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      # A job-level env cannot read the runner context, so the paths are set
+      # here for every later step.
+      - name: Set the model paths
+        shell: bash
+        run: |
+          echo "XDG_DATA_HOME=$RUNNER_TEMP/data" >> "$GITHUB_ENV"
+          echo "NEMO_NER_MODEL_DIR=$RUNNER_TEMP/data/nemo/models/ner" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: model-package
+          path: package
+      - name: Build nemo
+        # A release build: it trusts only the key in minisign.pub.
+        run: cargo build --release --locked -p nemo-cli
+      - name: Install the package as a user would
+        shell: bash
+        run: |
+          ./target/release/nemo model install --from "package/nemo-ner-$VERSION.tar.xz"
+          status=$(./target/release/nemo model status)
+          echo "$status"
+          if [ "$status" != "NER model: $VERSION" ]; then
+            echo "nemo model status does not report version $VERSION."
+            exit 1
+          fi
+      - name: Run the real-model tests
+        run: |
+          cargo test --release --locked -p nemo-core --features ner --test ner_model -- --ignored
+          cargo test --release --locked -p nemo-cli --test process -- --ignored
+
+  publish:
+    needs: verify
+    # Only reviewed code publishes: the tag points at the commit that ran.
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: model-package
+          path: package
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          tag="model-ner-v$VERSION"
+          name="nemo-ner-$VERSION.tar.xz"
+          # --latest=false keeps the newest nemo release as GitHub's latest.
+          gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --latest=false \
+            --title "NER model $VERSION" \
+            --notes "NER model package $VERSION for \`nemo model install\`. This is not a nemo release. The package holds the model's license and attribution (NOTICE.md)." \
+            "package/$name" "package/$name.minisig"
