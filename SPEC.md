@@ -206,7 +206,7 @@ Reglas generales:
   - `nemo model install`: descarga el último paquete compatible (solo HTTPS y con tamaños máximos), verifica la firma, lo extrae con límites de descompresión, comprueba las SHA-256 del manifiesto y lo instala de forma atómica: lo extrae en un directorio temporal y después lo renombra. Con `--from <FILE>`, instala sin red un paquete descargado a mano, con las mismas comprobaciones (la firma `<FILE>.minisig` va al lado).
   - `nemo model status`: sin red, muestra la versión instalada o `not installed`. Con `--check`, pregunta a GitHub si hay un paquete compatible más nuevo, sin descargarlo.
   - `nemo model remove`: borra el modelo instalado.
-- **Ubicación**: directorio de datos del usuario, que resuelve la CLI: `$XDG_DATA_HOME/nemo/models` o `~/.local/share/nemo/models` en Linux, `~/Library/Application Support/nemo/models` en macOS y `%LOCALAPPDATA%\nemo\models` en Windows.
+- **Ubicación**: directorio de datos del usuario, que resuelve la CLI: `$XDG_DATA_HOME/nemo/models` o `~/.local/share/nemo/models` en Linux, `~/Library/Application Support/nemo/models` en macOS y `%LOCALAPPDATA%\nemo\models` en Windows. Los ficheros del modelo NER van en la subcarpeta `ner` (`…/nemo/models/ner/manifest.json`), para dejar sitio a otros modelos; la instalación atómica renombra solo esa subcarpeta. Las variables con rutas relativas se ignoran, como pide la especificación XDG.
 - **Red**: el código de red de `model install` y `model status --check` está en el mismo módulo de red y detrás de la misma feature `updater` que `update`. `nemo update` nunca toca el modelo.
 
 ### Informe

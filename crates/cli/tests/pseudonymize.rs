@@ -39,9 +39,14 @@ impl Sandbox {
 
     fn nemo(&self, password: Option<&str>, args: &[&str]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nemo"));
+        // The user data directory is inside the sandbox: no installed model.
+        let data = self.0.join("userdata");
         command
             .args(args)
             .current_dir(&self.0)
+            .env("HOME", &data)
+            .env("XDG_DATA_HOME", &data)
+            .env("LOCALAPPDATA", &data)
             .env_remove("NEMO_PASSWORD");
         if let Some(password) = password {
             command.env("NEMO_PASSWORD", password);
