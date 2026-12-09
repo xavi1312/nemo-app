@@ -20,7 +20,7 @@ use anyhow::{Context, anyhow, bail};
 use nemo_core::detect::ner::{MANIFEST_FILE, Manifest, NerError};
 use sha2::{Digest, Sha256};
 
-use crate::package::{LimitedWriter, MAX_SIGNATURE_BYTES, SignatureError, verify_signature};
+use crate::package::{LimitedWriter, MAX_SIGNATURE_BYTES, SignatureError, verify_signature_reader};
 
 /// Prefix of the release tags of model packages: `model-ner-v<N>`.
 const TAG_PREFIX: &str = "model-ner-v";
@@ -37,6 +37,9 @@ const MAX_UNPACKED_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_FILES: usize = 32;
 /// Where to download packages by hand.
 const RELEASES_URL: &str = "https://github.com/xavi1312/nemo-app/releases";
+/// Temporary entries made next to the model directory, named
+/// `.<dir>-<purpose>-<pid>`. Those left by an interrupted run are removed.
+const TEMPORARY_PURPOSES: &[&str] = &["download", "install", "package.tar", "previous", "remove"];
 
 pub fn install(from: Option<&Path>) -> ExitCode {
     report(match from {
@@ -77,7 +80,6 @@ fn install_from_file(file: &Path) -> anyhow::Result<()> {
     let version = archive_version(name).ok_or_else(|| {
         anyhow!("the package file must keep its published name, nemo-ner-<N>.tar.xz")
     })?;
-    let archive = read_limited(file, MAX_ARCHIVE_BYTES, "package")?;
     let mut signature_path = file.as_os_str().to_owned();
     signature_path.push(".minisig");
     let signature_path = PathBuf::from(signature_path);
@@ -88,8 +90,16 @@ fn install_from_file(file: &Path) -> anyhow::Result<()> {
                 signature_path.display()
             )
         })?;
+    let key = public_key()?;
     let target = model_dir()?;
-    install_package(&archive, &signature, version, &target, &public_key())?;
+    prepare_parent(&target)?;
+    // The package is copied first, so the bytes verified are the bytes
+    // unpacked even if the original changes meanwhile.
+    let copy = sibling(&target, "download")?;
+    let result = copy_limited(file, &copy, MAX_ARCHIVE_BYTES)
+        .and_then(|()| install_package(&copy, &signature, version, &target, &key));
+    let _ = std::fs::remove_file(&copy);
+    result?;
     println!(
         "Installed NER model {} in {}.",
         installed_version(&target),
@@ -101,9 +111,11 @@ fn install_from_file(file: &Path) -> anyhow::Result<()> {
 /// Downloads and installs the newest model package.
 #[cfg(feature = "updater")]
 fn install_latest() -> anyhow::Result<()> {
-    use crate::update::{agent, asset_url, download, list_releases};
+    use crate::update::{
+        asset_url, download, download_to_file, large_download_agent, list_releases,
+    };
 
-    let agent = agent();
+    let agent = large_download_agent();
     let releases = list_releases(&agent)?;
     let (version, release) =
         latest_package(&releases).ok_or_else(|| anyhow!("no model package is published yet"))?;
@@ -115,10 +127,15 @@ fn install_latest() -> anyhow::Result<()> {
     let name = archive_name(version);
     let archive_url = asset_url(release, &name)?;
     let signature_url = asset_url(release, &format!("{name}.minisig"))?;
-    println!("Downloading NER model {version}; this can take a few minutes.");
-    let archive = download(&agent, archive_url, MAX_ARCHIVE_BYTES)?;
+    let key = public_key()?;
+    prepare_parent(&target)?;
     let signature = download(&agent, signature_url, MAX_SIGNATURE_BYTES)?;
-    install_package(&archive, &signature, version, &target, &public_key())?;
+    println!("Downloading NER model {version}; this can take a few minutes.");
+    let archive = sibling(&target, "download")?;
+    let result = download_to_file(&agent, archive_url, MAX_ARCHIVE_BYTES, &archive)
+        .and_then(|()| install_package(&archive, &signature, version, &target, &key));
+    let _ = std::fs::remove_file(&archive);
+    result?;
     println!(
         "Installed NER model {} in {}.",
         installed_version(&target),
@@ -166,24 +183,31 @@ fn check_for_newer(installed: Option<&str>) -> anyhow::Result<()> {
     use crate::update::{agent, list_releases};
 
     let releases = list_releases(&agent())?;
-    let Some((latest, _)) = latest_package(&releases) else {
-        println!("No model package is published yet.");
-        return Ok(());
-    };
-    match installed {
-        None => println!("NER model {latest} is available; install it with `nemo model install`."),
-        Some(current) if is_older(current, latest) => println!(
-            "A newer NER model is available: {current} → {latest}. \
-             Run `nemo model install` to install it."
-        ),
-        Some(_) => println!("The NER model is up to date."),
-    }
+    let latest = latest_package(&releases).map(|(version, _)| version);
+    println!("{}", availability(installed, latest));
     Ok(())
 }
 
 #[cfg(not(feature = "updater"))]
 fn check_for_newer(_installed: Option<&str>) -> anyhow::Result<()> {
     bail!("this build cannot check for new models; see {RELEASES_URL}")
+}
+
+/// What `status --check` says, given the installed version and the newest
+/// published package.
+#[cfg_attr(not(feature = "updater"), allow(dead_code))]
+fn availability(installed: Option<&str>, latest: Option<u64>) -> String {
+    match (installed, latest) {
+        (_, None) => "No model package is published yet.".to_owned(),
+        (None, Some(latest)) => {
+            format!("NER model {latest} is available; install it with `nemo model install`.")
+        }
+        (Some(current), Some(latest)) if is_older(current, latest) => format!(
+            "A newer NER model is available: {current} → {latest}. \
+             Run `nemo model install` to install it."
+        ),
+        (Some(_), Some(_)) => "The NER model is up to date.".to_owned(),
+    }
 }
 
 /// Whether the installed `current` version is older than package `latest`.
@@ -197,6 +221,7 @@ fn is_older(current: &str, latest: u64) -> bool {
 
 fn remove_installed() -> anyhow::Result<()> {
     let dir = model_dir()?;
+    sweep_temporaries(&dir);
     match std::fs::symlink_metadata(&dir) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             println!("No NER model is installed.");
@@ -277,12 +302,122 @@ fn latest_package(releases: &[crate::update::Release]) -> Option<(u64, &crate::u
 /// Debug builds (the test suite) accept another key from
 /// `NEMO_TEST_RELEASE_PUBLIC_KEY`, so the tests can sign fake packages.
 /// Release builds compile this out and always use the built-in key.
-fn public_key() -> String {
+fn public_key() -> anyhow::Result<String> {
     #[cfg(debug_assertions)]
     if let Some(key) = std::env::var_os("NEMO_TEST_RELEASE_PUBLIC_KEY") {
-        return key.to_string_lossy().into_owned();
+        return Ok(key.to_string_lossy().into_owned());
     }
-    env!("NEMO_RELEASE_PUBLIC_KEY").to_owned()
+    let key = env!("NEMO_RELEASE_PUBLIC_KEY");
+    if key.is_empty() {
+        return Err(no_key());
+    }
+    Ok(key.to_owned())
+}
+
+fn no_key() -> anyhow::Error {
+    anyhow!(
+        "this build has no release signing key, so it cannot verify model packages; \
+         use an official build from {RELEASES_URL}"
+    )
+}
+
+/// Creates the directory that holds the model directory and clears what
+/// interrupted runs left in it.
+fn prepare_parent(target: &Path) -> anyhow::Result<()> {
+    let parent = target
+        .parent()
+        .ok_or_else(|| anyhow!("invalid model directory {}", target.display()))?;
+    std::fs::create_dir_all(parent).with_context(|| {
+        format!(
+            "cannot create {} (do you have permission?)",
+            parent.display()
+        )
+    })?;
+    sweep_temporaries(target);
+    Ok(())
+}
+
+/// Removes the temporary entries next to `target` that other (interrupted)
+/// runs left behind; this run's own entries are kept. If an install was cut
+/// between its two renames, so `target` is missing and the previous model is
+/// still aside, that model is put back first. Best effort: errors are ignored.
+fn sweep_temporaries(target: &Path) {
+    let (Some(parent), Some(name)) = (target.parent(), target.file_name()) else {
+        return;
+    };
+    let prefix = format!(".{}-", name.to_string_lossy());
+    let own = std::process::id().to_string();
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    let mut previous = Vec::new();
+    let mut stale = Vec::new();
+    for entry in entries.flatten() {
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        let Some(rest) = file_name.strip_prefix(&prefix) else {
+            continue;
+        };
+        for purpose in TEMPORARY_PURPOSES {
+            let Some(pid) = rest
+                .strip_prefix(purpose)
+                .and_then(|rest| rest.strip_prefix('-'))
+            else {
+                continue;
+            };
+            if pid.is_empty() || !pid.bytes().all(|b| b.is_ascii_digit()) || pid == own {
+                continue;
+            }
+            if *purpose == "previous" {
+                previous.push(entry.path());
+            } else {
+                stale.push(entry.path());
+            }
+        }
+    }
+    let target_missing = std::fs::symlink_metadata(target)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+    if target_missing {
+        let newest = previous
+            .iter()
+            .enumerate()
+            .filter_map(|(index, path)| {
+                Some((index, std::fs::metadata(path).ok()?.modified().ok()?))
+            })
+            .max_by_key(|(_, modified)| *modified)
+            .map(|(index, _)| index);
+        if let Some(index) = newest
+            && std::fs::rename(&previous[index], target).is_ok()
+        {
+            previous.remove(index);
+        }
+    }
+    for path in stale.into_iter().chain(previous) {
+        let is_dir = std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_dir());
+        let _ = if is_dir {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+    }
+}
+
+/// Copies `from` to `to`, refusing files larger than `limit` bytes.
+fn copy_limited(from: &Path, to: &Path, limit: u64) -> anyhow::Result<()> {
+    let file = File::open(from).with_context(|| format!("cannot open {}", from.display()))?;
+    let length = file
+        .metadata()
+        .with_context(|| format!("cannot read {}", from.display()))?
+        .len();
+    if length > limit {
+        bail!("the package is larger than expected ({length} bytes, at most {limit})");
+    }
+    let mut output = File::create(to).with_context(|| format!("cannot create {}", to.display()))?;
+    let copied = std::io::copy(&mut file.take(limit + 1), &mut output)
+        .with_context(|| format!("cannot copy {}", from.display()))?;
+    if copied > limit {
+        bail!("the package is larger than expected");
+    }
+    Ok(())
 }
 
 fn read_limited(path: &Path, limit: u64, what: &str) -> anyhow::Result<Vec<u8>> {
@@ -314,21 +449,21 @@ fn installed_version(dir: &Path) -> String {
 /// Verifies package `version` and installs it into `target`, replacing the
 /// model there only once every check has passed.
 fn install_package(
-    archive: &[u8],
+    archive: &Path,
     signature: &[u8],
     version: u64,
     target: &Path,
     public_key: &str,
 ) -> anyhow::Result<()> {
     if public_key.is_empty() {
-        bail!(
-            "this build has no release signing key, so it cannot verify model packages; \
-             use an official build from {RELEASES_URL}"
-        );
+        return Err(no_key());
     }
     let signature =
         std::str::from_utf8(signature).map_err(|_| anyhow!("the signature file is not text"))?;
-    verify_signature(archive, signature, public_key, &signed_comment(version)).map_err(
+    let reader = BufReader::new(
+        File::open(archive).with_context(|| format!("cannot read {}", archive.display()))?,
+    );
+    verify_signature_reader(reader, signature, public_key, &signed_comment(version)).map_err(
         |error| {
             anyhow!(match error {
                 SignatureError::InvalidKey => "the embedded release key is invalid",
@@ -337,6 +472,7 @@ fn install_package(
                     "the model signature does not match; nothing was installed",
                 SignatureError::OtherRelease =>
                     "the signature belongs to another model package; nothing was installed",
+                SignatureError::Unreadable => "cannot read the package",
             })
         },
     )?;
@@ -384,19 +520,22 @@ fn sibling(dir: &Path, purpose: &str) -> anyhow::Result<PathBuf> {
 /// plain files into `dir`. Entries may sit at the top of the archive or
 /// inside one top-level directory; anything else (links, devices, deeper
 /// paths, `..`) is refused. Never writes more than `limit` bytes.
-fn unpack(archive: &[u8], tar_path: &Path, dir: &Path, limit: u64) -> anyhow::Result<()> {
+fn unpack(archive: &Path, tar_path: &Path, dir: &Path, limit: u64) -> anyhow::Result<()> {
+    let mut archive = BufReader::new(
+        File::open(archive).with_context(|| format!("cannot read {}", archive.display()))?,
+    );
     let tar_file =
         File::create(tar_path).with_context(|| format!("cannot create {}", tar_path.display()))?;
     let too_large =
         || anyhow!("the package unpacks to more than {limit} bytes; nothing was installed");
     let mut tar_writer = LimitedWriter::new(BufWriter::new(tar_file), limit);
-    let decompressed = lzma_rs::xz_decompress(&mut std::io::Cursor::new(archive), &mut tar_writer);
+    let decompressed = lzma_rs::xz_decompress(&mut archive, &mut tar_writer);
     if tar_writer.exceeded() {
         return Err(too_large());
     }
     decompressed.map_err(|error| match error {
         lzma_rs::error::Error::IoError(error) => {
-            anyhow!(error).context(format!("cannot write {}", tar_path.display()))
+            anyhow!(error).context("cannot unpack the package")
         }
         _ => anyhow!("the package is not a valid .tar.xz"),
     })?;
@@ -558,6 +697,14 @@ mod tests {
         }
     }
 
+    /// `bytes` written to a file in a directory of its own.
+    fn input_file(bytes: &[u8]) -> (TempDir, PathBuf) {
+        let temp = TempDir::new();
+        let path = temp.0.join("nemo-ner-1.tar.xz");
+        std::fs::write(&path, bytes).expect("input");
+        (temp, path)
+    }
+
     fn sha256(data: &[u8]) -> String {
         format!("{:x}", Sha256::digest(data))
     }
@@ -680,6 +827,99 @@ mod tests {
         assert!(is_older("beta", 2));
     }
 
+    #[test]
+    fn the_check_reports_what_is_available() {
+        assert_eq!(
+            availability(None, None),
+            "No model package is published yet."
+        );
+        assert_eq!(
+            availability(Some("1"), None),
+            "No model package is published yet."
+        );
+        assert_eq!(
+            availability(None, Some(2)),
+            "NER model 2 is available; install it with `nemo model install`."
+        );
+        assert_eq!(
+            availability(Some("1"), Some(2)),
+            "A newer NER model is available: 1 → 2. Run `nemo model install` to install it."
+        );
+        assert_eq!(
+            availability(Some("2"), Some(2)),
+            "The NER model is up to date."
+        );
+        assert_eq!(
+            availability(Some("3"), Some(2)),
+            "The NER model is up to date."
+        );
+    }
+
+    #[test]
+    fn leftovers_of_other_runs_are_swept() {
+        let temp = TempDir::new();
+        let target = temp.0.join("ner");
+        let own = std::process::id();
+        let other = own + 1;
+        for name in [
+            format!(".ner-install-{other}"),
+            format!(".ner-remove-{other}"),
+            format!(".ner-install-{own}"),
+            "unrelated".to_owned(),
+        ] {
+            std::fs::create_dir(temp.0.join(name)).expect("dir");
+        }
+        for name in [
+            format!(".ner-package.tar-{other}"),
+            format!(".ner-download-{other}"),
+            ".ner-install-notapid".to_owned(),
+        ] {
+            std::fs::write(temp.0.join(name), b"x").expect("file");
+        }
+        // An install cut between its renames: the old model is aside.
+        let aside = temp.0.join(format!(".ner-previous-{other}"));
+        std::fs::create_dir(&aside).expect("aside");
+        std::fs::write(aside.join("manifest.json"), b"{}").expect("manifest");
+
+        sweep_temporaries(&target);
+
+        let mut names: Vec<String> = std::fs::read_dir(&temp.0)
+            .expect("dir")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                format!(".ner-install-{own}"),
+                ".ner-install-notapid".to_owned(),
+                "ner".to_owned(),
+                "unrelated".to_owned(),
+            ]
+        );
+        assert!(target.join("manifest.json").is_file());
+    }
+
+    #[test]
+    fn a_previous_model_aside_is_dropped_when_a_model_is_installed() {
+        let temp = TempDir::new();
+        let target = temp.0.join("ner");
+        std::fs::create_dir(&target).expect("target");
+        let aside = temp
+            .0
+            .join(format!(".ner-previous-{}", std::process::id() + 1));
+        std::fs::create_dir(&aside).expect("aside");
+        sweep_temporaries(&target);
+        assert!(target.is_dir());
+        assert!(!aside.exists());
+    }
+
     #[cfg(feature = "updater")]
     #[test]
     fn the_newest_complete_published_package_is_chosen() {
@@ -742,7 +982,8 @@ mod tests {
         for version in [1, 2] {
             let archive = package(&package_files(&version.to_string()), "nemo-ner/");
             let signature = sign(&keys, &archive, &signed_comment(version));
-            install_package(&archive, &signature, version, &target, &key).expect("installs");
+            let (_input, path) = input_file(&archive);
+            install_package(&path, &signature, version, &target, &key).expect("installs");
             let manifest = Manifest::read(&target).expect("installed");
             assert_eq!(manifest.version(), version.to_string());
         }
@@ -762,7 +1003,7 @@ mod tests {
         let target = temp.0.join("ner");
         let good = package(&package_files("1"), "");
         install_package(
-            &good,
+            &input_file(&good).1,
             &sign(&keys, &good, &signed_comment(1)),
             1,
             &target,
@@ -773,7 +1014,7 @@ mod tests {
         files[1].1 = b"invented onnx bytez".to_vec(); // same size, other hash
         let bad = package(&files, "");
         let err = install_package(
-            &bad,
+            &input_file(&bad).1,
             &sign(&keys, &bad, &signed_comment(2)),
             2,
             &target,
@@ -788,7 +1029,8 @@ mod tests {
     #[test]
     fn a_build_without_a_key_refuses_to_install() {
         let temp = TempDir::new();
-        let err = install_package(b"x", b"sig", 1, &temp.0.join("ner"), "").expect_err("refused");
+        let err = install_package(Path::new("missing"), b"sig", 1, &temp.0.join("ner"), "")
+            .expect_err("refused");
         assert!(err.to_string().contains("no release signing key"), "{err}");
     }
 
@@ -796,7 +1038,12 @@ mod tests {
         let temp = TempDir::new();
         let dir = temp.0.join("out");
         std::fs::create_dir(&dir).expect("out");
-        unpack(&tar_xz(entries), &temp.0.join("p.tar"), &dir, 1024 * 1024)?;
+        unpack(
+            &input_file(&tar_xz(entries)).1,
+            &temp.0.join("p.tar"),
+            &dir,
+            1024 * 1024,
+        )?;
         Ok(temp)
     }
 
@@ -817,7 +1064,13 @@ mod tests {
             .expect("link");
         let archive = xz(&tar.into_inner().expect("tar"));
         let temp = TempDir::new();
-        let err = unpack(&archive, &temp.0.join("p.tar"), &temp.0, 1 << 20).expect_err("refused");
+        let err = unpack(
+            &input_file(&archive).1,
+            &temp.0.join("p.tar"),
+            &temp.0,
+            1 << 20,
+        )
+        .expect_err("refused");
         assert!(err.to_string().contains("not a plain file"), "{err}");
 
         // `tar::Builder` refuses `..`, so the path is written into the header.
@@ -832,7 +1085,13 @@ mod tests {
         let temp = TempDir::new();
         let out = temp.0.join("out");
         std::fs::create_dir(&out).expect("out");
-        let err = unpack(&xz(&bytes), &temp.0.join("p.tar"), &out, 1 << 20).expect_err("refused");
+        let err = unpack(
+            &input_file(&xz(&bytes)).1,
+            &temp.0.join("p.tar"),
+            &out,
+            1 << 20,
+        )
+        .expect_err("refused");
         assert!(err.to_string().contains("outside"), "{err}");
         assert!(!temp.0.join("evil.tx").exists());
     }
@@ -841,7 +1100,13 @@ mod tests {
     fn unpacking_is_bounded() {
         let temp = TempDir::new();
         let archive = tar_xz(&[("model.onnx", &[0u8; 4096])]);
-        let err = unpack(&archive, &temp.0.join("p.tar"), &temp.0, 2048).expect_err("refused");
+        let err = unpack(
+            &input_file(&archive).1,
+            &temp.0.join("p.tar"),
+            &temp.0,
+            2048,
+        )
+        .expect_err("refused");
         assert!(err.to_string().contains("more than 2048 bytes"), "{err}");
     }
 

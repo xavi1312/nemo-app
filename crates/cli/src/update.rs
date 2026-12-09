@@ -32,9 +32,19 @@ const MAX_ARCHIVE_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_BINARY_BYTES: u64 = 200 * 1024 * 1024;
 /// Largest release metadata response accepted.
 const MAX_METADATA_BYTES: u64 = 1024 * 1024;
-/// Largest release list response accepted (100 releases with their assets).
+/// Largest release list page accepted (100 releases with their assets).
 #[cfg(feature = "ner")]
 const MAX_RELEASE_LIST_BYTES: u64 = 16 * 1024 * 1024;
+/// Releases per page of the release list, the most GitHub allows.
+#[cfg(feature = "ner")]
+const RELEASES_PER_PAGE: usize = 100;
+/// Pages of the release list read at most (1,000 releases).
+#[cfg(feature = "ner")]
+const MAX_RELEASE_PAGES: usize = 10;
+/// Longest wait for more data during a large download. A slow but steady
+/// download never hits it; a stalled one fails instead of hanging.
+#[cfg(feature = "ner")]
+const STALL_TIMEOUT: Duration = Duration::from_secs(120);
 /// Time allowed to open a connection.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Time allowed for a whole request, long enough for a slow archive download.
@@ -189,6 +199,7 @@ fn verify(
                 "the release signature does not match; the download was not installed",
             SignatureError::OtherRelease =>
                 "the signature belongs to another release; the download was not installed",
+            SignatureError::Unreadable => "cannot read the download",
         })
     })
 }
@@ -310,24 +321,70 @@ fn latest_release(agent: &ureq::Agent) -> anyhow::Result<Release> {
     serde_json::from_slice(&body).context("unexpected response from GitHub")
 }
 
-/// The 100 most recent releases of the repository (the CLI and the model
-/// packages share it), newest first.
+/// The releases of the repository (the CLI and the model packages share
+/// it), newest first, following the pages of the list up to 1,000 releases.
 #[cfg(feature = "ner")]
 pub(crate) fn list_releases(agent: &ureq::Agent) -> anyhow::Result<Vec<Release>> {
-    let url = format!("https://api.github.com/repos/{REPOSITORY}/releases?per_page=100");
-    let body = download(agent, &url, MAX_RELEASE_LIST_BYTES).context("cannot list the releases")?;
-    serde_json::from_slice(&body).context("unexpected response from GitHub")
+    let mut releases = Vec::new();
+    for page in 1..=MAX_RELEASE_PAGES {
+        let url = format!(
+            "https://api.github.com/repos/{REPOSITORY}/releases?per_page={RELEASES_PER_PAGE}&page={page}"
+        );
+        let body =
+            download(agent, &url, MAX_RELEASE_LIST_BYTES).context("cannot list the releases")?;
+        let batch: Vec<Release> =
+            serde_json::from_slice(&body).context("unexpected response from GitHub")?;
+        let last = batch.len() < RELEASES_PER_PAGE;
+        releases.extend(batch);
+        if last {
+            break;
+        }
+    }
+    Ok(releases)
+}
+
+/// An agent for downloads too large for a fixed overall deadline (the NER
+/// model): it gives up only when the connection stalls.
+#[cfg(feature = "ner")]
+pub(crate) fn large_download_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_per_read(Some(STALL_TIMEOUT))
+        .user_agent(concat!("nemo/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
+}
+
+/// Downloads `url` over HTTPS straight into the file `path`, refusing bodies
+/// larger than `limit` bytes.
+#[cfg(feature = "ner")]
+pub(crate) fn download_to_file(
+    agent: &ureq::Agent,
+    url: &str,
+    limit: u64,
+    path: &Path,
+) -> anyhow::Result<()> {
+    let mut response = get(agent, url)?;
+    let file =
+        std::fs::File::create(path).with_context(|| format!("cannot create {}", path.display()))?;
+    let mut file = std::io::BufWriter::new(file);
+    let copied = std::io::copy(
+        &mut response.body_mut().as_reader().take(limit + 1),
+        &mut file,
+    )
+    .with_context(|| format!("cannot download {url}"))?;
+    if copied > limit {
+        bail!("the download from {url} is larger than expected");
+    }
+    file.into_inner()
+        .map_err(|error| error.into_error())
+        .with_context(|| format!("cannot write {}", path.display()))?;
+    Ok(())
 }
 
 /// Downloads `url` over HTTPS, refusing bodies larger than `limit` bytes.
 pub(crate) fn download(agent: &ureq::Agent, url: &str, limit: u64) -> anyhow::Result<Vec<u8>> {
-    if !url.starts_with("https://") {
-        bail!("refusing to download over an insecure connection");
-    }
-    let mut response = agent
-        .get(url)
-        .call()
-        .with_context(|| format!("cannot download {url}"))?;
+    let mut response = get(agent, url)?;
     let mut bytes = Vec::new();
     response
         .body_mut()
@@ -339,6 +396,17 @@ pub(crate) fn download(agent: &ureq::Agent, url: &str, limit: u64) -> anyhow::Re
         bail!("the download from {url} is larger than expected");
     }
     Ok(bytes)
+}
+
+/// Starts a GET request, refusing anything but HTTPS.
+fn get(agent: &ureq::Agent, url: &str) -> anyhow::Result<ureq::http::Response<ureq::Body>> {
+    if !url.starts_with("https://") {
+        bail!("refusing to download over an insecure connection");
+    }
+    agent
+        .get(url)
+        .call()
+        .with_context(|| format!("cannot download {url}"))
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 //! Nothing here opens a network connection, so `nemo model install --from`
 //! can use it in builds without the `updater` feature.
 
-use std::io::Write;
+use std::io::{Read, Write};
 
 /// Largest signature file accepted.
 pub const MAX_SIGNATURE_BYTES: u64 = 8 * 1024;
@@ -20,6 +20,8 @@ pub enum SignatureError {
     Mismatch,
     /// The signature is valid but its trusted comment names another package.
     OtherRelease,
+    /// The signed data could not be read.
+    Unreadable,
 }
 
 /// Checks `data` against a minisign signature made with `public_key_base64`
@@ -27,8 +29,22 @@ pub enum SignatureError {
 ///
 /// The trusted comment binds a signature to one release and one file, so a
 /// validly signed older package cannot be passed off as another one.
+// Only `nemo update`, which needs the `updater` feature, checks bytes in memory.
+#[cfg_attr(not(feature = "updater"), allow(dead_code))]
 pub fn verify_signature(
     data: &[u8],
+    signature: &str,
+    public_key_base64: &str,
+    expected_comment: &str,
+) -> Result<(), SignatureError> {
+    verify_signature_reader(data, signature, public_key_base64, expected_comment)
+}
+
+/// Like [`verify_signature`], reading the signed data from `reader` so a
+/// large package never has to be held in memory. Only prehashed signatures
+/// (the minisign default) are accepted.
+pub fn verify_signature_reader(
+    mut reader: impl Read,
     signature: &str,
     public_key_base64: &str,
     expected_comment: &str,
@@ -37,8 +53,19 @@ pub fn verify_signature(
         .map_err(|_| SignatureError::InvalidKey)?;
     let signature =
         minisign_verify::Signature::decode(signature).map_err(|_| SignatureError::Malformed)?;
-    key.verify(data, &signature, false)
+    let mut verifier = key
+        .verify_stream(&signature)
         .map_err(|_| SignatureError::Mismatch)?;
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => verifier.update(&buffer[..read]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(SignatureError::Unreadable),
+        }
+    }
+    verifier.finalize().map_err(|_| SignatureError::Mismatch)?;
     // The trusted comment is covered by the signature verified above.
     if signature.trusted_comment() != expected_comment {
         return Err(SignatureError::OtherRelease);

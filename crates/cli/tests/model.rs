@@ -1,7 +1,10 @@
 //! End-to-end tests of `nemo model`, running the real binary with packages
 //! built and signed here with a throwaway key. Every value is invented, and
 //! nothing connects to the network.
-#![cfg(feature = "ner")]
+//!
+//! The throwaway key reaches nemo through `NEMO_TEST_RELEASE_PUBLIC_KEY`,
+//! which only debug builds read, so these tests do not run with `--release`.
+#![cfg(all(feature = "ner", debug_assertions))]
 // Test helpers may panic: a failed expectation is a failed test.
 #![allow(clippy::expect_used)]
 
@@ -375,6 +378,27 @@ fn a_package_needs_its_signature_and_its_published_name() {
         "{}",
         stderr(&output)
     );
+    assert_nothing_installed(&sandbox);
+}
+
+#[test]
+fn leftovers_of_an_interrupted_install_are_cleared() {
+    let sandbox = Sandbox::new();
+    let models = sandbox.model_dir().parent().expect("models").to_path_buf();
+    // PID 1 is never the nemo process under test.
+    fs::create_dir_all(models.join(".ner-install-1")).expect("staging");
+    fs::write(models.join(".ner-install-1/model.onnx"), b"partial").expect("partial");
+    fs::write(models.join(".ner-package.tar-1"), b"partial").expect("tar");
+    let file = sandbox.write_package("nemo-ner-1.tar.xz", &package(1), &comment(1));
+    assert_eq!(code(&sandbox.install_from(&file)), 0);
+    let left: Vec<_> = fs::read_dir(&models)
+        .expect("models")
+        .map(|entry| entry.expect("entry").file_name())
+        .collect();
+    assert_eq!(left, ["ner"]);
+
+    fs::write(models.join(".ner-download-1"), b"partial").expect("download");
+    assert_eq!(code(&sandbox.nemo(&["model", "remove"])), 0);
     assert_nothing_installed(&sandbox);
 }
 
