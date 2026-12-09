@@ -31,6 +31,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the GUI build dependencies
+        # Slint finds fonts through fontconfig and reads the keyboard layout
+        # through xkbcommon; their headers are not on the Linux runner.
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev
       - name: Format
         run: cargo fmt --all --check
       - name: Lint

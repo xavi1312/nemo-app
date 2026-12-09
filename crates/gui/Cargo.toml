@@ -13,6 +13,10 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+# Not packaged by cargo-dist yet: releases ship only the CLI.
+[package.metadata.dist]
+dist = false
+
 [dependencies]
 nemo-core = { path = "../core" }
 nemo-host = { path = "../host" }
