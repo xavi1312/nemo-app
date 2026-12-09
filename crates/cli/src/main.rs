@@ -6,6 +6,7 @@ mod model;
 #[cfg(any(feature = "ner", feature = "ocr"))]
 mod model_dir;
 mod ner;
+mod ocr;
 #[cfg(any(feature = "ner", feature = "ocr", feature = "updater"))]
 mod package;
 mod password;
@@ -53,7 +54,12 @@ enum Command {
     },
     /// Extract one PDF in an isolated process (used internally).
     #[command(name = "extract-worker", hide = true)]
-    ExtractWorker { path: PathBuf },
+    ExtractWorker {
+        path: PathBuf,
+        /// Directory of the installed OCR model, to read the pages without text.
+        #[arg(long, value_name = "DIR")]
+        ocr_model: Option<PathBuf>,
+    },
 }
 
 /// A model `nemo model` manages.
@@ -126,6 +132,9 @@ pub struct ProcessArgs {
     /// Do not use the installed NER model: detect with the rules only.
     #[arg(long)]
     pub no_ner: bool,
+    /// Do not use the installed OCR model: scanned PDFs need OCR and images are skipped.
+    #[arg(long)]
+    pub no_ocr: bool,
 }
 
 #[derive(Debug, Args)]
@@ -171,7 +180,7 @@ fn main() -> ExitCode {
             install_panic_hook();
             run_model(command)
         }
-        Command::ExtractWorker { path } => worker::serve(&path),
+        Command::ExtractWorker { path, ocr_model } => worker::serve(&path, ocr_model.as_deref()),
     }
 }
 

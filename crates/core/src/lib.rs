@@ -28,7 +28,11 @@ pub use age::secrecy::SecretString;
 pub use detect::{
     Category, Confidence, DetectError, Detector, Hit, NAME_THRESHOLD, RuleSet, resolve_overlaps,
 };
-pub use extract::{ExtractError, Extracted, Format, decode_text, extract_bytes, extract_file};
+pub use extract::{
+    ExtractError, Extracted, Format, IMAGE_WITHOUT_OCR, decode_text, extract_bytes, extract_file,
+};
+#[cfg(feature = "ocr")]
+pub use extract::{extract_bytes_ocr, extract_file_ocr};
 pub use map_file::{LoadedMap, MapError, load_map, save_map};
 pub use plan::{
     Plan, PlanError, PlannedFile, REPORT_FILE, collect_files, plan, relative_to, resolve_path,

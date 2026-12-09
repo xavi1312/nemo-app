@@ -83,6 +83,23 @@ impl Sandbox {
         };
         data.join("nemo").join("models").join("ner")
     }
+
+    /// Where `nemo` looks for the OCR model with the environment of [`Self::nemo`].
+    #[cfg(feature = "ocr")]
+    fn ocr_model_dir(&self) -> PathBuf {
+        self.model_dir_of("ocr")
+    }
+
+    #[cfg(feature = "ocr")]
+    fn model_dir_of(&self, name: &str) -> PathBuf {
+        let data = self.path("userdata");
+        let data = if cfg!(target_os = "macos") {
+            data.join("Library").join("Application Support")
+        } else {
+            data
+        };
+        data.join("nemo").join("models").join(name)
+    }
 }
 
 impl Drop for Sandbox {
@@ -137,11 +154,12 @@ fn processing_the_fixtures_matches_the_snapshot() {
         ));
     }
     // The date and the version change on every run and every release; the
-    // NER line depends on the build (its values have their own tests).
+    // NER and OCR lines depend on the build (their values have their own tests).
     let filters = vec![
         (r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC", "[DATE]"),
         (r"Version: \d+\.\d+\.\d+\S*", "Version: [VERSION]"),
         (r"NER: .*", "NER: [STATE]"),
+        (r"OCR: .*", "OCR: [STATE]"),
     ];
     insta::with_settings!({filters => filters}, {
         insta::assert_snapshot!(combined);
@@ -553,4 +571,336 @@ fn with_the_real_model_ner_is_on_and_finds_people() {
         "Ayer por la tarde, la abogada [PERSON_01] presentó el recurso.\n"
     );
     assert!(s.read("anon/report.md").contains("\n- NER: on (model "));
+}
+
+// --- OCR activation ---------------------------------------------------------
+
+/// Lines on stderr that suggest installing the OCR model.
+fn ocr_hint_lines(output: &Output) -> usize {
+    stderr(output)
+        .lines()
+        .filter(|line| line.contains("nemo model install ocr"))
+        .count()
+}
+
+/// Writes an installed OCR model with a valid manifest whose files are not a
+/// real model: it passes the cheap checks and fails when loaded.
+#[cfg(feature = "ocr")]
+fn install_fake_ocr_model(s: &Sandbox, version: &str) {
+    let dir = s.ocr_model_dir();
+    fs::create_dir_all(&dir).expect("model dir");
+    let hash = "0".repeat(64);
+    let mut files = Vec::new();
+    for name in ["det.onnx", "rec.onnx", "dict.txt"] {
+        let content = b"not a model";
+        fs::write(dir.join(name), content).expect("model file");
+        files.push(format!(
+            r#""{name}": {{"sha256": "{hash}", "size": {}}}"#,
+            content.len()
+        ));
+    }
+    let manifest = format!(
+        r#"{{"format": 1, "model": "ocr", "version": "{version}",
+            "source": "Invented test model", "license": "Invented-1.0",
+            "files": {{{}}}}}"#,
+        files.join(", ")
+    );
+    fs::write(dir.join("manifest.json"), manifest).expect("manifest");
+}
+
+#[test]
+fn images_are_skipped_without_ocr_and_do_not_change_the_exit_code() {
+    let s = Sandbox::new();
+    s.write("docs/notes.txt", b"Nothing here.");
+    for name in ["a.png", "b.jpg", "c.jpeg", "d.tif", "e.tiff"] {
+        s.write(&format!("docs/{name}"), b"not an image");
+    }
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    let report = s.read("anon/report.md");
+    for name in ["a.png", "b.jpg", "c.jpeg", "d.tif", "e.tiff"] {
+        assert!(
+            report.contains(&format!("- docs/{name}: image (OCR not available)\n")),
+            "{report}"
+        );
+    }
+    // Only the text file and the report were written.
+    let mut written: Vec<String> = fs::read_dir(s.path("anon"))
+        .expect("output dir")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    written.sort();
+    assert_eq!(written, ["notes.md", "report.md"]);
+    #[cfg(feature = "ocr")]
+    assert_eq!(ocr_hint_lines(&out), 1, "stderr: {}", stderr(&out));
+}
+
+#[test]
+fn without_a_model_the_header_says_ocr_is_off() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Nothing here.");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    let report = s.read("anon/report.md");
+    #[cfg(feature = "ocr")]
+    assert!(
+        report.contains("\n- OCR: off (no model installed)\n"),
+        "{report}"
+    );
+    #[cfg(not(feature = "ocr"))]
+    assert!(
+        report.contains("\n- OCR: off (not available on this platform)\n"),
+        "{report}"
+    );
+    // Nothing needed OCR, so no hint, and the OCR sections stay out of the report.
+    assert_eq!(ocr_hint_lines(&out), 0, "stderr: {}", stderr(&out));
+    assert!(!report.contains("Read with OCR"), "{report}");
+    assert!(!report.contains("Files read with OCR"), "{report}");
+}
+
+#[test]
+fn no_ocr_turns_it_off_and_is_listed_in_the_options() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Nothing here.");
+    s.write("docs/a.png", b"not an image");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon", "--no-ocr"]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    let report = s.read("anon/report.md");
+    assert!(report.contains("\n- OCR: off (--no-ocr)\n"), "{report}");
+    assert!(report.contains("- Options: --no-ocr\n"), "{report}");
+    assert!(
+        report.contains("docs/a.png: image (OCR not available)"),
+        "{report}"
+    );
+    assert_eq!(ocr_hint_lines(&out), 0, "stderr: {}", stderr(&out));
+}
+
+#[test]
+fn a_pdf_without_text_still_needs_ocr_with_exit_code_2_when_ocr_is_off() {
+    let s = Sandbox::new();
+    s.write("docs/escaneo.pdf", &pdf(&[]));
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon", "--no-ocr"]);
+    assert_eq!(code(&out), 2, "stderr: {}", stderr(&out));
+    assert_eq!(ocr_hint_lines(&out), 0, "stderr: {}", stderr(&out));
+    let report = s.read("anon/report.md");
+    assert!(
+        report.contains("| docs/escaneo.pdf |  | needs OCR |"),
+        "{report}"
+    );
+    assert!(!s.path("anon/escaneo.md").exists());
+
+    // Without the flag and without a model it is the same, plus one hint.
+    let s = Sandbox::new();
+    s.write("docs/escaneo.pdf", &pdf(&[]));
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 2, "stderr: {}", stderr(&out));
+    #[cfg(feature = "ocr")]
+    assert_eq!(ocr_hint_lines(&out), 1, "stderr: {}", stderr(&out));
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_damaged_ocr_model_aborts_with_code_1_and_writes_nothing() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Nothing here.");
+    fs::create_dir_all(s.ocr_model_dir()).expect("model dir");
+    fs::write(s.ocr_model_dir().join("manifest.json"), "{").expect("manifest");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 1, "stderr: {}", stderr(&out));
+    let err = stderr(&out);
+    assert!(
+        err.contains("the OCR model is damaged or incompatible"),
+        "{err}"
+    );
+    assert!(
+        err.contains("reinstall it with `nemo model install ocr`"),
+        "{err}"
+    );
+    assert!(!s.path("anon").exists());
+
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon", "--no-ocr"]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_model_that_fails_to_load_aborts_when_an_image_needs_it() {
+    let s = Sandbox::new();
+    s.write("docs/a.png", b"not an image");
+    install_fake_ocr_model(&s, "7");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 1, "stderr: {}", stderr(&out));
+    assert!(
+        stderr(&out).contains("the OCR model is damaged or incompatible"),
+        "stderr: {}",
+        stderr(&out)
+    );
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn the_ocr_model_is_not_loaded_when_nothing_can_need_it() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Nothing here.");
+    install_fake_ocr_model(&s, "7");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    // Loading the fake model would exit with 1.
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    let report = s.read("anon/report.md");
+    assert!(report.contains("\n- OCR: on (model 7)\n"), "{report}");
+    assert!(report.contains("| Read with OCR | 0 |"), "{report}");
+    assert!(
+        report.contains("### Files read with OCR\n\nNone.\n"),
+        "{report}"
+    );
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_pdf_with_text_does_not_load_the_ocr_model() {
+    let s = Sandbox::new();
+    s.write("docs/carta.pdf", &pdf(&["Paciente: Laura Garcia"]));
+    install_fake_ocr_model(&s, "7");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    assert!(s.read("anon/carta.md").contains("[PERSON_01]"));
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_scanned_pdf_with_a_model_that_cannot_load_fails_only_that_file() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Nothing here.");
+    s.write("docs/escaneo.pdf", &pdf(&[]));
+    install_fake_ocr_model(&s, "7");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 2, "stderr: {}", stderr(&out));
+    let report = s.read("anon/report.md");
+    assert!(
+        report.contains("docs/escaneo.pdf: cannot load the OCR model"),
+        "{report}"
+    );
+    assert!(s.path("anon/a.md").exists());
+}
+
+#[test]
+fn process_help_lists_no_ocr() {
+    let out = Sandbox::new().nemo(&["process", "--help"]);
+    assert_eq!(code(&out), 0);
+    let help = String::from_utf8_lossy(&out.stdout);
+    assert!(help.contains("--no-ocr"), "{help}");
+}
+
+/// A one-page PDF that is a full-page JPEG, like a scanner makes.
+#[cfg(feature = "ocr")]
+fn scanned_pdf(jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let (w_pt, h_pt) = (
+        f64::from(width) * 72.0 / 300.0,
+        f64::from(height) * 72.0 / 300.0,
+    );
+    let content = format!("q {w_pt} 0 0 {h_pt} 0 0 cm /Im0 Do Q");
+    let mut image = format!(
+        "<< /Type /XObject /Subtype /Image /Width {width} /Height {height} \
+         /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
+        jpeg.len()
+    )
+    .into_bytes();
+    image.extend_from_slice(jpeg);
+    image.extend_from_slice(b"\nendstream");
+    let objects: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w_pt} {h_pt}] /Contents 4 0 R \
+             /Resources << /XObject << /Im0 5 0 R >> >> >>"
+        )
+        .into_bytes(),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        )
+        .into_bytes(),
+        image,
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        out.extend_from_slice(object);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+/// With the real model, copied from `NEMO_OCR_MODEL_DIR` into the sandbox. The
+/// scan is the invented report in `crates/core/tests/fixtures/ocr/report.jpg`.
+#[cfg(feature = "ocr")]
+#[test]
+#[ignore = "needs the real model: set NEMO_OCR_MODEL_DIR"]
+fn with_the_real_model_images_and_scanned_pdfs_are_read_and_anonymized() {
+    let Some(source) = std::env::var_os("NEMO_OCR_MODEL_DIR").map(PathBuf::from) else {
+        eprintln!("skipped: NEMO_OCR_MODEL_DIR is not set");
+        return;
+    };
+    let jpeg = fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/ocr/report.jpg"),
+    )
+    .expect("fixture");
+    let s = Sandbox::new();
+    copy_dir(&source, &s.ocr_model_dir());
+    s.write("docs/informe.jpg", &jpeg);
+    s.write("docs/scan.pdf", &scanned_pdf(&jpeg, 2480, 3508));
+    s.write("docs/carta.pdf", &pdf(&["Texto normal sin datos."]));
+
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    assert_eq!(ocr_hint_lines(&out), 0, "stderr: {}", stderr(&out));
+    for name in ["informe.md", "scan.md"] {
+        let text = s.read(&format!("anon/{name}"));
+        assert!(text.contains("[DNI_01]"), "{name}: {text}");
+        assert!(text.contains("[IBAN_01]"), "{name}: {text}");
+        assert!(text.contains("[EMAIL_01]"), "{name}: {text}");
+        for value in ["12345678Z", "ES91 2100", "nuria.ferrer@example.com"] {
+            assert!(!text.contains(value), "{name} still has {value}");
+        }
+    }
+    let report = s.read("anon/report.md");
+    assert!(report.contains("\n- OCR: on (model "), "{report}");
+    assert!(
+        report.contains("| docs/informe.jpg | informe.md | ocr |"),
+        "{report}"
+    );
+    assert!(
+        report.contains("| docs/scan.pdf | scan.md | ocr |"),
+        "{report}"
+    );
+    assert!(
+        report.contains("| docs/carta.pdf | carta.md | ok |"),
+        "{report}"
+    );
+    assert!(report.contains("| Read with OCR | 2 |"), "{report}");
+    assert!(
+        report.contains("- docs/scan.pdf: 1 page read with OCR."),
+        "{report}"
+    );
+    // The recognized text never reaches the report.
+    for value in ["Puigdom", "12345678Z", "nuria", "ES91"] {
+        assert!(!report.contains(value), "report has {value}");
+    }
 }

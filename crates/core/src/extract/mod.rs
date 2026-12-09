@@ -5,6 +5,8 @@
 
 mod docx;
 mod pdf;
+#[cfg(feature = "ocr")]
+mod scan;
 mod table;
 mod text;
 mod xlsx;
@@ -26,7 +28,17 @@ pub enum Format {
     Docx,
     Xlsx,
     Pdf,
+    /// PNG, JPEG or TIFF. Only recognized when the `ocr` feature is on, and
+    /// only extracted when an OCR model is given.
+    Image,
 }
+
+/// Why an image is skipped when OCR is not available. Also the text of
+/// [`ExtractError::OcrNotAvailable`].
+pub const IMAGE_WITHOUT_OCR: &str = "image (OCR not available)";
+
+/// File extensions of the images that OCR reads.
+pub(crate) const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "tif", "tiff"];
 
 impl Format {
     /// Format for a path's extension (case-insensitive), or `None` if unsupported.
@@ -41,6 +53,8 @@ impl Format {
             "docx" => Self::Docx,
             "xlsx" => Self::Xlsx,
             "pdf" => Self::Pdf,
+            #[cfg(feature = "ocr")]
+            ext if IMAGE_EXTENSIONS.contains(&ext) => Self::Image,
             _ => return None,
         };
         Some(format)
@@ -57,6 +71,7 @@ impl Format {
             Self::Docx => "docx",
             Self::Xlsx => "xlsx",
             Self::Pdf => "pdf",
+            Self::Image => "image",
         }
     }
 }
@@ -71,6 +86,8 @@ pub struct Extracted {
     /// PDF pages or spreadsheet sheets that could not be read and were left
     /// out; the rest of the document was still extracted.
     pub skipped_parts: usize,
+    /// PDF pages (or images, or pages of a TIFF) that were read with OCR.
+    pub ocr_pages: usize,
 }
 
 /// What an extractor returns before normalization.
@@ -78,6 +95,7 @@ pub(super) struct Raw {
     pub text: String,
     pub needs_ocr: bool,
     pub skipped_parts: usize,
+    pub ocr_pages: usize,
 }
 
 impl Raw {
@@ -86,6 +104,7 @@ impl Raw {
             text,
             needs_ocr: false,
             skipped_parts: 0,
+            ocr_pages: 0,
         }
     }
 }
@@ -115,6 +134,22 @@ pub enum ExtractError {
     Aborted { reason: &'static str },
     #[error("cancelled")]
     Cancelled,
+    /// An image, and no OCR model to read it with.
+    #[error("image (OCR not available)")]
+    OcrNotAvailable,
+    /// The OCR model could not be loaded. `reason` describes the model, never
+    /// a document.
+    #[error("cannot load the OCR model ({reason})")]
+    OcrModel { reason: String },
+}
+
+#[cfg(feature = "ocr")]
+impl From<crate::ocr::OcrError> for ExtractError {
+    fn from(err: crate::ocr::OcrError) -> Self {
+        Self::OcrModel {
+            reason: err.to_string(),
+        }
+    }
 }
 
 impl From<io::Error> for ExtractError {
@@ -137,12 +172,33 @@ pub fn decode_text(bytes: &[u8]) -> String {
     text::decode(bytes)
 }
 
-/// Reads and extracts a file. The format comes from its extension.
+/// Reads and extracts a file. The format comes from its extension. Images
+/// need an OCR model, so here they fail with [`ExtractError::OcrNotAvailable`];
+/// use [`extract_file_ocr`] to read them.
 pub fn extract_file(
     path: &Path,
     cancel: &CancellationToken,
     progress: &dyn ProgressSink,
 ) -> Result<Extracted, ExtractError> {
+    let (format, bytes) = read_input(path)?;
+    extract_bytes(format, &bytes, cancel, progress)
+}
+
+/// [`extract_file`] with an OCR model: reads images, and the pages of a PDF
+/// that have no text, with it. Without a model it behaves like
+/// [`extract_file`].
+#[cfg(feature = "ocr")]
+pub fn extract_file_ocr(
+    path: &Path,
+    ocr: Option<&mut crate::ocr::Ocr>,
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
+) -> Result<Extracted, ExtractError> {
+    let (format, bytes) = read_input(path)?;
+    extract_bytes_ocr(format, &bytes, ocr, cancel, progress)
+}
+
+fn read_input(path: &Path) -> Result<(Format, Vec<u8>), ExtractError> {
     let Some(format) = Format::from_path(path) else {
         let extension = path
             .extension()
@@ -151,8 +207,7 @@ pub fn extract_file(
             .to_ascii_lowercase();
         return Err(ExtractError::Unsupported { extension });
     };
-    let bytes = std::fs::read(path)?;
-    extract_bytes(format, &bytes, cancel, progress)
+    Ok((format, std::fs::read(path)?))
 }
 
 /// Extracts a document already in memory.
@@ -170,6 +225,47 @@ pub fn extract_bytes(
     cancel: &CancellationToken,
     progress: &dyn ProgressSink,
 ) -> Result<Extracted, ExtractError> {
+    extract_inner(format, bytes, cancel, progress, OcrSlot::None)
+}
+
+/// [`extract_bytes`] with an OCR model. With `Some`, images are read with it
+/// and so are the pages of a PDF that have no text (each one emits
+/// [`ProgressEvent::OcrPage`](crate::ProgressEvent::OcrPage)); the model is
+/// loaded on first use. With `None` it is the same as [`extract_bytes`].
+#[cfg(feature = "ocr")]
+pub fn extract_bytes_ocr(
+    format: Format,
+    bytes: &[u8],
+    ocr: Option<&mut crate::ocr::Ocr>,
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
+) -> Result<Extracted, ExtractError> {
+    let ocr = ocr.map_or(OcrSlot::None, OcrSlot::Model);
+    extract_inner(format, bytes, cancel, progress, ocr)
+}
+
+/// The OCR model, when the build has OCR.
+#[cfg(feature = "ocr")]
+enum OcrSlot<'a> {
+    None,
+    Model(&'a mut crate::ocr::Ocr),
+}
+
+/// Without OCR in the build there is never a model.
+#[cfg(not(feature = "ocr"))]
+enum OcrSlot<'a> {
+    None,
+    #[allow(dead_code)]
+    Unused(std::marker::PhantomData<&'a ()>),
+}
+
+fn extract_inner(
+    format: Format,
+    bytes: &[u8],
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
+    ocr: OcrSlot<'_>,
+) -> Result<Extracted, ExtractError> {
     if cancel.is_cancelled() {
         return Err(ExtractError::Cancelled);
     }
@@ -179,11 +275,62 @@ pub fn extract_bytes(
         Format::Json => Raw::text(text::json(bytes)?),
         Format::Docx => Raw::text(docx::extract(bytes)?),
         Format::Xlsx => xlsx::extract(bytes)?,
-        Format::Pdf => pdf::extract(bytes, cancel, progress)?,
+        Format::Pdf => pdf_raw(bytes, cancel, progress, ocr)?,
+        Format::Image => image_raw(bytes, cancel, progress, ocr)?,
     };
     Ok(Extracted {
         text: text::normalize(&raw.text),
         needs_ocr: raw.needs_ocr,
         skipped_parts: raw.skipped_parts,
+        ocr_pages: raw.ocr_pages,
     })
+}
+
+#[cfg(feature = "ocr")]
+fn pdf_raw(
+    bytes: &[u8],
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
+    ocr: OcrSlot<'_>,
+) -> Result<Raw, ExtractError> {
+    match ocr {
+        OcrSlot::None => pdf::extract(bytes, cancel, progress, None),
+        OcrSlot::Model(model) => {
+            let mut scanned = scan::scanned_pages(bytes, model);
+            pdf::extract(bytes, cancel, progress, Some(&mut scanned))
+        }
+    }
+}
+
+#[cfg(not(feature = "ocr"))]
+fn pdf_raw(
+    bytes: &[u8],
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
+    _ocr: OcrSlot<'_>,
+) -> Result<Raw, ExtractError> {
+    pdf::extract(bytes, cancel, progress, None)
+}
+
+#[cfg(feature = "ocr")]
+fn image_raw(
+    bytes: &[u8],
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
+    ocr: OcrSlot<'_>,
+) -> Result<Raw, ExtractError> {
+    match ocr {
+        OcrSlot::None => Err(ExtractError::OcrNotAvailable),
+        OcrSlot::Model(model) => scan::extract_image(bytes, model, cancel, progress),
+    }
+}
+
+#[cfg(not(feature = "ocr"))]
+fn image_raw(
+    _bytes: &[u8],
+    _cancel: &CancellationToken,
+    _progress: &dyn ProgressSink,
+    _ocr: OcrSlot<'_>,
+) -> Result<Raw, ExtractError> {
+    Err(ExtractError::OcrNotAvailable)
 }

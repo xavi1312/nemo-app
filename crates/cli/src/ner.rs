@@ -33,11 +33,17 @@ impl NerState {
 
 /// Attaches the installed model to `detector` unless `disabled`.
 ///
-/// The model is loaded only when `plan` has a file that can be analyzed;
-/// otherwise its manifest alone decides what the header says. Fails when
-/// the installed model is damaged or incompatible.
+/// The model is loaded only when `plan` has a file that can be analyzed
+/// (images only when `images` says OCR reads them); otherwise its manifest
+/// alone decides what the header says. Fails when the installed model is
+/// damaged or incompatible.
 #[cfg(feature = "ner")]
-pub fn attach(detector: &mut Detector, disabled: bool, plan: &Plan) -> anyhow::Result<NerState> {
+pub fn attach(
+    detector: &mut Detector,
+    disabled: bool,
+    plan: &Plan,
+    images: bool,
+) -> anyhow::Result<NerState> {
     use nemo_core::DetectError;
     use nemo_core::detect::ner::{Manifest, NerError, available};
 
@@ -50,7 +56,7 @@ pub fn attach(detector: &mut Detector, disabled: bool, plan: &Plan) -> anyhow::R
     let Some(dir) = crate::model_dir::ner_model_dir() else {
         return Ok(no_model());
     };
-    if !has_files_to_analyze(plan) {
+    if !has_files_to_analyze(plan, images) {
         return match Manifest::read(&dir) {
             Ok(manifest) => Ok(NerState::On(manifest.version().to_owned())),
             Err(NerError::NotInstalled) => Ok(no_model()),
@@ -70,7 +76,12 @@ pub fn attach(detector: &mut Detector, disabled: bool, plan: &Plan) -> anyhow::R
 
 /// Without the `ner` feature this build never runs NER.
 #[cfg(not(feature = "ner"))]
-pub fn attach(_detector: &mut Detector, disabled: bool, _plan: &Plan) -> anyhow::Result<NerState> {
+pub fn attach(
+    _detector: &mut Detector,
+    disabled: bool,
+    _plan: &Plan,
+    _images: bool,
+) -> anyhow::Result<NerState> {
     Ok(if disabled {
         NerState::Disabled
     } else {
@@ -95,12 +106,16 @@ fn damaged(cause: &nemo_core::detect::ner::NerError) -> anyhow::Error {
     )
 }
 
-/// Whether some planned file has a format that can be extracted.
+/// Whether some planned file has a format that can be extracted. Images can
+/// only when `images`: without OCR they are skipped.
 #[cfg(feature = "ner")]
-fn has_files_to_analyze(plan: &Plan) -> bool {
+fn has_files_to_analyze(plan: &Plan, images: bool) -> bool {
     plan.files
         .iter()
-        .any(|file| nemo_core::Format::from_path(&file.input).is_some())
+        .any(|file| match nemo_core::Format::from_path(&file.input) {
+            Some(nemo_core::Format::Image) => images,
+            other => other.is_some(),
+        })
 }
 
 #[cfg(test)]

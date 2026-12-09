@@ -9,7 +9,7 @@ mod manifest;
 mod pipeline;
 mod tract_engine;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
@@ -172,6 +172,55 @@ impl OcrModel {
     /// gives an empty string.
     pub fn recognize(&mut self, page: &GrayPage) -> Result<String, OcrError> {
         pipeline::recognize(self.engine.as_mut(), &self.dict, page)
+    }
+}
+
+/// Version of the model package installed in `dir`, after validating its
+/// manifest and the size of its files, without loading the model. Fails like
+/// [`OcrModel::load`] when the model is missing, damaged or incompatible.
+pub fn installed_version(dir: &Path) -> Result<String, OcrError> {
+    Ok(Manifest::read(dir)?.version().to_owned())
+}
+
+/// The OCR model an extraction uses: either already loaded, or loaded from a
+/// directory the first time a page needs it, so a run without anything to
+/// read with OCR never pays for loading it.
+#[derive(Debug)]
+pub struct Ocr {
+    state: State,
+}
+
+#[derive(Debug)]
+enum State {
+    Lazy(PathBuf),
+    Loaded(Box<OcrModel>),
+}
+
+impl Ocr {
+    /// Loads the model in `dir` on first use.
+    pub fn lazy(dir: impl Into<PathBuf>) -> Self {
+        Self {
+            state: State::Lazy(dir.into()),
+        }
+    }
+
+    /// Uses a model that is already loaded.
+    pub fn loaded(model: OcrModel) -> Self {
+        Self {
+            state: State::Loaded(Box::new(model)),
+        }
+    }
+
+    /// The model, loading it if this is the first use.
+    pub(crate) fn model(&mut self) -> Result<&mut OcrModel, OcrError> {
+        if let State::Lazy(dir) = &self.state {
+            let model = OcrModel::load(dir)?;
+            self.state = State::Loaded(Box::new(model));
+        }
+        match &mut self.state {
+            State::Loaded(model) => Ok(model),
+            State::Lazy(_) => Err(OcrError::NotInstalled),
+        }
     }
 }
 

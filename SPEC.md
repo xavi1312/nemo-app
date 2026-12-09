@@ -255,8 +255,8 @@ Reglas generales:
 ### Activación
 
 - `process` pasa el OCR por defecto si hay un modelo de OCR compatible instalado. `--no-ocr` lo desactiva.
-- Sin modelo (o con `--no-ocr`), todo funciona como antes: un PDF sin ninguna página con texto es `needs OCR` (código de salida `2`), las páginas sin texto de un PDF mixto se omiten y se cuentan en `skipped_parts`, y las imágenes se omiten como formato no soportado, con el motivo `image (OCR not available)`, sin cambiar el código de salida. Si hay algún fichero `needs OCR` o alguna imagen omitida, la terminal muestra una sola línea que sugiere `nemo model install ocr`.
-- Si el modelo instalado está dañado o es incompatible, `process` aborta con código `1` y un mensaje que pide reinstalarlo, como con el NER.
+- Sin modelo (o con `--no-ocr`), todo funciona como antes: un PDF sin ninguna página con texto es `needs OCR` (código de salida `2`), las páginas sin texto de un PDF mixto se omiten y se cuentan en `skipped_parts`, y las imágenes se omiten como formato no soportado, con el motivo `image (OCR not available)`, sin cambiar el código de salida. Si no hay modelo instalado y hay algún fichero `needs OCR` o alguna imagen omitida, la terminal muestra una sola línea que sugiere `nemo model install ocr` (con `--no-ocr` no se sugiere nada).
+- Si el modelo instalado está dañado o es incompatible, `process` aborta con código `1` y un mensaje que pide reinstalarlo, como con el NER. El proceso principal solo carga el modelo si hay imágenes; si solo hay PDF, comprueba el manifiesto, y el modelo lo carga el proceso hijo con la primera página sin texto. Si ahí no se puede cargar, ese PDF falla con `cannot load the OCR model` (código `2`), para no cargar el modelo en cada ejecución con PDF.
 
 ### Inferencia
 
@@ -283,7 +283,8 @@ Reglas generales:
 ### Informe
 
 - Línea nueva en la cabecera: `OCR: on (model <version>)`, `OCR: off (no model installed)`, `OCR: off (--no-ocr)` o `OCR: off (not available on this platform)` (para una compilación sin OCR).
-- Estado nuevo `ocr` en el detalle por fichero: procesado, pero con al menos una página leída con OCR. Cuenta como procesado en el resumen.
+- Estado nuevo `ocr` en el detalle por fichero: procesado, pero con al menos una página leída con OCR. Cuenta como procesado en el resumen. Si además se renombró, el estado es `renamed`, y el fichero sigue apareciendo en «Ficheros leídos con OCR».
+- La fila del resumen y la sección de «Revisar» solo aparecen con el OCR activo, así que un informe sin OCR no cambia.
 - En «Revisar», la sección nueva **Ficheros leídos con OCR**: cada fichero con el número de páginas leídas con OCR. El OCR puede equivocarse en algún carácter y hacer que un dato no se detecte, así que conviene revisar esos ficheros.
 - Nunca se registra el texto reconocido, ni en el informe ni en los logs.
 

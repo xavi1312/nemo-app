@@ -41,6 +41,7 @@ pub(super) fn extract(bytes: &[u8]) -> Result<Raw, ExtractError> {
         text: sections.join("\n"),
         needs_ocr: false,
         skipped_parts: skipped,
+        ocr_pages: 0,
     })
 }
 
