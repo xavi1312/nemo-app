@@ -70,6 +70,8 @@ jobs:
           check -p nemo-core
           check -p nemo-core --features ner
           check -p nemo-core --features ner --target x86_64-apple-darwin
+          check -p nemo-host
+          check -p nemo-host --features ner
           check -p nemo-cli --no-default-features
       - name: NER engine per target
         # macOS Intel runs NER on tract; every other target uses ort.

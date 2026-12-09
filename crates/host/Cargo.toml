@@ -1,0 +1,22 @@
+[package]
+name = "nemo-host"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+license.workspace = true
+description = "OS-facing helpers shared by the Nemo binaries (CLI and GUI)"
+
+[lib]
+name = "nemo_host"
+
+[lints]
+workspace = true
+
+[dependencies]
+nemo-core = { path = "../core" }
+thiserror = "2.0.21"
+
+[features]
+# Lets `ner::attach` load the installed NER model. Running it never opens
+# network connections.
+ner = ["nemo-core/ner"]

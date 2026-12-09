@@ -2,7 +2,7 @@
 //!
 //! The PDF library inflates streams without a size limit, so a hostile PDF can
 //! exhaust memory and abort the process, which no in-process guard can catch.
-//! Each PDF is therefore extracted by `nemo extract-worker <path>`: if it
+//! Each PDF is therefore extracted by `<current exe> extract-worker <path>`: if it
 //! crashes or runs out of time, only the child dies and the file is reported
 //! as failed. The child's output is capped, so a PDF that inflates to a huge
 //! text layer cannot exhaust the parent either. No hard memory limit is set
@@ -146,7 +146,7 @@ fn stop(child: &mut Child) {
 }
 
 /// Child side: extracts one file and prints the result in the protocol.
-pub fn serve(path: &Path) -> ExitCode {
+pub fn worker_main(path: &Path) -> ExitCode {
     // Panics are caught by the PDF extractor; their messages may quote
     // document content, so nothing is printed.
     std::panic::set_hook(Box::new(|_| {}));

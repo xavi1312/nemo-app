@@ -1937,6 +1937,7 @@ dependencies = [
  "minisign",
  "minisign-verify",
  "nemo-core",
+ "nemo-host",
  "rpassword",
  "self-replace",
  "semver",
@@ -1977,6 +1978,14 @@ dependencies = [
  "calamine",
  "clap",
  "nemo-core",
+]
+
+[[package]]
+name = "nemo-host"
+version = "0.3.0"
+dependencies = [
+ "nemo-core",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

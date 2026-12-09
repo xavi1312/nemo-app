@@ -67,7 +67,7 @@ fn report(result: anyhow::Result<()>) -> ExitCode {
 }
 
 fn model_dir() -> anyhow::Result<PathBuf> {
-    crate::model_dir::ner_model_dir()
+    nemo_host::ner_model_dir()
         .ok_or_else(|| anyhow!("cannot find the user data directory to keep the model in"))
 }
 
