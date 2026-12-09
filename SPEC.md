@@ -18,7 +18,8 @@ Solo este documento de especificación está en castellano. Los datos que se det
 ## Alcance de esta fase
 
 Incluido:
-- Extracción de texto: `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.docx`, `.xlsx`, `.pdf` (solo PDF con texto, sin OCR).
+- Extracción de texto: `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.docx`, `.xlsx`, `.pdf`.
+- OCR local de PDF escaneados (las páginas sin texto) e imágenes (`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`) con un modelo opcional que se instala aparte (`nemo model install`).
 - Detección por reglas con validación.
 - Detección de nombres por diccionario y contexto.
 - NER local (personas, organizaciones y lugares) con un modelo opcional que se instala aparte (`nemo model install`).
@@ -32,12 +33,12 @@ Fuera de esta fase: ver «Ideas para el futuro» al final del documento.
 ## Comandos
 
 ```
-nemo process --input <FILE|DIR>... --output <DIR|FILE.md> [--pseudonymize --map <FILE>] [--no-ner] [--force] [--verbose]
+nemo process --input <FILE|DIR>... --output <DIR|FILE.md> [--pseudonymize --map <FILE>] [--no-ner] [--no-ocr] [--force] [--verbose]
 nemo revert  --map <FILE> --input <FILE|DIR>... [--output <DIR|FILE>]
 nemo update  [--check]
-nemo model install [--from <FILE>]
-nemo model status  [--check]
-nemo model remove
+nemo model install [ner|ocr] [--from <FILE>]
+nemo model status  [ner|ocr] [--check]
+nemo model remove  [ner|ocr]
 nemo --version
 ```
 
@@ -207,10 +208,10 @@ Reglas generales:
 - El `.tar.xz` incluye `model.onnx` (INT8), `tokenizer.json`, `manifest.json` y la licencia y atribución del modelo. `manifest.json` lleva `format` (entero; hoy `1`), `version` (texto, por ejemplo `"1"`), `labels`, `special_tokens` (`bos`, `eos`, `pad`), `source`, `license` y `files`, un objeto con el nombre de cada fichero y su `sha256` y `size`. Al cargar el modelo solo se comprueban la existencia y el tamaño de los ficheros; las SHA-256 se verifican al instalarlo.
 - El ejecutable declara qué `format` de manifiesto admite y rechaza los demás.
 - **Publicación**: workflow manual `.github/workflows/publish-model.yml`, con la versión `N` como entrada. `model/ner/package.py` descarga los ficheros fijados en `model/ner/sources.json` (revisión de Hugging Face, tamaño y SHA-256), añade la licencia y la atribución de `model/ner/` y genera el manifiesto y un `.tar.xz` reproducible. El workflow solo se ejecuta desde `main`, para que la clave de firma solo firme código revisado. Lo firma con los mismos secretos que `sign-release.yml`, lo instala con `nemo model install --from` en una compilación release (que solo confía en `minisign.pub`) y pasa los tests del modelo real. Solo si se marca `publish` crea la release, marcada como no `latest`, porque `nemo update` lee la última release de GitHub y esa debe ser siempre del ejecutable.
-- **Comandos**:
-  - `nemo model install`: descarga el último paquete compatible (solo HTTPS y con tamaños máximos), verifica la firma, lo extrae con límites de descompresión, comprueba las SHA-256 del manifiesto y lo instala de forma atómica: lo extrae en un directorio temporal y después lo renombra. Con `--from <FILE>`, instala sin red un paquete descargado a mano, con las mismas comprobaciones (la firma `<FILE>.minisig` va al lado).
-  - `nemo model status`: sin red, muestra la versión instalada o `not installed`. Con `--check`, pregunta a GitHub si hay un paquete compatible más nuevo, sin descargarlo.
-  - `nemo model remove`: borra el modelo instalado.
+- **Comandos** (los mismos para el modelo de OCR; ver «OCR»). Sin argumento, cada comando actúa sobre todos los modelos (`ner` y `ocr`); con `ner` u `ocr`, solo sobre ese:
+  - `nemo model install`: descarga el último paquete compatible (solo HTTPS y con tamaños máximos), verifica la firma, lo extrae con límites de descompresión, comprueba las SHA-256 del manifiesto y lo instala de forma atómica: lo extrae en un directorio temporal y después lo renombra. Sin argumento instala todos los modelos, uno detrás de otro; si alguno falla, sigue con los demás y sale con `1`. Con `--from <FILE>`, instala sin red un paquete descargado a mano, con las mismas comprobaciones (la firma `<FILE>.minisig` va al lado). El paquete dice en su manifiesto qué modelo es, así que `--from` no necesita el argumento; si se da y no coincide, se rechaza.
+  - `nemo model status`: sin red, muestra una línea por modelo con la versión instalada o `not installed` (`NER model: 1`, `OCR model: not installed`). Con `--check`, pregunta a GitHub si hay un paquete compatible más nuevo, sin descargarlo.
+  - `nemo model remove`: borra el modelo instalado; sin argumento, todos.
 - **Ubicación**: directorio de datos del usuario, que resuelve la CLI: `$XDG_DATA_HOME/nemo/models` o `~/.local/share/nemo/models` en Linux, `~/Library/Application Support/nemo/models` en macOS y `%LOCALAPPDATA%\nemo\models` en Windows. Los ficheros del modelo NER van en la subcarpeta `ner` (`…/nemo/models/ner/manifest.json`), para dejar sitio a otros modelos; la instalación atómica renombra solo esa subcarpeta. Las variables con rutas relativas se ignoran, como pide la especificación XDG.
 - **Red**: el código de red de `model install` y `model status --check` está en el mismo módulo de red y detrás de la misma feature `updater` que `update`. `nemo update` nunca toca el modelo.
 
@@ -233,6 +234,71 @@ Reglas generales:
 - Algunas organizaciones salen como `LOC` («Hospital Comarcal de …»). Las que empiezan por una palabra clave de organización se reclasifican (ver «Organizaciones marcadas como lugar»); el resto queda como lugar dudoso, sin sustituir.
 - El catalán funciona por transferencia entre idiomas: no estaba en los datos de entrenamiento del modelo.
 - La descarga de ONNX Runtime al compilar hace depender la cadena de suministro del proyecto `ort`; por eso su versión se fija.
+
+## OCR (texto de páginas escaneadas e imágenes)
+
+### Objetivo y alcance
+
+- Leer el texto de las páginas de PDF que no tienen texto y de las imágenes, para que pasen por la misma detección y sustitución que el resto. Sin OCR, un anexo escaneado dentro de un informe se quedaría sin anonimizar sin que nadie lo notara.
+- En un PDF, solo pasan por el OCR las páginas sin texto (las que hoy dejan el PDF como `needs OCR` si lo son todas). Un PDF mixto, con páginas de texto y páginas escaneadas, se lee entero: unas con `pdf-extract` y otras con el OCR, en su orden.
+- Imágenes: `.png`, `.jpg`, `.jpeg`, `.tif` y `.tiff`. Un TIFF de varias páginas se lee entero.
+- Se ejecuta solo en local. Procesar documentos sigue sin hacer ninguna conexión de red; la red solo se usa para instalar el modelo cuando el usuario lo pide.
+
+### Motor y modelo
+
+- **Modelos**: PaddleOCR PP-OCRv5, el detector de texto `PP-OCRv5_mobile_det` (~4,6 MiB) y el reconocedor latino `latin_PP-OCRv5_mobile_rec` (~7,7 MiB) con su diccionario de 836 caracteres, en ONNX. Licencia Apache-2.0. PaddleOCR no publica en ONNX el reconocedor latino v5, así que se usa la conversión del proyecto `oar-ocr` (Apache-2.0), fijada por versión, tamaño y SHA-256.
+- **Por qué no `ocrs`** (la opción prevista): su modelo solo reconoce ASCII. Sin tildes, `ñ`, `ç` ni `l·l`, «Muñoz» saldría como «Munoz», que empeora la detección de nombres y el Markdown que recibe el LLM. El diccionario latino de PaddleOCR tiene todos los caracteres del castellano y del catalán salvo `¡`.
+- **Motor**: `tract-onnx` (Rust puro) en todas las plataformas, con un solo hilo. Con `ort` 2.0.0-rc.15 en macOS Apple Silicon el reconocedor daba texto erróneo a partir del tercer o cuarto carácter, incluso sin optimizaciones; `tract` da el texto exacto con el mismo modelo, y además da el mismo resultado en todas las plataformas. `tract` carga los modelos ignorando las formas intermedias y de salida que trae el ONNX (`with_ignore_output_shapes`, `with_ignore_value_info`).
+- **Rasterizado de PDF**: `hayro` (Rust puro, Apache-2.0/MIT) dibuja a 300 dpi cada página sin texto. Decodifica también CCITT, JBIG2 y JPEG 2000, habituales en escaneos.
+- **Resultado en la prueba de concepto** (informe inventado en castellano y catalán, A4 a 300 dpi, con ruido y desenfoque, como PNG, JPEG de calidad 70 y PDF escaneado): las 13 líneas, exactas, con todas las tildes, `ñ`, `ç`, `l·l`, `º`, `ª`, `¿` y `€`. Entre 1 y 2 s por página.
+
+### Activación
+
+- `process` pasa el OCR por defecto si hay un modelo de OCR compatible instalado. `--no-ocr` lo desactiva.
+- Sin modelo (o con `--no-ocr`), todo funciona como antes: un PDF sin ninguna página con texto es `needs OCR` (código de salida `2`), las páginas sin texto de un PDF mixto se omiten y se cuentan en `skipped_parts`, y las imágenes se omiten como formato no soportado, con el motivo `image (OCR not available)`, sin cambiar el código de salida. Si hay algún fichero `needs OCR` o alguna imagen omitida, la terminal muestra una sola línea que sugiere `nemo model install ocr`.
+- Si el modelo instalado está dañado o es incompatible, `process` aborta con código `1` y un mensaje que pide reinstalarlo, como con el NER.
+
+### Inferencia
+
+- **Detección**: la imagen de la página se reduce para que su lado mayor no pase de 1600 píxeles (ajustado a múltiplos de 32) y se normaliza con la media y la desviación de ImageNet. El mapa de probabilidad se binariza a 0,3, se buscan las regiones conectadas, se descartan las de probabilidad media por debajo de 0,6 y cada región se amplía (*unclip*, factor 1,5) para recuperar el borde del texto. Las cajas son rectángulos alineados con los ejes.
+- **Reconocimiento**: cada caja se recorta de la imagen original, se escala a 48 píxeles de alto conservando la proporción (hasta 3200 de ancho) y se normaliza a [-1, 1]. La salida se decodifica con CTC voraz: índice 0 en blanco, después los 836 caracteres del diccionario y por último el espacio.
+- **Orden de lectura**: las cajas cuyo centro vertical cae dentro de otra forman una línea; las líneas van de arriba abajo y las cajas de cada línea, de izquierda a derecha, separadas por un espacio. Cada página da un bloque de texto, y las páginas se separan como en el resto de PDF.
+- **Límites**: una imagen o página de más de 50 megapíxeles no se lee (se omite y se cuenta en `skipped_parts`, o falla si es la única). Una página de PDF muy grande se dibuja a la resolución que la deja por debajo de ese límite.
+- Los modelos se cargan una sola vez por ejecución, y solo si hay algo que leer con OCR.
+
+### API del núcleo
+
+- El OCR vive en `core`, detrás de la feature de Cargo `ocr` (activa por defecto en la CLI), y añade `tract-onnx`, `hayro` e `image` como dependencias de esa feature.
+- `core` recibe del llamante la ruta del directorio del modelo; nunca lee variables de entorno ni resuelve rutas del sistema.
+- Cada página leída con OCR emite `PageProgress`, y el `CancellationToken` se comprueba entre páginas.
+- `ExtractError` gana variantes para los fallos al cargar el modelo de OCR, que nunca contienen texto de los documentos.
+- El motor de inferencia está detrás de un trait interno, para que los tests puedan usar un motor falso.
+
+### Paquete del modelo
+
+- Igual que el del NER (ver «Paquete del modelo e instalación»): release aparte con el tag `model-ocr-v<N>`, que contiene `nemo-ocr-<N>.tar.xz` y su `.minisig`, firmado con la misma clave que el ejecutable y con el comentario de confianza `nemo-ocr-model <tag> <archivo>`. Se instala en la subcarpeta `ocr` del directorio de modelos.
+- El `.tar.xz` incluye `det.onnx`, `rec.onnx`, `dict.txt`, `manifest.json` y la licencia y atribución de PaddleOCR y de la conversión a ONNX. `manifest.json` es el del NER (`format` 1) con el campo nuevo `model` (`"ocr"`) y sin `labels` ni `special_tokens`. Un manifiesto sin `model` es del NER, que es como están publicados los paquetes del NER.
+- **Publicación**: el mismo workflow `publish-model.yml`, con una entrada nueva para elegir el modelo. Los ficheros fijados están en `model/ocr/sources.json` y la licencia y la atribución, en `model/ocr/`.
+
+### Informe
+
+- Línea nueva en la cabecera: `OCR: on (model <version>)`, `OCR: off (no model installed)`, `OCR: off (--no-ocr)` o `OCR: off (not available on this platform)` (para una compilación sin OCR).
+- Estado nuevo `ocr` en el detalle por fichero: procesado, pero con al menos una página leída con OCR. Cuenta como procesado en el resumen.
+- En «Revisar», la sección nueva **Ficheros leídos con OCR**: cada fichero con el número de páginas leídas con OCR. El OCR puede equivocarse en algún carácter y hacer que un dato no se detecte, así que conviene revisar esos ficheros.
+- Nunca se registra el texto reconocido, ni en el informe ni en los logs.
+
+### Tests
+
+- Unitarios con el motor falso: selección de las páginas sin texto en un PDF mixto, decodificación CTC, orden de lectura, límites de tamaño y cancelación entre páginas.
+- Los de integración con el modelo real llevan `#[ignore]` y se ejecutan en el job de CI que instala los modelos firmados, con imágenes y un PDF escaneado inventados en castellano y catalán.
+
+### Limitaciones conocidas
+
+- Velocidad: entre 1 y 2 s por página, con un solo hilo.
+- Texto inclinado o girado: las cajas son rectángulos alineados con los ejes, así que un escaneo torcido unos grados se lee peor, y uno girado 90° no se lee. Tampoco se reconoce la escritura a mano.
+- El diccionario no tiene `¡`.
+- El decodificador de JBIG2 de `hayro` todavía está en desarrollo.
+- `hayro` puede hacer *panic* o agotar la memoria con ficheros mal formados, así que los PDF se siguen leyendo en el proceso hijo (ver «Decisiones de la CLI»).
 
 ## Sustitución
 
@@ -287,7 +353,8 @@ Reglas generales:
 
 - **docx**: `zip` + `quick-xml`. Párrafos, títulos (convertidos a `#`), listas (`-`) y tablas (en Markdown), además de cabeceras, pies de página y notas.
 - **xlsx**: `calamine`. Una sección `## <nombre de la hoja>` por hoja, con su tabla en Markdown.
-- **pdf**: `pdf-extract` (Rust puro; descartado `pdfium-render` porque necesita una librería del sistema). Si un PDF no tiene texto, se registra en el informe como `needs OCR`.
+- **pdf**: `pdf-extract` (Rust puro; descartado `pdfium-render` porque necesita una librería del sistema). Las páginas sin texto pasan por el OCR (ver «OCR»); sin OCR, un PDF sin ninguna página con texto se registra en el informe como `needs OCR`.
+- **Imágenes** (`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`): crate `image`, solo con el OCR (ver «OCR»).
 - **csv/tsv**: detectar automáticamente el separador (`,` `;` `\t`) y la codificación (UTF-8 con o sin BOM, o Windows-1252), y convertirlo en una tabla Markdown.
 - **Normalización**: saltos de línea a LF, eliminar los caracteres de anchura cero y reducir las líneas en blanco consecutivas.
 - **Límites contra zip bombs**: máximo 2000 entradas, 60 MB por entrada y 150 MB descomprimidos en total.
@@ -295,7 +362,7 @@ Reglas generales:
 
 ### Decisiones de implementación
 
-- **pdf**: se usa `pdf-extract` (Rust puro, sin librerías del sistema), página a página, para poder informar del progreso y cancelar entre páginas. Un PDF es `needs OCR` cuando ninguna de sus páginas tiene texto. Los PDF cifrados con contraseña de usuario vacía se descifran; los demás se registran como protegidos. Como `pdf-extract` puede hacer *panic* con ficheros mal formados, cada llamada se aísla para que ese fichero falle solo. Si falla una página concreta, se omite, se sigue con las demás y se cuenta (`skipped_parts`) para el informe; el PDF solo falla si no se puede leer ninguna página. Lo mismo vale para una hoja de xlsx que no se pueda leer.
+- **pdf**: se usa `pdf-extract` (Rust puro, sin librerías del sistema), página a página, para poder informar del progreso y cancelar entre páginas. Una página no tiene texto cuando, sin espacios, queda vacía. Sin OCR, un PDF es `needs OCR` cuando ninguna de sus páginas tiene texto. Los PDF cifrados con contraseña de usuario vacía se descifran; los demás se registran como protegidos. Como `pdf-extract` puede hacer *panic* con ficheros mal formados, cada llamada se aísla para que ese fichero falle solo. Si falla una página concreta, se omite, se sigue con las demás y se cuenta (`skipped_parts`) para el informe; el PDF solo falla si no se puede leer ninguna página. Lo mismo vale para una hoja de xlsx que no se pueda leer.
 - **docx**: los títulos se reconocen por el nombre interno del estilo (`heading 1`…, `Title`), que no cambia con el idioma de Word, y por el nivel de esquema. Las tablas anidadas se aplanan dentro de su celda. Los cuadros de texto se extraen como párrafos propios sin perder el texto que los rodea, y la copia alternativa que Word guarda en `mc:Fallback` no se extrae para no duplicar contenido. Después del cuerpo van, si existen, las secciones `## Header`, `## Footer`, `## Footnotes` y `## Endnotes`. El texto eliminado con control de cambios no se extrae.
 - **xlsx**: las fechas se escriben como `dd/mm/aaaa` (o `dd/mm/aaaa hh:mm`), no como el número de serie de Excel, que escondería las fechas de nacimiento. Las hojas vacías se omiten.
 - **json**: se valida y se conserva tal cual, dentro de un bloque de código ` ```json `.
@@ -318,13 +385,15 @@ El informe sirve para que el usuario sepa qué se ha hecho, qué tiene que revis
    - si hay mapa, se indica que se ha usado, **pero no su ruta**.
 2. **Resumen**:
    - ficheros procesados, omitidos, fallidos y pendientes de OCR;
+   - si el OCR está activo, ficheros leídos con OCR;
    - detecciones por categoría;
    - número de entidades distintas (por ejemplo, «14 personas distintas en 9 ficheros»).
 3. **Revisar** (va arriba, porque es lo importante):
    - **Detecciones dudosas no sustituidas**. Para cada una: fichero, línea y columna **en el texto extraído**, categoría, motivo (por ejemplo, `low score: 2/4, no title or label` o `checksum failed: dni`) y un fragmento de contexto en el que el valor dudoso aparece como `«?»`. La ubicación permite al usuario abrir el original y decidir.
    - **Avisos de categorías especiales**: si se han detectado datos de salud, se avisa de que son una categoría especial del art. 9 RGPD y conviene revisar el texto libre del documento.
+   - **Ficheros leídos con OCR** (ver «OCR»).
    - **Ficheros sin ninguna detección**. No es un error, pero un informe médico o un contrato sin detecciones es sospechoso: suele ser señal de un PDF escaneado o de un formato mal extraído.
-4. **Detalle por fichero**: una tabla con la entrada (ruta relativa), la salida, el estado (`ok`, `failed`, `needs OCR`, `skipped`, `renamed`) y el número de detecciones por categoría.
+4. **Detalle por fichero**: una tabla con la entrada (ruta relativa), la salida, el estado (`ok`, `ocr`, `failed`, `needs OCR`, `skipped`, `renamed`) y el número de detecciones por categoría.
 5. **Errores y omisiones**: el fichero y el motivo, como formato no soportado, fichero corrupto, bloqueado por otro programa, límite de tamaño superado o PDF sin texto.
 6. **Renombrados**: colisiones resueltas con sufijo (`contract.docx` → `contract-2.md`).
 7. **Aviso final**: la herramienta reduce el riesgo, pero no garantiza la anonimización; hay que revisar los documentos antes de compartirlos.
@@ -337,6 +406,7 @@ El informe sirve para que el usuario sepa qué se ha hecho, qué tiene que revis
 - Version: 0.1.0 · 2026-11-28 14:53
 - Mode: pseudonymize (map used)
 - NER: on (model 1)
+- OCR: off (no model installed)
 - Inputs: docs/, invoice.pdf
 
 ## Summary
@@ -392,7 +462,7 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
 ### Decisiones de la CLI
 
 - **Códigos de salida**: un argumento incorrecto también sale con `1` (no con el `2` que usa `clap` por defecto, que aquí significa «completado con problemas»). Los ficheros omitidos por formato no soportado no cuentan como problema: solo los fallidos y los pendientes de OCR dan `2`.
-- **PDF en un proceso aparte**: cada PDF se extrae con `nemo extract-worker <ruta>` (subcomando oculto). Si el proceso hijo revienta, tarda más de 5 minutos o produce más de 64 MiB de texto, se detiene y el fichero se registra como fallido; el límite de texto evita que el proceso padre se quede sin memoria con un PDF que se infla a un texto enorme. No se fija un límite duro de memoria en el hijo (no es portable entre sistemas). El hijo descarta su stderr y silencia sus *panics*.
+- **PDF en un proceso aparte**: cada PDF se extrae con `nemo extract-worker <ruta>` (subcomando oculto). Si el OCR está activo, el hijo recibe también la ruta del modelo de OCR, dibuja y lee él mismo las páginas sin texto y envía una línea de progreso por cada página leída. Si el proceso hijo revienta, pasa más de 5 minutos sin terminar ni enviar progreso, o produce más de 64 MiB de texto, se detiene y el fichero se registra como fallido; el límite de texto evita que el proceso padre se quede sin memoria con un PDF que se infla a un texto enorme. No se fija un límite duro de memoria en el hijo (no es portable entre sistemas). El hijo descarta su stderr y silencia sus *panics*.
 - **Panics**: la CLI instala un *panic hook* que solo dice que ha habido un error interno, sin el mensaje, que podría citar contenido del documento. No se instala ningún logger.
 - **Ctrl+C**: el primero cancela entre ficheros (o entre páginas de un PDF, o entre ventanas del NER), termina de escribir el fichero en curso si ya estaba escribiéndose (si aún estaba en la extracción o la detección, se descarta sin escribir nada) y sale con `130` sin escribir informe. Un segundo Ctrl+C sale en el acto con `130`; como las salidas se escriben de forma atómica, no queda ninguna a medias (como mucho, un fichero temporal oculto). En modo seudonimizar, en cambio, el segundo Ctrl+C no sale: avisa y espera a guardar el mapa, porque sin él las salidas ya escritas no se podrían revertir, y con un mapa existente una ejecución posterior reutilizaría esos números de token para otros valores. Si el proceso muere de forma abrupta (por ejemplo, con `kill -9`), el mapa no se guarda: es una limitación conocida.
 - **Errores de escritura**: si no se puede escribir la salida de un fichero (disco lleno, permisos, un fichero que ocupa el lugar de una carpeta), ese fichero se registra como fallido y se sigue con los demás. Los ficheros temporales usan un nombre corto (`.nemo-<pid>-<n>.tmp`) para no superar el límite de longitud de nombre aunque la salida tenga un nombre muy largo.
@@ -421,7 +491,7 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
 - `--check` solo informa de si hay una versión nueva, sin descargar nada.
 - **Nunca se comprueban versiones automáticamente**: ni al arrancar ni al ejecutar `process` o `revert`. El comando `update` solo envía la petición de versión a GitHub; nunca envía datos de documentos ni del sistema.
 - Si la herramienta se instaló con un gestor de paquetes (Homebrew o winget), `update` lo detecta por la ruta del ejecutable y muestra el comando del gestor (`brew upgrade nemo`, `winget upgrade xavi1312.nemo`) en vez de sustituirlo, para no dejar la instalación desincronizada.
-- **Modelo NER**: tiene versión propia, independiente del ejecutable, y se instala o actualiza con `nemo model install` (ver «NER»). Los diccionarios siguen compilados dentro del ejecutable por ahora.
+- **Modelos de NER y de OCR**: tienen versión propia, independiente del ejecutable, y se instalan o actualizan con `nemo model install` (ver «NER» y «OCR»). Los diccionarios siguen compilados dentro del ejecutable por ahora.
 
 ## Requisitos no funcionales
 
@@ -459,7 +529,6 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
   - en texto libre: edades a rangos, municipios a comarca o provincia, fechas a mes o año;
   - en tablas: k-anonimato;
   - configuración por columnas con `--columns rules.toml`.
-- **OCR** para PDF escaneados e imágenes (preferiblemente `ocrs`, en Rust puro).
 - **Interfaz gráfica con Slint**, sobre la misma API de `core`, con revisión de los casos dudosos antes de exportar.
 - **Salida en Word (.docx)** que conserve la maqueta del original, como alternativa a Markdown cuando el destino es una persona y no un LLM.
 - **Revisión con un LLM local** (por ejemplo, vía Ollama) como segunda pasada para buscar datos personales que se hayan escapado. Nunca con un LLM remoto.
