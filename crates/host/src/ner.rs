@@ -43,12 +43,18 @@ pub enum NerError {
 
 /// Attaches the installed model to `detector` unless `disabled`.
 ///
-/// The model is loaded only when `plan` has a file that can be analyzed;
-/// otherwise its manifest alone decides the returned state. Fails when the
+/// The model is loaded only when `plan` has a file that can be analyzed
+/// (images only when `images` says OCR reads them); otherwise its manifest
+/// alone decides the returned state. Fails when the
 /// installed model is damaged or incompatible. [`NerState::NoModel`] is not
 /// an error: the caller decides whether to tell the user.
 #[cfg(feature = "ner")]
-pub fn attach(detector: &mut Detector, disabled: bool, plan: &Plan) -> Result<NerState, NerError> {
+pub fn attach(
+    detector: &mut Detector,
+    disabled: bool,
+    plan: &Plan,
+    images: bool,
+) -> Result<NerState, NerError> {
     use nemo_core::detect::ner::{Manifest, NerError as ModelError, available};
 
     if disabled {
@@ -60,7 +66,7 @@ pub fn attach(detector: &mut Detector, disabled: bool, plan: &Plan) -> Result<Ne
     let Some(dir) = crate::model_dir::ner_model_dir() else {
         return Ok(NerState::NoModel);
     };
-    if !has_files_to_analyze(plan) {
+    if !has_files_to_analyze(plan, images) {
         return match Manifest::read(&dir) {
             Ok(manifest) => Ok(NerState::On(manifest.version().to_owned())),
             Err(ModelError::NotInstalled) => Ok(NerState::NoModel),
@@ -84,6 +90,7 @@ pub fn attach(
     _detector: &mut Detector,
     disabled: bool,
     _plan: &Plan,
+    _images: bool,
 ) -> Result<NerState, NerError> {
     Ok(if disabled {
         NerState::Disabled
@@ -92,12 +99,16 @@ pub fn attach(
     })
 }
 
-/// Whether some planned file has a format that can be extracted.
+/// Whether some planned file has a format that can be extracted. Images can
+/// only when `images`: without OCR they are skipped.
 #[cfg(feature = "ner")]
-fn has_files_to_analyze(plan: &Plan) -> bool {
+fn has_files_to_analyze(plan: &Plan, images: bool) -> bool {
     plan.files
         .iter()
-        .any(|file| nemo_core::Format::from_path(&file.input).is_some())
+        .any(|file| match nemo_core::Format::from_path(&file.input) {
+            Some(nemo_core::Format::Image) => images,
+            other => other.is_some(),
+        })
 }
 
 #[cfg(test)]

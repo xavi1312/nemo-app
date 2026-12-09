@@ -503,8 +503,8 @@ fn analyze(
         .ok_or_else(|| "the inputs have no common folder".to_owned())?;
     let plan = plan(&request.inputs, &request.output, &base, false).map_err(plan_message)?;
     let mut detector = Detector::new().map_err(|e| e.to_string())?;
-    let ner =
-        nemo_host::attach(&mut detector, !request.use_ner, &plan).map_err(|e| e.to_string())?;
+    let ner = nemo_host::attach(&mut detector, !request.use_ner, &plan, false)
+        .map_err(|e| e.to_string())?;
     let (map_target, map) = match request.map {
         Some((path, password)) => {
             let pending = nemo_host::prepare_map(&path, &base, &plan).map_err(|e| e.to_string())?;
@@ -513,7 +513,13 @@ fn analyze(
         }
         None => (None, TokenMap::new()),
     };
-    let files = match analyze_plan(&plan, &detector, &nemo_host::extract, cancel, progress) {
+    let files = match analyze_plan(
+        &plan,
+        &detector,
+        &|path, cancel, progress| nemo_host::extract(path, cancel, progress, None),
+        cancel,
+        progress,
+    ) {
         Ok(files) => files,
         Err(RunError::Cancelled) => return Err("cancelled".to_owned()),
         Err(err) => return Err(err.to_string()),
@@ -764,6 +770,8 @@ fn write(
         },
         options: Vec::new(),
         ner: ner.header(),
+        ocr: "off (not supported yet)".to_owned(),
+        ocr_on: false,
         inputs: inputs
             .iter()
             .map(|input| nemo_host::display_input(input, &base))
@@ -847,7 +855,8 @@ fn show_result(ui: &AppWindow, report: &Report, written: &Written) {
             input: slashed(&f.input).into(),
             output: f.output.as_deref().map(slashed).unwrap_or_default().into(),
             status: match f.status {
-                FileStatus::Ok => 0,
+                // A file read with OCR was written like any other.
+                FileStatus::Ok | FileStatus::Ocr => 0,
                 FileStatus::Renamed => 1,
                 FileStatus::NeedsOcr => 2,
                 FileStatus::Skipped { .. } => 3,

@@ -1,25 +1,27 @@
 //! OS-facing helpers shared by the Nemo binaries (the CLI and the GUI):
-//! PDF extraction in an isolated process, the Markdown report, the NER model
-//! location and loading, the map lock and the clock.
+//! PDF extraction in an isolated process, the Markdown report, the NER and OCR
+//! model location and loading, the map lock and the clock.
 //!
 //! This crate never opens network connections and never prints detected
 //! values. `nemo-core` stays free of environment variables, process spawning
 //! and terminal I/O; whatever needs them lives here.
 //!
 //! Every binary that uses [`worker::extract`] must dispatch the hidden
-//! `extract-worker <path>` argument to [`worker_main`] at the start of `main`,
+//! `extract-worker <path> [--ocr-model <dir>]` arguments to [`worker_main`] at the start of `main`,
 //! because the parent re-runs its own executable with it.
 
 pub mod clock;
 pub mod map;
 pub mod model_dir;
 pub mod ner;
+pub mod ocr;
 pub mod report;
 pub mod worker;
 
 pub use clock::utc_now;
 pub use map::{MapError, MapTarget, PendingMap, check_map_location, display_input, prepare_map};
-pub use model_dir::ner_model_dir;
+pub use model_dir::{ner_model_dir, ocr_model_dir};
 pub use ner::{NerError, NerState, attach};
+pub use ocr::{OcrAttachError, OcrRuntime, OcrState, attach as attach_ocr};
 pub use report::{Header, render};
 pub use worker::{Limits, extract, worker_main};

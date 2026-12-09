@@ -14,7 +14,7 @@ use nemo_core::{
 
 use crate::password::{self, Purpose};
 use crate::report;
-use crate::{EXIT_CANCELLED, EXIT_PROBLEMS, ProcessArgs, ner};
+use crate::{EXIT_CANCELLED, EXIT_PROBLEMS, ProcessArgs, ner, ocr};
 use nemo_host::{Header, MapTarget, display_input, prepare_map, worker};
 
 pub fn run(args: &ProcessArgs) -> ExitCode {
@@ -33,7 +33,9 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
         .map_err(|err| anyhow!(plan_message(err)))?;
     let mut detector = Detector::new()?;
     // Before the map: a damaged model must stop the run before any prompt.
-    let ner_state = ner::attach(&mut detector, args.no_ner, &plan)?;
+    // OCR first: the NER model is needed for images only if OCR reads them.
+    let (ocr_state, ocr_runtime) = ocr::attach(args.no_ocr, &plan)?;
+    let ner_state = ner::attach(&mut detector, args.no_ner, &plan, ocr_state.is_on())?;
 
     // Pseudonymize: load the map (or start a new one) before doing any work,
     // so a wrong password fails fast.
@@ -67,14 +69,10 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     }
 
     let progress = TerminalProgress::new(args.verbose);
-    let result = run_plan(
-        &plan,
-        &detector,
-        &mut map,
-        &worker::extract,
-        &cancel,
-        &progress,
-    );
+    let extractor = |path: &Path, cancel: &CancellationToken, progress: &dyn ProgressSink| {
+        worker::extract(path, cancel, progress, ocr_runtime.as_ref())
+    };
+    let result = run_plan(&plan, &detector, &mut map, &extractor, &cancel, &progress);
     progress.finish();
     // Saved even when cancelled: the outputs already written use its tokens.
     if let Some(target) = &target {
@@ -106,6 +104,9 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     if args.no_ner {
         options.push("--no-ner");
     }
+    if args.no_ocr {
+        options.push("--no-ocr");
+    }
     let header = Header {
         date: nemo_host::utc_now(),
         mode: if target.is_some() {
@@ -115,10 +116,15 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
         },
         options,
         ner: ner_state.header(),
+        ocr: ocr_state.header(),
+        ocr_on: ocr_state.is_on(),
         inputs: args.inputs.iter().map(|i| display_input(i, &cwd)).collect(),
     };
     write_atomically(&plan.report_path, nemo_host::render(&report, &header))?;
 
+    if let Some(hint) = ocr::install_hint(&ocr_state, &report) {
+        eprintln!("{hint}");
+    }
     let report_path = relative_to(&plan.report_path, &cwd);
     print!(
         "{}",

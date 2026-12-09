@@ -7,6 +7,8 @@ pub mod detect;
 pub mod extract;
 pub mod manual;
 pub mod map_file;
+#[cfg(feature = "ocr")]
+pub mod ocr;
 pub mod plan;
 pub mod progress;
 pub mod review;
@@ -15,11 +17,24 @@ pub mod substitute;
 pub mod text;
 pub mod validate;
 
+// `ner` enables the optional `tract-onnx`, but only its macOS Intel engine
+// uses it; this keeps the unused-dependency lint quiet elsewhere.
+#[cfg(all(
+    feature = "ner",
+    not(feature = "ocr"),
+    not(all(target_os = "macos", target_arch = "x86_64"))
+))]
+use tract_onnx as _;
+
 pub use age::secrecy::SecretString;
 pub use detect::{
     Category, Confidence, DetectError, Detector, Hit, NAME_THRESHOLD, RuleSet, resolve_overlaps,
 };
-pub use extract::{ExtractError, Extracted, Format, decode_text, extract_bytes, extract_file};
+pub use extract::{
+    ExtractError, Extracted, Format, IMAGE_WITHOUT_OCR, decode_text, extract_bytes, extract_file,
+};
+#[cfg(feature = "ocr")]
+pub use extract::{extract_bytes_ocr, extract_file_ocr};
 pub use manual::{MANUAL_RULE, ManualHitError, Occurrences, find_occurrences};
 pub use map_file::{LoadedMap, MapError, load_map, save_map};
 pub use plan::{

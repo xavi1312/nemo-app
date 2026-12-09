@@ -30,7 +30,7 @@ fn main() -> ExitCode {
     if let [_, command, path] = args.as_slice()
         && command == "extract-worker"
     {
-        return nemo_host::worker_main(Path::new(path));
+        return nemo_host::worker_main(Path::new(path), None);
     }
 
     let window = match AppWindow::new() {

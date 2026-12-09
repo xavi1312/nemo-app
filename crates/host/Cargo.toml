@@ -20,3 +20,6 @@ thiserror = "2.0.21"
 # Lets `ner::attach` load the installed NER model. Running it never opens
 # network connections.
 ner = ["nemo-core/ner"]
+# Lets `ocr::attach` load the installed OCR model, and the extract worker read
+# pages without text. Running it never opens network connections.
+ocr = ["nemo-core/ocr"]

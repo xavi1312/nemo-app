@@ -10,9 +10,13 @@ workspace = true
 
 [features]
 # Local named-entity recognition. Off by default in core; the CLI enables it.
-# It runs on ONNX Runtime (`ort`), or on `tract-onnx` on macOS Intel; each
-# `dep:` only activates on the targets that declare it.
+# It runs on ONNX Runtime (`ort`), or on `tract-onnx` on macOS Intel; `ort`
+# only activates on the targets that declare it.
 ner = ["dep:ort", "dep:tokenizers", "dep:tract-onnx"]
+# Local OCR of scanned PDF pages and images with a locally installed model.
+# Off by default in core; the CLI enables it. It runs on the pure-Rust `tract`
+# on every target.
+ocr = ["dep:tract-onnx", "dep:image", "dep:tiff", "dep:hayro"]
 
 [dependencies]
 age = "0.12.1"
@@ -27,6 +31,14 @@ serde_json = "1.0.154"
 thiserror = "2.0.21"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
+# Image decoding for OCR: only the formats that are read (PNG, JPEG, TIFF).
+image = { version = "0.25.10", optional = true, default-features = false, features = ["png", "jpeg", "tiff"] }
+# Multi-page TIFF: `image` only reads the first page. Same version as `image` uses.
+tiff = { version = "0.11.3", optional = true }
+# Rasterizes the PDF pages that have no text (pure Rust).
+hayro = { version = "0.10.0", optional = true }
+# Shared by `ocr` (every target) and `ner` (only used on macOS Intel).
+tract-onnx = { version = "0.23.11", optional = true }
 tokenizers = { version = "0.23.2", optional = true, default-features = false, features = ["fancy-regex"] }
 
 # ort ships prebuilt ONNX Runtime binaries for every release target except
@@ -36,14 +48,12 @@ tokenizers = { version = "0.23.2", optional = true, default-features = false, fe
 [target.'cfg(not(all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
 ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["std", "download-binaries", "tls-rustls", "api-31"] }
 
-[target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
-tract-onnx = { version = "0.23.11", optional = true }
-
 # Apple Silicon binaries are only published with CoreML.
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["coreml"] }
 
 [dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 prost = "0.14.6"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 

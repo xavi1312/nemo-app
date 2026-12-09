@@ -46,6 +46,7 @@ Lista de la compra: pan, leche y fruta.
 - Version: [VERSION] · [DATE]
 - Mode: anonymize
 - NER: [STATE]
+- OCR: [STATE]
 - Inputs: docs/
 
 ## Summary

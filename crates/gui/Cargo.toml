@@ -29,3 +29,6 @@ default = ["ner"]
 # Named-entity recognition with the locally installed model. Never opens
 # network connections.
 ner = ["nemo-core/ner", "nemo-host/ner"]
+# Lets the extract worker read pages without text with the OCR model. The GUI
+# has no OCR interface yet. Never opens network connections.
+ocr = ["nemo-core/ocr", "nemo-host/ocr"]

@@ -51,6 +51,16 @@ jobs:
           rustup target add x86_64-apple-darwin
           cargo clippy -p nemo-core --features ner --all-targets --target x86_64-apple-darwin -- -D warnings
           cargo test -p nemo-core --features ner --no-fail-fast --target x86_64-apple-darwin
+      - name: Lint with OCR
+        run: cargo clippy -p nemo-core --features ocr --all-targets -- -D warnings
+      - name: Test with OCR
+        # Tests that need the real model are ignored here.
+        run: cargo test -p nemo-core --features ocr --no-fail-fast
+      - name: Lint the CLI with one model feature
+        if: runner.os == 'Linux'
+        run: |
+          cargo clippy -p nemo-cli --no-default-features --features ner --all-targets -- -D warnings
+          cargo clippy -p nemo-cli --no-default-features --features ocr --all-targets -- -D warnings
       - name: Lint without the updater
         if: runner.os == 'Linux'
         run: cargo clippy -p nemo-cli --no-default-features --all-targets -- -D warnings
@@ -71,20 +81,27 @@ jobs:
           check -p nemo-core
           check -p nemo-core --features ner
           check -p nemo-core --features ner --target x86_64-apple-darwin
+          check -p nemo-core --features ocr
           check -p nemo-host
           check -p nemo-host --features ner
+          check -p nemo-host --features ocr
           check -p nemo-cli --no-default-features
           check -p nemo-gui
-      - name: NER engine per target
-        # macOS Intel runs NER on tract; every other target uses ort.
+      - name: Inference engines per target
+        # NER runs on ort except on macOS Intel, where it runs on tract. OCR
+        # runs on tract everywhere; tract-onnx is one dependency shared by both
+        # features, so NER builds carry it on every target.
         if: runner.os == 'Linux'
         shell: bash
         run: |
           engines() {
-            cargo tree -p nemo-core --features ner -e normal --prefix none --target "$1" \
+            cargo tree -p nemo-core --features "$1" -e normal --prefix none --target "$2" \
               | grep -oE '^(ort|tract-onnx) ' | sort -u | tr -d ' ' | tr '\n' ' '
           }
-          test "$(engines x86_64-apple-darwin)" = "tract-onnx "
-          test "$(engines aarch64-apple-darwin)" = "ort "
-          test "$(engines x86_64-unknown-linux-gnu)" = "ort "
-          test "$(engines x86_64-pc-windows-msvc)" = "ort "
+          test "$(engines ner x86_64-apple-darwin)" = "tract-onnx "
+          for target in aarch64-apple-darwin x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+            test "$(engines ner "$target")" = "ort tract-onnx "
+          done
+          for target in x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+            test "$(engines ocr "$target")" = "tract-onnx "
+          done

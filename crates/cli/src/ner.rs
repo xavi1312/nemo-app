@@ -7,8 +7,13 @@ use nemo_host::{NerError, NerState};
 /// Attaches the installed model to `detector` unless `disabled`. Without a
 /// model one line says how to install it; a damaged or incompatible model
 /// stops the run, never falling back to the rules in silence.
-pub fn attach(detector: &mut Detector, disabled: bool, plan: &Plan) -> anyhow::Result<NerState> {
-    match nemo_host::attach(detector, disabled, plan) {
+pub fn attach(
+    detector: &mut Detector,
+    disabled: bool,
+    plan: &Plan,
+    images: bool,
+) -> anyhow::Result<NerState> {
+    match nemo_host::attach(detector, disabled, plan, images) {
         Ok(NerState::NoModel) => {
             eprintln!(
                 "nemo: no NER model installed, so only the rules run; \

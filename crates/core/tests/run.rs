@@ -185,6 +185,71 @@ fn scanned_pdf_needs_ocr_and_writes_no_output() {
 }
 
 #[test]
+fn images_are_skipped_without_ocr_and_are_not_a_problem() {
+    let s = Sandbox::new();
+    for name in ["a.png", "b.JPG", "c.jpeg", "d.tif", "e.tiff"] {
+        s.write(&format!("docs/{name}"), b"not really an image");
+    }
+    let report = process_dir(&s);
+    assert_eq!(report.files.len(), 5);
+    for file in &report.files {
+        assert_eq!(
+            file.status,
+            FileStatus::Skipped {
+                reason: "image (OCR not available)".to_owned()
+            },
+            "{:?}",
+            file.input
+        );
+        assert!(file.output.is_none());
+    }
+    assert_eq!(report.status_counts().skipped, 5);
+    assert!(!report.has_problems());
+}
+
+#[test]
+fn a_file_read_with_ocr_has_status_ocr_and_counts_as_processed() {
+    let s = Sandbox::new();
+    s.write("docs/scan.pdf", b"%PDF-1.4");
+    s.write("docs/plain.pdf", b"%PDF-1.4");
+    let extractor = |path: &Path,
+                     _: &CancellationToken,
+                     _: &dyn ProgressSink|
+     -> Result<nemo_core::Extracted, nemo_core::ExtractError> {
+        let scanned = path.ends_with("scan.pdf");
+        Ok(nemo_core::Extracted {
+            text: "Firmado por Laura García.".to_owned(),
+            needs_ocr: false,
+            skipped_parts: 0,
+            ocr_pages: if scanned { 2 } else { 0 },
+        })
+    };
+    let plan = plan(&[s.path("docs")], &s.path("anon"), &s.0, false).expect("plans");
+    let detector = Detector::new().expect("detector");
+    let mut map = TokenMap::new();
+    let report = run(
+        &plan,
+        &detector,
+        &mut map,
+        &extractor,
+        &CancellationToken::new(),
+        &NoProgress,
+    )
+    .expect("runs");
+
+    let scan = file(&report, "docs/scan.pdf");
+    assert_eq!(scan.status, FileStatus::Ocr);
+    assert_eq!(scan.ocr_pages, 2);
+    assert!(scan.status.is_processed());
+    assert!(scan.output.is_some());
+    let plain = file(&report, "docs/plain.pdf");
+    assert_eq!(plain.status, FileStatus::Ok);
+    assert_eq!(plain.ocr_pages, 0);
+    assert_eq!(report.status_counts().processed, 2);
+    assert!(!report.has_problems());
+}
+
+#[test]
 fn renamed_outputs_are_reported() {
     let s = Sandbox::new();
     s.write("docs/Nota.txt", b"uno");

@@ -1,6 +1,6 @@
-name: Publish NER model
+name: Publish model
 
-# Builds the NER model package with model/ner/package.py, signs it with the
+# Builds a model package (NER or OCR) with model/<model>/package.py, signs it with the
 # release key, and checks it with a release build of nemo before anything is
 # published: `nemo model install --from` verifies the signature against the
 # key built into nemo (minisign.pub), the manifest and every SHA-256, and the
@@ -9,19 +9,27 @@ name: Publish NER model
 # Run it by hand from the Actions tab, from main only: the release key signs
 # nothing but reviewed code. With `publish` off (the default) it only builds,
 # signs and verifies, and keeps the package as a workflow artifact for a
-# week. With `publish` on it also creates the release `model-ner-v<N>` marked
+# week. With `publish` on it also creates the release `model-<model>-v<N>` marked
 # as not latest: `nemo update` reads GitHub's latest release, which must
 # always be a nemo release.
 #
-# The signature's trusted comment is `nemo-ner-model <tag> <archive>`, the
+# The signature's trusted comment is `nemo-<model>-model <tag> <archive>`, the
 # format crates/cli/src/model.rs checks. It binds the signature to one tag
 # and one archive, like `nemo-cli <tag> <archive>` in sign-release.yml.
 
 on:
   workflow_dispatch:
     inputs:
+      model:
+        description: Model to package
+        required: true
+        default: ner
+        type: choice
+        options:
+          - ner
+          - ocr
       version:
-        description: Package version N (release tag model-ner-v<N>)
+        description: Package version N (release tag model-<model>-v<N>)
         required: true
         type: string
       publish:
@@ -41,6 +49,7 @@ env:
   # Inputs reach the scripts only through the environment, never expanded
   # into the script text.
   VERSION: ${{ inputs.version }}
+  MODEL: ${{ inputs.model }}
 
 jobs:
   package:
@@ -64,15 +73,15 @@ jobs:
             exit 1
           fi
           # Only a 404 means the tag is free; any other error stops the run.
-          if answer=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/model-ner-v$VERSION" 2>&1); then
-            echo "The tag model-ner-v$VERSION already exists; choose a new version."
+          if answer=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/model-$MODEL-v$VERSION" 2>&1); then
+            echo "The tag model-$MODEL-v$VERSION already exists; choose a new version."
             exit 1
           elif ! grep -q "HTTP 404" <<<"$answer"; then
-            echo "Cannot check whether model-ner-v$VERSION exists: $answer"
+            echo "Cannot check whether model-$MODEL-v$VERSION exists: $answer"
             exit 1
           fi
       - name: Build the package
-        run: python3 -I model/ner/package.py --version "$VERSION" --out package
+        run: python3 -I "model/$MODEL/package.py" --version "$VERSION" --out package
       - name: Install minisign
         run: |
           sudo apt-get update
@@ -90,10 +99,10 @@ jobs:
           key="$RUNNER_TEMP/minisign.key"
           trap 'rm -f "$key"' EXIT
           (umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key")
-          name="nemo-ner-$VERSION.tar.xz"
+          name="nemo-$MODEL-$VERSION.tar.xz"
           printf '%s\n' "$MINISIGN_PASSWORD" |
             minisign -S -s "$key" -m "package/$name" -x "package/$name.minisig" \
-              -t "nemo-ner-model model-ner-v$VERSION $name"
+              -t "nemo-$MODEL-model model-$MODEL-v$VERSION $name"
           # Catch a key that does not match the public key nemo has.
           minisign -V -p minisign.pub -m "package/$name" -x "package/$name.minisig" -q
           echo "signed $name"
@@ -111,12 +120,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       # A job-level env cannot read the runner context, so the paths are set
-      # here for every later step.
+      # here for every later step. Only the model being published gets its
+      # variable: the real-model tests of the other model skip themselves when
+      # theirs is unset, instead of failing on a model that is not installed.
       - name: Set the model paths
         shell: bash
         run: |
           echo "XDG_DATA_HOME=$RUNNER_TEMP/data" >> "$GITHUB_ENV"
-          echo "NEMO_NER_MODEL_DIR=$RUNNER_TEMP/data/nemo/models/ner" >> "$GITHUB_ENV"
+          echo "NEMO_${MODEL^^}_MODEL_DIR=$RUNNER_TEMP/data/nemo/models/$MODEL" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -132,17 +143,23 @@ jobs:
       - name: Install the package as a user would
         shell: bash
         run: |
-          ./target/release/nemo model install --from "package/nemo-ner-$VERSION.tar.xz"
+          ./target/release/nemo model install --from "package/nemo-$MODEL-$VERSION.tar.xz"
           status=$(./target/release/nemo model status)
           echo "$status"
-          if [ "$status" != "NER model: $VERSION" ]; then
+          if ! grep -qx "${MODEL^^} model: $VERSION" <<<"$status"; then
             echo "nemo model status does not report version $VERSION."
             exit 1
           fi
       - name: Run the real-model tests
+        shell: bash
         run: |
-          cargo test --release --locked -p nemo-core --features ner --test ner_model -- --ignored
-          cargo test --release --locked -p nemo-cli --test process -- --ignored
+          if [ "$MODEL" = ocr ]; then
+            cargo test --release --locked -p nemo-core --features ocr --test ocr_model --test ocr_extract -- --ignored
+            cargo test --release --locked -p nemo-cli --test process -- --ignored
+          else
+            cargo test --release --locked -p nemo-core --features ner --test ner_model -- --ignored
+            cargo test --release --locked -p nemo-cli --test process -- --ignored
+          fi
 
   publish:
     needs: verify
@@ -161,13 +178,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          tag="model-ner-v$VERSION"
-          name="nemo-ner-$VERSION.tar.xz"
+          tag="model-$MODEL-v$VERSION"
+          name="nemo-$MODEL-$VERSION.tar.xz"
           # --latest=false keeps the newest nemo release as GitHub's latest.
           gh release create "$tag" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --latest=false \
-            --title "NER model $VERSION" \
-            --notes "NER model package $VERSION for \`nemo model install\`. This is not a nemo release. The package holds the model's license and attribution (NOTICE.md)." \
+            --title "${MODEL^^} model $VERSION" \
+            --notes "${MODEL^^} model package $VERSION for \`nemo model install\`. This is not a nemo release. The package holds the model's license and attribution (NOTICE.md)." \
             "package/$name" "package/$name.minisig"

@@ -14,6 +14,10 @@ pub struct Header {
     pub options: Vec<&'static str>,
     /// Whether NER ran, and why not: `on (model 1)`, `off (--no-ner)`…
     pub ner: String,
+    /// Whether OCR ran, and why not: `on (model 1)`, `off (--no-ocr)`…
+    pub ocr: String,
+    /// Whether OCR is on, which adds its lines to the summary and the review.
+    pub ocr_on: bool,
     /// Inputs as given, relative to the working directory.
     pub inputs: Vec<String>,
 }
@@ -30,10 +34,11 @@ pub fn render(report: &Report, header: &Header) -> String {
         let _ = writeln!(out, "- Options: {}", header.options.join(", "));
     }
     let _ = writeln!(out, "- NER: {}", header.ner);
+    let _ = writeln!(out, "- OCR: {}", header.ocr);
     let _ = writeln!(out, "- Inputs: {}", header.inputs.join(", "));
 
-    summary(&mut out, report);
-    review(&mut out, report);
+    summary(&mut out, report, header.ocr_on);
+    review(&mut out, report, header.ocr_on);
     files(&mut out, report);
     errors(&mut out, report);
     renamed(&mut out, report);
@@ -42,7 +47,7 @@ pub fn render(report: &Report, header: &Header) -> String {
     out
 }
 
-fn summary(out: &mut String, report: &Report) {
+fn summary(out: &mut String, report: &Report, ocr_on: bool) {
     let counts = report.status_counts();
     out.push_str("\n## Summary\n\n| Files | Count |\n|---|---|\n");
     let rows = [
@@ -53,6 +58,9 @@ fn summary(out: &mut String, report: &Report) {
     ];
     for (label, n) in rows {
         let _ = writeln!(out, "| {label} | {n} |");
+    }
+    if ocr_on {
+        let _ = writeln!(out, "| Read with OCR | {} |", ocr_files(report).count());
     }
 
     let detections = report.detections();
@@ -80,7 +88,12 @@ fn summary(out: &mut String, report: &Report) {
     }
 }
 
-fn review(out: &mut String, report: &Report) {
+/// Files that had at least one page read with OCR.
+fn ocr_files(report: &Report) -> impl Iterator<Item = &FileReport> {
+    report.files.iter().filter(|f| f.ocr_pages > 0)
+}
+
+fn review(out: &mut String, report: &Report, ocr_on: bool) {
     out.push_str("\n## Needs review\n\n### Uncertain detections (not replaced)\n\n");
     let uncertain: Vec<(&FileReport, _)> = report
         .files
@@ -119,6 +132,25 @@ fn review(out: &mut String, report: &Report) {
             "- Health data detected in {health} {} (art. 9 GDPR). Review free text.",
             plural(health, "file", "files")
         );
+    }
+
+    if ocr_on {
+        out.push_str("\n### Files read with OCR\n\n");
+        let mut any = false;
+        for file in ocr_files(report) {
+            let _ = writeln!(
+                out,
+                "- {}: {} {} read with OCR. OCR can misread a character and hide a value from \
+                 the detection; review the text.",
+                slash(&file.input),
+                file.ocr_pages,
+                plural(file.ocr_pages, "page", "pages")
+            );
+            any = true;
+        }
+        if !any {
+            out.push_str("None.\n");
+        }
     }
 
     out.push_str("\n### Files without detections\n\n");
@@ -183,7 +215,7 @@ fn errors(out: &mut String, report: &Report) {
                 let _ = writeln!(out, "- {input}: PDF without text, needs OCR.");
                 any = true;
             }
-            FileStatus::Ok | FileStatus::Renamed => {}
+            FileStatus::Ok | FileStatus::Renamed | FileStatus::Ocr => {}
         }
         if file.skipped_parts > 0 {
             let part = if file.format == Some(Format::Xlsx) {
@@ -228,6 +260,7 @@ fn status(status: &FileStatus) -> &'static str {
     match status {
         FileStatus::Ok => "ok",
         FileStatus::Renamed => "renamed",
+        FileStatus::Ocr => "ocr",
         FileStatus::NeedsOcr => "needs OCR",
         FileStatus::Skipped { .. } => "skipped",
         FileStatus::Failed { .. } => "failed",
