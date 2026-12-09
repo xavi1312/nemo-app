@@ -5,20 +5,21 @@
 //! the [`ReviewState`] of the session, in memory, and are dropped when the
 //! run is applied, the user goes back, or the window closes.
 
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use nemo_core::{
-    ApplyError, CancellationToken, Detector, FileAnalysis, FileStatus, Format, ManualHitError,
-    Occurrences, Plan, PlanError, ProgressEvent, ProgressSink, Report, RunError, SecretString,
-    TokenMap, analyze_plan, apply_plan, collect_files, plan, ready_analyses, save_map,
-    set_ready_analyses, write_atomically,
+    CancellationToken, Detector, FileAnalysis, FileStatus, Format, ManualHitError, Occurrences,
+    Plan, PlanError, ProgressEvent, ProgressSink, Report, RunError, SecretString, TokenMap,
+    analyze_plan, apply_plan, collect_files, plan, ready_analyses, save_map, set_ready_analyses,
+    write_atomically,
 };
 use nemo_host::{Header, MapTarget, NerState};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::platform;
-use crate::review::ReviewState;
+use crate::review::{CATEGORIES, ReviewState};
 use crate::{AppState, AppWindow, CategoryChip, FileRow, InputRow, Notice, ValueGroup, ValueRow};
 
 /// An analyzed run, waiting for review and apply.
@@ -41,6 +42,10 @@ struct Written {
 #[derive(Default)]
 struct Session {
     inputs: Vec<PathBuf>,
+    /// The supported files of each input, counted once in the background.
+    listings: HashMap<PathBuf, Vec<PathBuf>>,
+    /// Folders being counted right now.
+    counting: HashSet<PathBuf>,
     cancel: Option<CancellationToken>,
     analyzed: Option<Analyzed>,
     review: Option<ReviewState>,
@@ -146,7 +151,8 @@ pub fn install(window: &AppWindow) {
             .row_data(index(group))
             .map(|g| g.bulk_category);
         if let Some(category) = category.and_then(|c| usize::try_from(c).ok()) {
-            with_review(s, |review| review.accept_all(category));
+            let search = state.get_search();
+            with_review(s, |review| review.accept_all(category, &search));
         }
         refresh_review(&ui, s);
     });
@@ -206,18 +212,27 @@ pub fn install(window: &AppWindow) {
     });
 
     // Result.
-    on!(on_open_report, |_ui, s| {
-        if let Some(written) = &lock(s).written {
-            let _ = platform::open(&written.report);
+    on!(on_open_report, |ui, s| {
+        let path = lock(s).written.as_ref().map(|w| w.report.clone());
+        if let Some(path) = path {
+            open_path(&ui, &path);
         }
     });
-    on!(on_open_output, |_ui, s| {
-        if let Some(written) = &lock(s).written {
-            let _ = platform::open(&written.output);
+    on!(on_open_output, |ui, s| {
+        let path = lock(s).written.as_ref().map(|w| w.output.clone());
+        if let Some(path) = path {
+            open_path(&ui, &path);
         }
     });
     on!(on_new_run, |ui, s| {
-        *lock(s) = Session::default();
+        // The folder counts stay: they describe the disk, not the run.
+        let mut session = lock(s);
+        let listings = std::mem::take(&mut session.listings);
+        *session = Session {
+            listings,
+            ..Session::default()
+        };
+        drop(session);
         let state = ui.global::<AppState>();
         state.set_map_password(SharedString::new());
         state.set_error(SharedString::new());
@@ -248,6 +263,22 @@ fn slashed(path: &Path) -> String {
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items))
+}
+
+fn open_path(ui: &AppWindow, path: &Path) {
+    let state = ui.global::<AppState>();
+    match platform::open(path) {
+        Ok(()) => state.set_error(SharedString::new()),
+        Err(err) => state.set_error(format!("cannot open {}: {err}", display(path)).into()),
+    }
+}
+
+/// Runs `work` on a worker thread's behalf, turning a panic into an error
+/// message so the window never stays busy. The panic payload is not shown:
+/// it could quote the text being processed.
+fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .unwrap_or_else(|_| Err("internal error: the operation stopped unexpectedly".to_owned()))
 }
 
 fn with_review(session: &Shared, f: impl FnOnce(&mut ReviewState)) {
@@ -285,44 +316,84 @@ fn add_inputs(ui: &AppWindow, session: &Shared, paths: Vec<PathBuf>) {
     refresh_inputs(ui, session);
 }
 
+/// Shows the inputs with the counts known so far, and counts new folders
+/// on a worker thread: walking a large folder must not freeze the window.
 fn refresh_inputs(ui: &AppWindow, session: &Shared) {
-    let inputs = lock(session).inputs.clone();
+    let mut guard = lock(session);
+    let inputs = guard.inputs.clone();
+    let mut pending = Vec::new();
+    for path in &inputs {
+        if guard.listings.contains_key(path) || guard.counting.contains(path) {
+            continue;
+        }
+        if path.is_dir() {
+            guard.counting.insert(path.clone());
+            pending.push(path.clone());
+        } else {
+            let listing = supported(std::slice::from_ref(path));
+            guard.listings.insert(path.clone(), listing);
+        }
+    }
     let rows = inputs
         .iter()
-        .map(|path| {
-            let is_dir = path.is_dir();
-            let files = if is_dir {
-                collect_files(std::slice::from_ref(path))
-                    .map(|files| supported(&files))
-                    .unwrap_or(0)
-            } else {
-                0
-            };
-            InputRow {
-                path: display(path).into(),
-                is_dir,
-                files: count(files),
-                format: Format::from_path(path)
-                    .map(|f| f.name().to_uppercase())
-                    .unwrap_or_default()
-                    .into(),
-            }
+        .map(|path| InputRow {
+            path: display(path).into(),
+            is_dir: path.is_dir(),
+            // -1 while the folder is being counted.
+            files: guard
+                .listings
+                .get(path)
+                .map_or(-1, |files| count(files.len())),
+            format: Format::from_path(path)
+                .map(|f| f.name().to_uppercase())
+                .unwrap_or_default()
+                .into(),
         })
         .collect();
-    let total = collect_files(&inputs)
-        .map(|files| supported(&files))
-        .unwrap_or(0);
+    let total = inputs
+        .iter()
+        .map(|path| guard.listings.get(path))
+        .collect::<Option<Vec<_>>>()
+        // Inputs can overlap: a file is counted once.
+        .map_or(-1, |listings| {
+            count(
+                listings
+                    .into_iter()
+                    .flatten()
+                    .collect::<BTreeSet<_>>()
+                    .len(),
+            )
+        });
+    drop(guard);
     let state = ui.global::<AppState>();
     state.set_inputs(model(rows));
-    state.set_file_count(count(total));
+    state.set_file_count(total);
     refresh_options(ui, session);
+
+    for path in pending {
+        let weak = ui.as_weak();
+        let session = session.clone();
+        std::thread::spawn(move || {
+            let listing = collect_files(std::slice::from_ref(&path))
+                .map(|files| supported(&files))
+                .unwrap_or_default();
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                let mut guard = lock(&session);
+                guard.counting.remove(&path);
+                guard.listings.insert(path, listing);
+                drop(guard);
+                refresh_inputs(&ui, &session);
+            });
+        });
+    }
 }
 
-fn supported(files: &[PathBuf]) -> usize {
+fn supported(files: &[PathBuf]) -> Vec<PathBuf> {
     files
         .iter()
         .filter(|f| Format::from_path(f).is_some())
-        .count()
+        .cloned()
+        .collect()
 }
 
 fn refresh_options(ui: &AppWindow, session: &Shared) {
@@ -379,7 +450,6 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
     guard.cancel = Some(cancel.clone());
     drop(guard);
     state.set_error(SharedString::new());
-    state.set_phase(0);
     state.set_progress_index(0);
     state.set_progress_total(0);
     state.set_progress_path(SharedString::new());
@@ -388,18 +458,18 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
     let weak = ui.as_weak();
     let session = session.clone();
     std::thread::spawn(move || {
-        let result = analyze(request, &cancel, &UiProgress(weak.clone()));
-        let review = result
-            .as_ref()
-            .ok()
-            .map(|a| ReviewState::new(ready_analyses(&a.files), a.map.clone()));
+        let result = guarded(|| {
+            let analyzed = analyze(request, &cancel, &UiProgress(weak.clone()))?;
+            let review = ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone());
+            Ok((analyzed, review))
+        });
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let state = ui.global::<AppState>();
             state.set_busy(false);
             let mut guard = lock(&session);
             guard.cancel = None;
-            match (result, review) {
-                (Ok(analyzed), Some(review)) => {
+            match result {
+                Ok((analyzed, review)) => {
                     guard.analyzed = Some(analyzed);
                     guard.review = Some(review);
                     drop(guard);
@@ -409,8 +479,7 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
                     refresh_review(&ui, &session);
                     state.set_step(1);
                 }
-                (Err(message), _) => state.set_error(message.into()),
-                (Ok(_), None) => {}
+                Err(message) => state.set_error(message.into()),
             }
         });
     });
@@ -563,10 +632,11 @@ fn reset_manual(ui: &AppWindow, session: &Shared) {
 fn find_manual(ui: &AppWindow, session: &Shared, category: usize) {
     let mut guard = lock(session);
     let state = ui.global::<AppState>();
-    let Some(value) = guard.selection.clone() else {
+    let (Some(value), Some(kind)) = (guard.selection.clone(), CATEGORIES.get(category).copied())
+    else {
         return;
     };
-    let found = guard.review.as_ref().map(|r| r.find(&value, category));
+    let found = guard.review.as_ref().map(|r| r.find(&value, kind));
     match found {
         Some(Ok(occurrences)) => {
             state.set_add_occurrences(count(occurrences.occurrences()));
@@ -613,7 +683,6 @@ fn start_apply(ui: &AppWindow, session: &Shared) {
     reset_manual(ui, session);
     let state = ui.global::<AppState>();
     state.set_error(SharedString::new());
-    state.set_phase(1);
     state.set_busy(true);
     // The review leaves memory here: only the analyses with the decisions
     // applied go on, and they are dropped once written.
@@ -621,7 +690,7 @@ fn start_apply(ui: &AppWindow, session: &Shared) {
     let weak = ui.as_weak();
     let session = session.clone();
     std::thread::spawn(move || {
-        let result = write(analyzed, analyses, &UiProgress(weak.clone()));
+        let result = guarded(|| write(analyzed, analyses, &UiProgress(weak.clone())));
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let state = ui.global::<AppState>();
             state.set_busy(false);
@@ -657,9 +726,16 @@ fn write(
         ner,
     } = analyzed;
     set_ready_analyses(&mut files, analyses).map_err(|e| e.to_string())?;
-    let result = apply_plan(&plan, files, &mut map, &CancellationToken::new(), progress);
+    // Writing offers no cancel: the review screen has no cancel control.
+    let result = apply_plan(&plan, files, &mut map, &CancellationToken::new(), progress)
+        .map_err(|err| {
+            format!(
+                "{}; some files may already be in the output folder: empty it or choose another one",
+                err
+            )
+        });
     // Saved whatever happened: outputs already written use its tokens.
-    if let Some(target) = &map_target {
+    let saved = map_target.as_ref().map_or(Ok(()), |target| {
         save_map(
             &target.path,
             &map,
@@ -667,12 +743,20 @@ fn write(
             &target.created,
             &nemo_host::utc_now(),
         )
-        .map_err(|_| "the outputs were written but the map could not be saved".to_owned())?;
-    }
-    let report = match result {
-        Ok(report) => report,
-        Err(ApplyError::Run(RunError::Cancelled)) => return Err("cancelled".to_owned()),
-        Err(err) => return Err(err.to_string()),
+    });
+    let report = match (result, saved) {
+        (Ok(report), Ok(())) => report,
+        (Ok(_), Err(err)) => {
+            return Err(format!(
+                "the outputs were written but the map could not be saved: {err}"
+            ));
+        }
+        (Err(message), Ok(())) => return Err(message),
+        (Err(message), Err(err)) => {
+            return Err(format!(
+                "{message}; the map could not be saved either: {err}"
+            ));
+        }
     };
     let header = Header {
         date: nemo_host::utc_now(),
@@ -820,14 +904,39 @@ mod tests {
             &NoProgress,
         )
         .unwrap();
+        let mut compared = 0;
         for file in &plan.files {
             let relative = &file.relative_output;
-            let ours = std::fs::read_to_string(output.join(relative)).ok();
-            let theirs = std::fs::read_to_string(reference.join(relative)).ok();
+            // Files neither side writes (skipped, needs OCR) must be missing
+            // on both; every written output must match byte for byte.
+            let ours = std::fs::read(output.join(relative)).ok();
+            let theirs = std::fs::read(reference.join(relative)).ok();
             assert_eq!(ours, theirs, "{}", relative.display());
+            compared += usize::from(theirs.is_some());
         }
+        assert!(compared > 0, "no output was compared");
         std::fs::remove_dir_all(&output).unwrap();
         std::fs::remove_dir_all(&reference).unwrap();
+    }
+
+    #[test]
+    fn pseudonymizing_saves_the_map_and_says_so_in_the_report() {
+        let dir = scratch("pseudo");
+        let output = dir.join("out");
+        let map = dir.join("names.nemomap");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut request = request(&output);
+        request.map = Some((map.clone(), SecretString::from("invented-pass".to_owned())));
+        let analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
+        assert!(!map.exists(), "analyzing must not save the map");
+        let analyses =
+            ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone()).commit();
+        let (_, written) = write(analyzed, analyses, &NoProgress).unwrap();
+        let text = std::fs::read_to_string(&written.report).unwrap();
+        let saved = map.exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(saved, "the map must be saved");
+        assert!(text.contains("pseudonymize (map used)"), "{text}");
     }
 
     #[test]

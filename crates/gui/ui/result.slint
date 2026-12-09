@@ -50,6 +50,12 @@ export component ResultScreen inherits Rectangle {
                             color: Theme.muted;
                             wrap: word-wrap;
                         }
+                        // For example, the report or the folder cannot be opened.
+                        if AppState.error != "": Text {
+                            text: AppState.error;
+                            color: #B42318;
+                            wrap: word-wrap;
+                        }
                     }
                     NemoButton { text: @tr("Open report"); clicked => { AppState.open-report(); } }
                     NemoButton { text: @tr("Open output folder"); primary: true; clicked => { AppState.open-output(); } }

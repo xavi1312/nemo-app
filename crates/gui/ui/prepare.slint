@@ -39,8 +39,8 @@ component ModelLine inherits HorizontalLayout {
     in property <string> title;
     in property <string> status;
     in property <bool> installed;
-    in property <bool> checked;
-    callback toggled(bool);
+    // Two-way, so the box and the state never disagree after a click.
+    in-out property <bool> checked;
     spacing: 12px;
     VerticalLayout {
         alignment: center;
@@ -56,8 +56,7 @@ component ModelLine inherits HorizontalLayout {
     CheckBox {
         text: @tr("Use");
         enabled: root.installed && !AppState.busy;
-        checked: root.checked && root.installed;
-        toggled => { root.toggled(self.checked); }
+        checked <=> root.checked;
     }
 }
 
@@ -116,7 +115,8 @@ export component PrepareScreen inherits Rectangle {
                                 alignment: space-between;
                                 Text {
                                     text: @tr("{n} input" | "{n} inputs" % AppState.inputs.length) + " · "
-                                        + @tr("{n} file" | "{n} files" % AppState.file-count);
+                                        + (AppState.file-count < 0 ? @tr("counting files…")
+                                            : @tr("{n} file" | "{n} files" % AppState.file-count));
                                     font-size: 13px;
                                     color: Theme.muted;
                                 }
@@ -141,7 +141,8 @@ export component PrepareScreen inherits Rectangle {
                                     vertical-alignment: center;
                                 }
                                 Text {
-                                    text: input.is-dir ? @tr("{n} file" | "{n} files" % input.files)
+                                    text: input.is-dir && input.files < 0 ? @tr("counting files…")
+                                        : input.is-dir ? @tr("{n} file" | "{n} files" % input.files)
                                         : input.format != "" ? input.format : @tr("unsupported");
                                     color: input.is-dir || input.format != "" ? Theme.muted : Theme.warn;
                                     font-size: 13px;
@@ -152,7 +153,7 @@ export component PrepareScreen inherits Rectangle {
                                     height: 44px;
                                     accessible-role: button;
                                     accessible-label: @tr("Remove input");
-                                    accessible-action-default => { AppState.remove-input(index); }
+                                    accessible-action-default => { if !AppState.busy { AppState.remove-input(index); } }
                                     Text { text: "×"; font-size: 18px; color: Theme.muted; }
                                     TouchArea {
                                         enabled: !AppState.busy;
@@ -262,8 +263,7 @@ export component PrepareScreen inherits Rectangle {
                                 : AppState.ner-state == 2 ? @tr("Not available on this platform")
                                 : @tr("Damaged or incompatible · reinstall it with “nemo model install”");
                             installed: AppState.ner-state == 0;
-                            checked: AppState.use-ner;
-                            toggled(value) => { AppState.use-ner = value; }
+                            checked <=> AppState.use-ner;
                         }
                         ModelLine {
                             title: @tr("Scanned pages and images (OCR)");

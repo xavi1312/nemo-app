@@ -39,6 +39,9 @@ msgstr "Los mismos tokens en todas"
 msgid "unsupported"
 msgstr "no compatible"
 
+msgid "counting files…"
+msgstr "contando ficheros…"
+
 msgid "Remove input"
 msgstr "Quitar entrada"
 

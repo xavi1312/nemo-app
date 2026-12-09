@@ -14,7 +14,11 @@ pub fn open(path: &Path) -> std::io::Result<()> {
     } else {
         Command::new("xdg-open")
     };
-    command.arg(path).spawn().map(|_| ())
+    let mut child = command.arg(path).spawn()?;
+    // Waited for on its own thread, so the finished opener does not linger
+    // as a zombie process while the window stays open.
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// The deepest directory that contains every input. Report paths are shown
@@ -35,7 +39,8 @@ pub fn common_base(inputs: &[PathBuf]) -> Option<PathBuf> {
             }
         }
     }
-    Some(base)
+    // A bare relative file name has an empty parent, which contains nothing.
+    (!base.as_os_str().is_empty()).then_some(base)
 }
 
 /// Status of the NER model: `(state, version)` with state 0 installed,
@@ -79,5 +84,10 @@ mod tests {
     #[test]
     fn no_inputs_have_no_base() {
         assert_eq!(common_base(&[]), None);
+    }
+
+    #[test]
+    fn a_bare_relative_file_name_has_no_base() {
+        assert_eq!(common_base(&[PathBuf::from("notes.txt")]), None);
     }
 }

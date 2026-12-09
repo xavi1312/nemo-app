@@ -92,6 +92,7 @@ component ValueLine inherits Rectangle {
             text: root.item.level == 0
                 ? (root.item.replaced ? @tr("Accepted ✓") : @tr("Accept"))
                 : (root.item.replaced ? @tr("Discard") : @tr("Undo"));
+            enabled: !AppState.busy;
             clicked => { AppState.toggle-value(root.item.id); }
         }
     }
@@ -151,6 +152,8 @@ component Legend inherits HorizontalLayout {
 
 export component ReviewScreen inherits Rectangle {
     background: Theme.background;
+    // Person: the index of "Person" in AppState.category-names, the default
+    // category of a value added by hand.
     property <int> add-category: 3;
 
     VerticalLayout {

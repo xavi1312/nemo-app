@@ -119,9 +119,23 @@ impl ReviewState {
     }
 
     fn refresh(&mut self) {
-        let selected = self.selected.map(|i| self.values[i].id.clone());
+        // Keep the selected value and the occurrence on screen by identity:
+        // adding a value by hand can shift both positions.
+        let selected = self.selected_value().map(|v| v.id.clone());
+        let shown = self
+            .selected_value()
+            .and_then(|v| v.occurrences.get(self.occurrence))
+            .map(|o| (o.analysis, o.start));
         self.values = review_values(&self.analyses);
         self.selected = selected.and_then(|id| self.values.iter().position(|v| v.id == id));
+        self.occurrence = self
+            .selected_value()
+            .and_then(|v| {
+                v.occurrences
+                    .iter()
+                    .position(|o| Some((o.analysis, o.start)) == shown)
+            })
+            .unwrap_or(0);
         let decisions = &self.decisions;
         let values = &self.values;
         self.tokens = preview_tokens(&self.analyses, &self.map, &|id| {
@@ -137,8 +151,17 @@ impl ReviewState {
         self.analyses.len()
     }
 
-    pub fn decision(&self, index: usize) -> Decision {
-        let value = &self.values[index];
+    fn selected_value(&self) -> Option<&ReviewValue> {
+        self.values.get(self.selected?)
+    }
+
+    /// The decision for the value at `index`; `None` when the index is out
+    /// of range, for example a stale row of the UI.
+    pub fn decision(&self, index: usize) -> Option<Decision> {
+        self.values.get(index).map(|value| self.decision_for(value))
+    }
+
+    fn decision_for(&self, value: &ReviewValue) -> Decision {
         self.decisions
             .get(&value.id)
             .copied()
@@ -146,7 +169,7 @@ impl ReviewState {
     }
 
     pub fn is_replaced(&self, index: usize) -> bool {
-        self.decision(index) == Decision::Replace
+        self.decision(index) == Some(Decision::Replace)
     }
 
     /// Accepts or leaves an uncertain value; discards or restores any other.
@@ -154,7 +177,7 @@ impl ReviewState {
         let Some(value) = self.values.get(index) else {
             return;
         };
-        let next = match (value.confidence, self.decision(index)) {
+        let next = match (value.confidence, self.decision_for(value)) {
             (Confidence::Low, Decision::Replace) => Decision::Leave,
             (Confidence::Low, _) => Decision::Replace,
             (_, Decision::Replace) => Decision::Discard,
@@ -164,12 +187,18 @@ impl ReviewState {
         self.refresh();
     }
 
-    /// Accepts every uncertain value of `category`.
-    pub fn accept_all(&mut self, category: usize) {
+    /// Accepts every uncertain value of `category` that matches `search`,
+    /// the same values the bulk action counts in [`Self::groups`].
+    pub fn accept_all(&mut self, category: usize, search: &str) {
+        let search = search.trim().to_lowercase();
         let ids: Vec<ValueId> = self
             .values
             .iter()
-            .filter(|v| v.confidence == Confidence::Low && category_index(v.category) == category)
+            .filter(|v| {
+                v.confidence == Confidence::Low
+                    && category_index(v.category) == category
+                    && matches_search(&v.value, &search)
+            })
             .map(|v| v.id.clone())
             .collect();
         for id in ids {
@@ -194,7 +223,7 @@ impl ReviewState {
     /// Medium or high values the user discarded.
     pub fn discarded(&self) -> usize {
         (0..self.values.len())
-            .filter(|&i| self.decision(i) == Decision::Discard)
+            .filter(|&i| self.decision(i) == Some(Decision::Discard))
             .count()
     }
 
@@ -224,15 +253,17 @@ impl ReviewState {
             let level = level(value.confidence);
             let replaced = self.is_replaced(i);
             let cat = category_index(value.category);
+            let found = matches_search(&value.value, &search);
             if level == 0 && !replaced {
                 groups[0].count += 1;
-                *bulk.entry(cat).or_insert(0) += 1;
+                // The bulk action only takes values the search shows.
+                if found {
+                    *bulk.entry(cat).or_insert(0) += 1;
+                }
             } else if level > 0 {
                 groups[level].count += 1;
             }
-            let matches = category.is_none_or(|c| c == cat)
-                && (search.is_empty() || value.value.to_lowercase().contains(&search));
-            if !matches {
+            if !(found && category.is_none_or(|c| c == cat)) {
                 continue;
             }
             groups[level].rows.push(RowView {
@@ -270,7 +301,7 @@ impl ReviewState {
 
     /// Moves to the next (`step` 1) or previous (`step` -1) occurrence.
     pub fn step_occurrence(&mut self, step: isize) {
-        if let Some(value) = self.selected.map(|i| &self.values[i]) {
+        if let Some(value) = self.selected_value() {
             let total = value.occurrences.len() as isize;
             if total > 0 {
                 self.occurrence = (self.occurrence as isize + step).rem_euclid(total) as usize;
@@ -279,7 +310,7 @@ impl ReviewState {
     }
 
     pub fn preview(&self) -> Option<Preview> {
-        let value = &self.values[self.selected?];
+        let value = self.selected_value()?;
         let location = value.occurrences.get(self.occurrence)?;
         let text = &self.analyses.get(location.analysis)?.text;
         let (start, end) = line_window(text, location.start, PREVIEW_LINES);
@@ -302,7 +333,7 @@ impl ReviewState {
                 continue;
             }
             push_escaped(&mut markdown, &text[cursor..s]);
-            let color = self.color(i);
+            let color = self.color(&self.values[i]);
             let _ = write!(markdown, "<font color=\"{color}\">");
             let current = Some(i) == self.selected;
             if current {
@@ -327,11 +358,11 @@ impl ReviewState {
         })
     }
 
-    fn color(&self, index: usize) -> &'static str {
-        match self.decision(index) {
+    fn color(&self, value: &ReviewValue) -> &'static str {
+        match self.decision_for(value) {
             Decision::Discard => "#8A929C",
             Decision::Leave => "#B45309",
-            Decision::Replace if self.values[index].confidence == Confidence::Medium => "#1E4FBF",
+            Decision::Replace if value.confidence == Confidence::Medium => "#1E4FBF",
             Decision::Replace => "#2F6B4F",
         }
     }
@@ -345,11 +376,7 @@ impl ReviewState {
     }
 
     /// Finds every whole-word occurrence of `value` in every file.
-    pub fn find(&self, value: &str, category: usize) -> Result<Occurrences, ManualHitError> {
-        let category = CATEGORIES
-            .get(category)
-            .copied()
-            .unwrap_or(Category::Person);
+    pub fn find(&self, value: &str, category: Category) -> Result<Occurrences, ManualHitError> {
         nemo_core::find_occurrences(value, category, &self.analyses)
     }
 
@@ -387,6 +414,10 @@ impl ReviewState {
         commit_decisions(&mut analyses, &|id| decision_of(&decisions, &values, id));
         analyses
     }
+}
+
+fn matches_search(value: &str, search: &str) -> bool {
+    search.is_empty() || value.to_lowercase().contains(search)
 }
 
 fn decision_of(
@@ -548,7 +579,7 @@ mod tests {
             groups[0].bulk,
             Some((category_index(Category::Location), 2))
         );
-        state.accept_all(category_index(Category::Location));
+        state.accept_all(category_index(Category::Location), "");
         assert_eq!(state.pending(), 0);
         let analyses = state.commit();
         let mut map = TokenMap::new();
@@ -623,14 +654,39 @@ mod tests {
     #[test]
     fn a_value_added_by_hand_is_selected_and_replaced() {
         let mut state = state();
-        let found = state
-            .find("Phone", category_index(Category::Contact))
-            .unwrap();
+        let found = state.find("Phone", Category::Contact).unwrap();
         assert_eq!((found.occurrences(), found.files()), (1, 1));
         state.add(found).unwrap();
         let index = state.selected.unwrap();
         assert_eq!(state.values()[index].value, "Phone");
         assert!(state.is_replaced(index));
+    }
+
+    #[test]
+    fn the_bulk_action_only_takes_values_the_search_shows() {
+        let mut state = state();
+        let location = category_index(Category::Location);
+        assert_eq!(state.groups(None, "terr")[0].bulk, Some((location, 1)));
+        state.accept_all(location, "terr");
+        assert_eq!(state.pending(), 1, "the hidden uncertain value stays");
+    }
+
+    #[test]
+    fn the_occurrence_on_screen_survives_a_refresh() {
+        let mut state = state();
+        state.select(index_of(&state, "Laura Gomez"));
+        state.step_occurrence(1);
+        state.accept_all(category_index(Category::Location), "");
+        let preview = state.preview().unwrap();
+        assert_eq!((preview.value.as_str(), preview.index), ("Laura Gomez", 2));
+    }
+
+    #[test]
+    fn a_stale_index_has_no_decision() {
+        let state = state();
+        let stale = state.values().len();
+        assert_eq!(state.decision(stale), None);
+        assert!(!state.is_replaced(stale));
     }
 
     #[test]
