@@ -15,4 +15,7 @@ expect_used = "deny"
 # The profile that 'dist' will build with
 [profile.dist]
 inherits = "release"
-lto = "thin"
+# No LTO: with it, the Apple Silicon build fails to link ONNX Runtime, whose
+# CoreML code calls ___isPlatformVersionAtLeast. Rust's compiler_builtins
+# provides that symbol, but LTO drops it because only native code uses it.
+lto = false
