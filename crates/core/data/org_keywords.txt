@@ -1,0 +1,53 @@
+# First words or phrases that turn a NER location into an organization. See
+# README.md. A phrase matches only as a whole: `centro de salud` turns
+# `Centro de Salud Vallnova` into an organization, but `Centro de Vallnova`
+# stays a location, because a bare `centro` is often a place.
+# Only organizations whose name reveals where someone lives, studies or is
+# treated. Large public institutions (Generalitat, Ministerio, Diputació,
+# Gobierno...) are left out on purpose: they are not personal data.
+# Health care
+hospital
+clinica
+centro de salud
+centre de salut
+centro de atencion primaria
+centre d'atencio primaria
+centro medico
+centre medic
+centro sanitario
+centre sanitari
+centro de dia
+centre de dia
+ambulatorio
+ambulatori
+consultorio
+consultori
+dispensario
+dispensari
+mutua
+farmacia
+residencia
+geriatrico
+geriatric
+# Local government
+ayuntamiento
+ajuntament
+consistorio
+# Education
+colegio
+col·legi
+escuela
+escola
+instituto
+institut
+universidad
+universitat
+academia
+guarderia
+# Non-profit and other bodies
+fundacion
+fundacio
+asociacion
+associacio
+cooperativa
+club

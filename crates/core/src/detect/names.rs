@@ -344,7 +344,7 @@ fn is_sentence_start(text: &str, position: usize) -> bool {
 }
 
 /// Parses a data file: one entry per line, `#` comments and blank lines ignored.
-fn load_list(data: &str) -> HashSet<String> {
+pub(super) fn load_list(data: &str) -> HashSet<String> {
     data.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
