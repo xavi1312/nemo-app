@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::detect::{Category, Confidence, DetectError, Detector, Hit, resolve_overlaps};
-use crate::extract::{ExtractError, Extracted, Format};
+use crate::extract::{ExtractError, Extracted, Format, IMAGE_EXTENSIONS, IMAGE_WITHOUT_OCR};
 use crate::plan::{Plan, PlannedFile};
 use crate::progress::{CancellationToken, ProgressEvent, ProgressSink};
 use crate::substitute::{Analysis, TokenMap, analyze_text, apply, token_kind};
@@ -54,7 +54,7 @@ impl Report {
         let mut counts = StatusCounts::default();
         for file in &self.files {
             match file.status {
-                FileStatus::Ok | FileStatus::Renamed => counts.processed += 1,
+                FileStatus::Ok | FileStatus::Renamed | FileStatus::Ocr => counts.processed += 1,
                 FileStatus::Skipped { .. } => counts.skipped += 1,
                 FileStatus::Failed { .. } => counts.failed += 1,
                 FileStatus::NeedsOcr => counts.needs_ocr += 1,
@@ -91,6 +91,8 @@ pub struct FileReport {
     pub renamed_from: Option<PathBuf>,
     /// PDF pages or sheets that could not be read.
     pub skipped_parts: usize,
+    /// Pages (of a PDF, a TIFF, or one image) that were read with OCR.
+    pub ocr_pages: usize,
     pub format: Option<Format>,
 }
 
@@ -109,6 +111,8 @@ pub enum FileStatus {
     Ok,
     /// Written under a different name because of a collision.
     Renamed,
+    /// Written, and at least one page was read with OCR.
+    Ocr,
     NeedsOcr,
     /// Not processed, for example an unsupported format.
     Skipped {
@@ -120,9 +124,9 @@ pub enum FileStatus {
 }
 
 impl FileStatus {
-    /// True when an output was written (status `ok` or `renamed`).
+    /// True when an output was written (status `ok`, `ocr` or `renamed`).
     pub fn is_processed(&self) -> bool {
-        matches!(self, Self::Ok | Self::Renamed)
+        matches!(self, Self::Ok | Self::Renamed | Self::Ocr)
     }
 }
 
@@ -227,6 +231,7 @@ fn process_file(
         uncertain: Vec::new(),
         renamed_from: planned.renamed_from.clone(),
         skipped_parts: 0,
+        ocr_pages: 0,
         format,
     };
     if format.is_none() {
@@ -239,6 +244,12 @@ fn process_file(
     let extracted = match extractor(&planned.input, cancel, progress) {
         Ok(extracted) => extracted,
         Err(ExtractError::Cancelled) => return Err(RunError::Cancelled),
+        Err(err @ ExtractError::OcrNotAvailable) => {
+            file.status = FileStatus::Skipped {
+                reason: err.to_string(),
+            };
+            return Ok(file);
+        }
         Err(err) => {
             file.status = FileStatus::Failed {
                 reason: err.to_string(),
@@ -247,6 +258,7 @@ fn process_file(
         }
     };
     file.skipped_parts = extracted.skipped_parts;
+    file.ocr_pages = extracted.ocr_pages;
     if extracted.needs_ocr {
         file.status = FileStatus::NeedsOcr;
         return Ok(file);
@@ -286,6 +298,8 @@ fn process_file(
     file.output = Some(planned.relative_output.clone());
     if planned.renamed_from.is_some() {
         file.status = FileStatus::Renamed;
+    } else if file.ocr_pages > 0 {
+        file.status = FileStatus::Ocr;
     }
     Ok(file)
 }
@@ -295,6 +309,9 @@ fn unsupported_reason(path: &Path) -> String {
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
+    if IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+        return IMAGE_WITHOUT_OCR.to_owned();
+    }
     let hint = match extension.as_str() {
         "doc" => " Save it as .docx.",
         "xls" => " Save it as .xlsx.",

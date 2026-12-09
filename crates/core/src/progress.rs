@@ -40,6 +40,10 @@ pub enum ProgressEvent {
     },
     /// A page of a paged document (PDF) is about to be extracted. 1-based.
     PageProgress { page: usize, total: usize },
+    /// A page of a PDF or image without text was just read with OCR (or the
+    /// attempt failed); the next page is about to start. 1-based. Emitted
+    /// after `PageProgress` for that page, so a slow OCR run still shows life.
+    OcrPage { page: usize, total: usize },
     /// Named-entity recognition finished `done` of the `total` windows of
     /// the current file.
     DetectionProgress { done: usize, total: usize },

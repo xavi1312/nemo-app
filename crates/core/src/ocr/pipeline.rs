@@ -131,8 +131,12 @@ fn boxes_from_map(
         width as f32 / map_width as f32,
         height as f32 / map_height as f32,
     );
-    let to_x = |value: f32| (value * scale_x).clamp(0.0, width as f32 - 1.0) as u32;
-    let to_y = |value: f32| (value * scale_y).clamp(0.0, height as f32 - 1.0) as u32;
+    // Start bounds are inclusive and end bounds exclusive, so an end may
+    // reach the page edge itself.
+    let start_x = |value: f32| (value * scale_x).clamp(0.0, width as f32 - 1.0) as u32;
+    let start_y = |value: f32| (value * scale_y).clamp(0.0, height as f32 - 1.0) as u32;
+    let end_x = |value: f32| (value * scale_x).clamp(0.0, width as f32) as u32;
+    let end_y = |value: f32| (value * scale_y).clamp(0.0, height as f32) as u32;
     for start in 0..prob.len() {
         if seen[start] || prob[start] <= DET_THRESHOLD {
             continue;
@@ -171,10 +175,10 @@ fn boxes_from_map(
         }
         let distance = unclip_distance(region_width, region_height);
         let text_box = TextBox {
-            x0: to_x(x0 as f32 - distance),
-            y0: to_y(y0 as f32 - distance),
-            x1: to_x(x1 as f32 + 1.0 + distance),
-            y1: to_y(y1 as f32 + 1.0 + distance),
+            x0: start_x(x0 as f32 - distance),
+            y0: start_y(y0 as f32 - distance),
+            x1: end_x(x1 as f32 + 1.0 + distance),
+            y1: end_y(y1 as f32 + 1.0 + distance),
         };
         if text_box.x1 > text_box.x0 && text_box.y1 > text_box.y0 {
             boxes.push(text_box);
@@ -351,8 +355,8 @@ mod tests {
             x0: ((10.0 - distance) * 10.0) as u32,
             y0: ((5.0 - distance) * 10.0) as u32,
             x1: ((30.0 + distance) * 10.0) as u32,
-            // Clamped to the last row of the page.
-            y1: (((15.0 + distance) * 10.0) as u32).min(199),
+            // Clamped to the page edge, which stays inside the box.
+            y1: (((15.0 + distance) * 10.0) as u32).min(200),
         };
         assert_eq!(boxes, [expected]);
     }

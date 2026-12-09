@@ -347,7 +347,8 @@ fn show_status(kinds: &[Kind], single: bool, check: bool) -> anyhow::Result<()> 
             Ok(None) => {
                 println!("{} model: not installed", kind.label());
                 missing = true;
-                if single {
+                // With --check, the availability line already says how.
+                if single && !check {
                     println!("Install it with `nemo model install {}`.", kind.slug());
                 }
             }
