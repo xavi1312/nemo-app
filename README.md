@@ -70,9 +70,11 @@ nemo update --check   # only tells whether a new version exists
 nemo update           # downloads, verifies and installs it
 ```
 
-`nemo update` is the only command that connects to the network, and only
-when you run it. It installs a new version only if its minisign signature
-matches the public key built into nemo ([`minisign.pub`](minisign.pub)).
+`nemo update` connects to the network only when you run it (the only other
+commands that do are `nemo model install` and `nemo model status --check`).
+It installs a new version only if its minisign signature matches the public
+key built into nemo ([`minisign.pub`](minisign.pub)). It never touches the
+NER model.
 Copies installed with a package manager are left to that manager. Versions
 0.1.x have no `update` command: reinstall them once with the commands above.
 
@@ -103,6 +105,26 @@ network connection. Without a model, a single line says how to install one
 and the rules run as usual. `--no-ner` turns it off for a run, and the
 report header says whether it ran (`NER: on (model 1)`,
 `NER: off (no model installed)`, `NER: off (--no-ner)`).
+
+Manage the model with `nemo model`:
+
+```sh
+nemo model install                          # download, verify and install the latest model
+nemo model install --from nemo-ner-1.tar.xz # install a package downloaded by hand, offline
+nemo model status                           # installed version, or "not installed" (offline)
+nemo model status --check                   # also ask GitHub whether a newer model exists
+nemo model remove                           # delete the installed model
+```
+
+The model (~280 MB) is published as its own GitHub release, tagged
+`model-ner-v<N>`, with `nemo-ner-<N>.tar.xz` and its `.minisig`. To install
+without nemo connecting to the network, download both files from the
+[releases page](https://github.com/xavi1312/nemo-app/releases), keep them
+side by side with their published names, and pass the package to `--from`.
+Either way, the package is installed only if its minisign signature matches
+the key built into nemo and every file matches the SHA-256 in its manifest.
+It is unpacked into a temporary directory and renamed into place, so a
+failed install keeps the previous model.
 
 The model lives in `nemo/models/ner` inside the user data directory:
 `$XDG_DATA_HOME` or `~/.local/share` on Linux, `~/Library/Application Support`
