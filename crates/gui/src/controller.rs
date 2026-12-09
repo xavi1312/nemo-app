@@ -63,7 +63,10 @@ fn lock(session: &Shared) -> MutexGuard<'_, Session> {
 }
 
 pub fn install(window: &AppWindow) {
-    let session: Shared = Arc::default();
+    install_with(window, Arc::default());
+}
+
+fn install_with(window: &AppWindow, session: Shared) {
     let state = window.global::<AppState>();
     let (ner_state, ner_version) = platform::ner_status();
     state.set_ner_state(ner_state);
@@ -617,6 +620,9 @@ fn refresh_review(ui: &AppWindow, session: &Shared) {
             let styled = slint::StyledText::from_markdown(&p.markdown)
                 .unwrap_or_else(|_| slint::StyledText::from_plain_text(&p.plain));
             state.set_preview_text(styled);
+            let result = slint::StyledText::from_markdown(&p.result)
+                .unwrap_or_else(|_| slint::StyledText::from_plain_text(&p.plain));
+            state.set_preview_result(result);
             state.set_preview_plain(p.plain.into());
             state.set_preview_value(p.value.into());
             state.set_preview_index(count(p.index));
@@ -624,6 +630,7 @@ fn refresh_review(ui: &AppWindow, session: &Shared) {
         }
         None => {
             state.set_preview_text(slint::StyledText::from_plain_text(""));
+            state.set_preview_result(slint::StyledText::from_plain_text(""));
             state.set_preview_plain(SharedString::new());
             state.set_preview_value(SharedString::new());
         }
@@ -1025,5 +1032,203 @@ mod tests {
             .unwrap();
         std::fs::remove_dir_all(&output).unwrap();
         assert!(err.contains("empty or new folder"), "{err}");
+    }
+}
+
+/// End-to-end tests of the real window and controller on an offscreen
+/// software renderer, driven with pointer events like a user.
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+    use slint::LogicalPosition;
+    use slint::platform::software_renderer::{
+        MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType, TargetPixel,
+    };
+    use slint::platform::{
+        EventLoopProxy, Platform, PointerEventButton, WindowAdapter, WindowEvent,
+    };
+    use std::rc::Rc;
+    use std::time::{Duration, Instant};
+
+    type Task = Box<dyn FnOnce() + Send>;
+    type Queue = Arc<Mutex<Vec<Task>>>;
+
+    struct TestPlatform {
+        window: Rc<MinimalSoftwareWindow>,
+        queue: Queue,
+    }
+
+    struct Proxy(Queue);
+
+    impl EventLoopProxy for Proxy {
+        fn quit_event_loop(&self) -> Result<(), slint::EventLoopError> {
+            Ok(())
+        }
+        fn invoke_from_event_loop(&self, task: Task) -> Result<(), slint::EventLoopError> {
+            self.0.lock().unwrap().push(task);
+            Ok(())
+        }
+    }
+
+    impl Platform for TestPlatform {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(self.window.clone())
+        }
+        fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
+            Some(Box::new(Proxy(self.queue.clone())))
+        }
+    }
+
+    #[derive(Clone, Copy, Default)]
+    struct Pixel;
+
+    impl TargetPixel for Pixel {
+        fn blend(&mut self, _: PremultipliedRgbaColor) {}
+        fn from_rgb(_: u8, _: u8, _: u8) -> Self {
+            Pixel
+        }
+    }
+
+    struct Ui {
+        window: Rc<MinimalSoftwareWindow>,
+        queue: Queue,
+        app: AppWindow,
+    }
+
+    impl Ui {
+        fn new(session: &Shared) -> Self {
+            let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+            let queue = Queue::default();
+            slint::platform::set_platform(Box::new(TestPlatform {
+                window: window.clone(),
+                queue: queue.clone(),
+            }))
+            .unwrap();
+            let app = AppWindow::new().unwrap();
+            window.set_size(slint::PhysicalSize::new(1280, 800));
+            app.show().unwrap();
+            install_with(&app, session.clone());
+            Self { window, queue, app }
+        }
+
+        fn state(&self) -> AppState<'_> {
+            self.app.global::<AppState>()
+        }
+
+        /// Runs what the worker threads sent to the UI thread and lays the
+        /// window out, until `done` or a timeout.
+        fn pump(&self, what: &str, done: impl Fn(&Self) -> bool) {
+            let start = Instant::now();
+            loop {
+                let tasks: Vec<Task> = std::mem::take(&mut *self.queue.lock().unwrap());
+                for task in tasks {
+                    task();
+                }
+                slint::platform::update_timers_and_animations();
+                self.window.request_redraw();
+                self.window.draw_if_needed(|renderer| {
+                    let mut buffer = vec![Pixel; 1280 * 800];
+                    renderer.render(&mut buffer, 1280);
+                });
+                if done(self) {
+                    return;
+                }
+                let error = self.state().get_error();
+                assert!(error.is_empty(), "{what}: {error}");
+                assert!(
+                    start.elapsed() < Duration::from_secs(60),
+                    "timed out: {what}"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        fn event(&self, event: WindowEvent) {
+            self.window.window().dispatch_event(event);
+            self.pump("event", |_| true);
+        }
+
+        fn press(&self, x: f32, y: f32) {
+            let position = LogicalPosition::new(x, y);
+            self.event(WindowEvent::PointerMoved { position });
+            self.event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+        }
+
+        fn release(&self, x: f32, y: f32) {
+            self.event(WindowEvent::PointerReleased {
+                position: LogicalPosition::new(x, y),
+                button: PointerEventButton::Left,
+            });
+        }
+
+        fn click(&self, x: f32, y: f32) {
+            self.press(x, y);
+            self.release(x, y);
+        }
+
+        fn drag(&self, from: (f32, f32), to: (f32, f32)) {
+            self.press(from.0, from.1);
+            for step in 1..=8 {
+                let t = step as f32 / 8.0;
+                let position = LogicalPosition::new(
+                    from.0 + (to.0 - from.0) * t,
+                    from.1 + (to.1 - from.1) * t,
+                );
+                self.event(WindowEvent::PointerMoved { position });
+            }
+            self.release(to.0, to.1);
+        }
+    }
+
+    #[test]
+    fn a_value_selected_in_the_preview_is_added_by_hand() {
+        let session = Shared::default();
+        let ui = Ui::new(&session);
+        let output = std::env::temp_dir().join(format!("nemo-gui-ui-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&output);
+        let fixtures =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/input/contrato.md");
+        add_inputs(&ui.app, &session, vec![fixtures]);
+        ui.state().set_output_path(display(&output).into());
+        ui.state().set_use_ner(false);
+        ui.pump("counting", |ui| ui.state().get_file_count() >= 0);
+        ui.state().invoke_options_changed();
+        assert!(ui.state().get_can_analyze());
+
+        ui.state().invoke_analyze();
+        ui.pump("analyzing", |ui| ui.state().get_step() == 1);
+        let before = ui.state().get_distinct_values();
+
+        ui.state().set_select_mode(true);
+        ui.pump("select mode", |_| true);
+        // From inside "en" to inside "Barcelona" on the line "Reunidos en
+        // Barcelona, de una parte…": a sloppy selection that cuts words.
+        ui.drag((770.0, 240.0), (800.0, 240.0));
+        let selected = ui.state().get_add_selection().to_string();
+        assert_eq!(
+            selected, "en Barcelona",
+            "the selection grows to whole words"
+        );
+
+        ui.click(1193.0, 602.0);
+        let found = ui.state().get_add_occurrences();
+        assert!(found > 0, "no occurrences found for {selected:?}");
+
+        ui.click(1229.0, 652.0);
+        ui.pump("adding", |ui| !ui.state().get_select_mode());
+        let _ = std::fs::remove_dir_all(&output);
+        assert!(
+            ui.state().get_distinct_values() >= before,
+            "values went down"
+        );
+        let preview = ui.state().get_preview_value().to_string();
+        assert_eq!(
+            preview.trim(),
+            selected.trim(),
+            "the added value is selected"
+        );
     }
 }

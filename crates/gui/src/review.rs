@@ -81,6 +81,9 @@ pub struct Preview {
     pub plain: String,
     /// `plain` as Markdown, with every detection colored.
     pub markdown: String,
+    /// `plain` as it will be written: every replaced value shows its token,
+    /// colored the same way; values left as they are keep their text.
+    pub result: String,
     pub value: String,
     /// 1-based position of the occurrence among the value's occurrences.
     pub index: usize,
@@ -327,31 +330,44 @@ impl ReviewState {
             .collect();
         spans.sort_unstable();
         let mut markdown = String::new();
+        let mut result = String::new();
         let mut cursor = start;
         for (s, e, i) in spans {
             if s < cursor {
                 continue;
             }
             push_escaped(&mut markdown, &text[cursor..s]);
-            let color = self.color(&self.values[i]);
-            let _ = write!(markdown, "<font color=\"{color}\">");
+            push_escaped(&mut result, &text[cursor..s]);
+            let shown = &self.values[i];
+            let token = self
+                .tokens
+                .get(&shown.id)
+                .filter(|_| self.decision_for(shown) == Decision::Replace);
             let current = Some(i) == self.selected;
-            if current {
-                markdown.push_str("<u>");
+            for (out, piece) in [
+                (&mut markdown, &text[s..e]),
+                (&mut result, token.map_or(&text[s..e], String::as_str)),
+            ] {
+                let _ = write!(out, "<font color=\"{}\">", self.color(shown));
+                if current {
+                    out.push_str("<u>");
+                }
+                push_escaped(out, piece);
+                if current {
+                    out.push_str("</u>");
+                }
+                out.push_str("</font>");
             }
-            push_escaped(&mut markdown, &text[s..e]);
-            if current {
-                markdown.push_str("</u>");
-            }
-            markdown.push_str("</font>");
             cursor = e;
         }
         push_escaped(&mut markdown, &text[cursor..end]);
+        push_escaped(&mut result, &text[cursor..end]);
         Some(Preview {
             analysis: location.analysis,
             offset: start,
             plain: text[start..end].to_owned(),
             markdown,
+            result,
             value: value.value.clone(),
             index: self.occurrence + 1,
             total: value.occurrences.len(),
@@ -367,12 +383,29 @@ impl ReviewState {
         }
     }
 
-    /// The text selected in the preview, from byte offsets in it. `None` when
-    /// the selection is empty or not on character boundaries.
+    /// The text selected in the preview, from byte offsets in it, grown to
+    /// whole words and without the punctuation around it: values are found
+    /// as whole words only, so a selection that cuts a word, or takes the
+    /// `**` of a markdown file, would find nothing. `None` for an empty
+    /// selection, when nothing remains, or when the offsets are not on
+    /// character boundaries.
     pub fn selection(&self, preview: &Preview, a: usize, b: usize) -> Option<String> {
-        let (from, to) = (a.min(b), a.max(b));
-        let text = preview.plain.get(from..to)?.trim();
-        (!text.is_empty()).then(|| text.to_owned())
+        let text = preview.plain.as_str();
+        let (mut from, mut to) = (a.min(b), a.max(b));
+        // A click without a drag selects nothing.
+        if from == to {
+            return None;
+        }
+        text.get(from..to)?;
+        let alnum = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+        while alnum(text[..from].chars().next_back()) && alnum(text[from..].chars().next()) {
+            from -= text[..from].chars().next_back().map_or(0, char::len_utf8);
+        }
+        while alnum(text[..to].chars().next_back()) && alnum(text[to..].chars().next()) {
+            to += text[to..].chars().next().map_or(0, char::len_utf8);
+        }
+        let value = text[from..to].trim_matches(|c: char| !c.is_alphanumeric());
+        (!value.is_empty()).then(|| value.to_owned())
     }
 
     /// Finds every whole-word occurrence of `value` in every file.
@@ -641,6 +674,37 @@ mod tests {
     }
 
     #[test]
+    fn the_result_preview_shows_tokens_for_replaced_values_only() {
+        let mut state = state();
+        let phone = index_of(&state, "612 345 678");
+        state.select(phone);
+        let token = state.tokens.get(&state.values()[phone].id).unwrap().clone();
+        let preview = state.preview().unwrap();
+        assert!(!preview.result.contains("612 345 678"));
+        assert!(
+            preview
+                .result
+                .contains(&format!("<u>{}</u>", escaped(&token)))
+        );
+        // The uncertain place is left as it is by default.
+        assert!(preview.result.contains("Sabadell</font>"));
+        state.toggle(phone);
+        assert!(
+            state
+                .preview()
+                .unwrap()
+                .result
+                .contains("<u>612 345 678</u>")
+        );
+    }
+
+    fn escaped(text: &str) -> String {
+        let mut out = String::new();
+        push_escaped(&mut out, text);
+        out
+    }
+
+    #[test]
     fn occurrence_navigation_wraps_around() {
         let mut state = state();
         state.select(index_of(&state, "Laura Gomez"));
@@ -687,6 +751,27 @@ mod tests {
         let stale = state.values().len();
         assert_eq!(state.decision(stale), None);
         assert!(!state.is_replaced(stale));
+    }
+
+    #[test]
+    fn a_selection_grows_to_whole_words_without_punctuation() {
+        let state = state();
+        let preview = state.preview().unwrap();
+        let at = |needle: &str| preview.plain.find(needle).unwrap();
+        // "ura Go" inside "Laura Gomez" becomes the whole name.
+        let start = at("ura Go");
+        assert_eq!(
+            state.selection(&preview, start, start + "ura Go".len()),
+            Some("Laura Gomez".to_owned())
+        );
+        // "Sabadell." loses the final point; a selection of only
+        // punctuation offers nothing.
+        let start = at("Sabadell.");
+        assert_eq!(
+            state.selection(&preview, start, start + "Sabadell.".len()),
+            Some("Sabadell".to_owned())
+        );
+        assert_eq!(state.selection(&preview, start + 8, start + 9), None);
     }
 
     #[test]

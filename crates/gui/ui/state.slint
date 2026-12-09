@@ -113,6 +113,10 @@ export global AppState {
     in property <int> discarded;
     in property <string> preview-file;
     in property <styled-text> preview-text;
+    // The same text as it will be written, with the tokens in place.
+    in property <styled-text> preview-result;
+    // Show the expected result (the default) or the detections.
+    in-out property <bool> show-result: true;
     in property <string> preview-plain;
     in property <string> preview-value;
     in property <int> preview-index;

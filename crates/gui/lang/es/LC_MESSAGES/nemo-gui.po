@@ -386,3 +386,6 @@ msgstr "Revisar"
 
 msgid "Result"
 msgstr "Resultado"
+
+msgid "Detections"
+msgstr "Detecciones"

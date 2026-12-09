@@ -29,6 +29,54 @@ component Chip inherits Rectangle {
     TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+// One side of the preview switch.
+component Segment inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 30px;
+    width: label.preferred-width + 24px;
+    border-radius: 6px;
+    background: root.active ? Theme.surface : transparent;
+    border-width: root.active ? 1px : 0px;
+    border-color: Theme.border-strong;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        font-size: 12px;
+        font-weight: root.active ? 600 : 400;
+        color: root.active ? Theme.text : Theme.muted;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Switches the preview between the expected result and the detections.
+component PreviewSwitch inherits Rectangle {
+    height: 36px;
+    width: segments.preferred-width;
+    border-radius: 8px;
+    background: Theme.background;
+    segments := HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        Segment {
+            text: @tr("Result");
+            active: AppState.show-result;
+            clicked => { AppState.show-result = true; }
+        }
+        Segment {
+            text: @tr("Detections");
+            active: !AppState.show-result;
+            clicked => { AppState.show-result = false; }
+        }
+    }
+}
+
 component ValueLine inherits Rectangle {
     in property <ValueRow> item;
     background: root.item.selected ? Theme.info-head
@@ -236,6 +284,10 @@ export component ReviewScreen inherits Rectangle {
                             padding-left: 20px;
                             padding-right: 20px;
                             spacing: 10px;
+                            // Adding by hand selects in the original text.
+                            if !AppState.select-mode: PreviewSwitch {
+                                y: (parent.height - self.height) / 2;
+                            }
                             Text {
                                 text: AppState.preview-file;
                                 font-family: "monospace";
@@ -276,7 +328,7 @@ export component ReviewScreen inherits Rectangle {
                         VerticalLayout {
                             padding: 24px;
                             if !AppState.select-mode: StyledText {
-                                text: AppState.preview-text;
+                                text: AppState.show-result ? AppState.preview-result : AppState.preview-text;
                                 default-font-size: 14px;
                                 default-color: Theme.text;
                             }
@@ -285,6 +337,7 @@ export component ReviewScreen inherits Rectangle {
                                 read-only: true;
                                 wrap: word-wrap;
                                 font-size: 14px;
+                                color: Theme.text;
                                 selection-background-color: #D6E2FF;
                                 selection-foreground-color: Theme.text;
                                 cursor-position-changed => {
