@@ -736,9 +736,9 @@ fn write(
     // Writing offers no cancel: the review screen has no cancel control.
     let result = apply_plan(&plan, files, &mut map, &CancellationToken::new(), progress)
         .map_err(|err| {
-            if plan.files.iter().any(|f| f.output.exists()) {
+            if output_may_be_dirty(&plan) {
                 format!(
-                    "{err}; some files are already in the output folder: empty it or choose another one"
+                    "{err}; some files may already be in the output folder: empty it or choose another one"
                 )
             } else {
                 err.to_string()
@@ -783,6 +783,15 @@ fn write(
             output,
         },
     ))
+}
+
+/// Whether a failed write may have left something behind: any output, or an
+/// output folder that is not empty or cannot be read.
+fn output_may_be_dirty(plan: &Plan) -> bool {
+    let dir_dirty = plan.output_dir.as_deref().is_some_and(|dir| {
+        std::fs::read_dir(dir).map_or(dir.exists(), |mut entries| entries.next().is_some())
+    });
+    dir_dirty || plan.files.iter().any(|f| f.output.exists())
 }
 
 /// The outcome of writing: the apply error comes first, and a map that could
@@ -981,6 +990,20 @@ mod tests {
         assert_eq!(total_files(&inputs, &listings), -1);
         listings.insert(folder, vec![file, PathBuf::from("docs/b.txt")]);
         assert_eq!(total_files(&inputs, &listings), 2);
+    }
+
+    #[test]
+    fn leftovers_in_the_output_folder_are_detected() {
+        let output = scratch("dirty");
+        let base = fixtures();
+        let plan = plan(std::slice::from_ref(&base), &output, &base, false).unwrap();
+        assert!(!output_may_be_dirty(&plan), "nothing written yet");
+        std::fs::create_dir_all(&output).unwrap();
+        assert!(!output_may_be_dirty(&plan), "an empty folder is clean");
+        std::fs::write(output.join("partial.tmp"), "x").unwrap();
+        let dirty = output_may_be_dirty(&plan);
+        std::fs::remove_dir_all(&output).unwrap();
+        assert!(dirty, "a leftover file must be reported");
     }
 
     #[test]
