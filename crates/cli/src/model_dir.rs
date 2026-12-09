@@ -1,4 +1,5 @@
-//! Where the NER model is installed: `<user data dir>/nemo/models/ner`.
+//! Where the models are installed: `<user data dir>/nemo/models/<model>`, with
+//! `ner` and `ocr` as the models.
 //!
 //! The user data directory is `$XDG_DATA_HOME` or `~/.local/share` on Linux,
 //! `~/Library/Application Support` on macOS and `%LOCALAPPDATA%` on Windows.
@@ -10,7 +11,17 @@ use std::path::PathBuf;
 /// Directory of the installed NER model, or `None` when the user data
 /// directory cannot be found (then no model can be installed either).
 pub fn ner_model_dir() -> Option<PathBuf> {
-    Some(data_dir()?.join("nemo").join("models").join("ner"))
+    model_dir("ner")
+}
+
+/// Directory of the installed OCR model, or `None` when the user data
+/// directory cannot be found.
+pub fn ocr_model_dir() -> Option<PathBuf> {
+    model_dir("ocr")
+}
+
+fn model_dir(name: &str) -> Option<PathBuf> {
+    Some(data_dir()?.join("nemo").join("models").join(name))
 }
 
 #[cfg(target_os = "macos")]

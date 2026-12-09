@@ -1,12 +1,12 @@
 //! `nemo` command-line interface. Only orchestrates calls into `nemo-core`.
 
 mod clock;
-#[cfg(feature = "ner")]
+#[cfg(any(feature = "ner", feature = "ocr"))]
 mod model;
-#[cfg(feature = "ner")]
+#[cfg(any(feature = "ner", feature = "ocr"))]
 mod model_dir;
 mod ner;
-#[cfg(any(feature = "ner", feature = "updater"))]
+#[cfg(any(feature = "ner", feature = "ocr", feature = "updater"))]
 mod package;
 mod password;
 mod process;
@@ -46,7 +46,7 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
-    /// Install, check or remove the local NER model.
+    /// Install, check or remove the local models (`ner` and `ocr`).
     Model {
         #[command(subcommand)]
         command: ModelCommand,
@@ -56,23 +56,51 @@ enum Command {
     ExtractWorker { path: PathBuf },
 }
 
+/// A model `nemo model` manages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum ModelKind {
+    /// Named-entity recognition, to find names, organizations and places.
+    Ner,
+    /// Optical character recognition, to read scanned PDF pages and images.
+    Ocr,
+}
+
 #[derive(Debug, Subcommand)]
 enum ModelCommand {
     /// Download the latest model package, verify its signature and install it.
+    ///
+    /// Without a model, installs every model one after the other; if one
+    /// fails the others are still tried, and the exit code is 1.
     Install {
-        /// Install a package downloaded by hand (`nemo-ner-<N>.tar.xz`, with
-        /// its `.minisig` next to it), without connecting to the network.
+        /// The model to install. With --from it is taken from the package, and
+        /// a model that differs from it is refused.
+        #[arg(value_enum)]
+        model: Option<ModelKind>,
+        /// Install a package downloaded by hand (`nemo-ner-<N>.tar.xz` or
+        /// `nemo-ocr-<N>.tar.xz`, with its `.minisig` next to it), without
+        /// connecting to the network.
         #[arg(long, value_name = "FILE")]
         from: Option<PathBuf>,
     },
-    /// Show the installed model version, without connecting to the network.
+    /// Show the installed model versions, without connecting to the network.
+    ///
+    /// Without a model, shows one line for each model.
     Status {
+        /// The model to show; every model if omitted.
+        #[arg(value_enum)]
+        model: Option<ModelKind>,
         /// Also ask GitHub whether a newer model package exists; download nothing.
         #[arg(long)]
         check: bool,
     },
-    /// Delete the installed model.
-    Remove,
+    /// Delete the installed models.
+    ///
+    /// Without a model, deletes every model.
+    Remove {
+        /// The model to delete; every model if omitted.
+        #[arg(value_enum)]
+        model: Option<ModelKind>,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -147,19 +175,19 @@ fn main() -> ExitCode {
     }
 }
 
-#[cfg(feature = "ner")]
+#[cfg(any(feature = "ner", feature = "ocr"))]
 fn run_model(command: ModelCommand) -> ExitCode {
     match command {
-        ModelCommand::Install { from } => model::install(from.as_deref()),
-        ModelCommand::Status { check } => model::status(check),
-        ModelCommand::Remove => model::remove(),
+        ModelCommand::Install { model, from } => model::install(model, from.as_deref()),
+        ModelCommand::Status { model, check } => model::status(model, check),
+        ModelCommand::Remove { model } => model::remove(model),
     }
 }
 
-/// Builds without the `ner` feature never run a model.
-#[cfg(not(feature = "ner"))]
+/// Builds without the `ner` and `ocr` features never run a model.
+#[cfg(not(any(feature = "ner", feature = "ocr")))]
 fn run_model(_command: ModelCommand) -> ExitCode {
-    eprintln!("nemo: this build has no NER support, so it cannot use a model");
+    eprintln!("nemo: this build has no NER or OCR support, so it cannot use a model");
     ExitCode::FAILURE
 }
 
