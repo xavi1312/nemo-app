@@ -33,9 +33,21 @@ post-announce-jobs = ["./publish-winget"]
 # release.yml that differs from its output. To regenerate release.yml, remove
 # this line, run `dist generate`, restore it and fix every custom job path again.
 allow-dirty = ["ci"]
+# The prebuilt ONNX Runtime that `ort` links for NER uses the dynamic MSVC
+# runtime, so nemo.exe does too: with a static CRT the link fails with
+# unresolved `__imp_*` symbols. Windows needs the Visual C++ runtime, as
+# SPEC.md (NER platforms) already says.
+msvc-crt-static = false
 
 # Pin the actions of the generated release workflow to commit SHAs, as in
 # ci.yml: they run with write access and produce the published binaries.
+# Apple Silicon builds on macOS 26: with Xcode 16 (macos-15) the CoreML build
+# of ONNX Runtime fails to link (`___isPlatformVersionAtLeast` is missing),
+# while macOS 26, which ci.yml also uses, links it.
+[dist.github-custom-runners.aarch64-apple-darwin]
+runner = "macos-26"
+host = "aarch64-apple-darwin"
+
 # Linux binaries are built on Ubuntu 24.04: the prebuilt ONNX Runtime that
 # `ort` links for NER needs glibc 2.38 (see SPEC.md, NER platforms). dist
 # would otherwise pick ubuntu-22.04, whose glibc is 2.35.
