@@ -4,6 +4,7 @@
 use std::ops::Range;
 
 use super::{Engine, NerConfig, NerError};
+use crate::progress::{CancellationToken, ProgressEvent, ProgressSink};
 
 /// Label chosen for one text token and its softmax probability.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,10 +41,15 @@ fn centrality(index: usize, window: &Range<usize>) -> usize {
 /// Runs the engine over every window and returns one prediction per token.
 /// A token covered by two windows keeps the prediction from the window
 /// where it is most central (the earlier window on a tie).
+///
+/// `cancel` is checked before each window, and a
+/// [`ProgressEvent::DetectionProgress`] is sent after each one.
 pub(crate) fn predict<E: Engine + ?Sized>(
     ids: &[i64],
     engine: &mut E,
     config: &NerConfig,
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
 ) -> Result<Vec<TokenPrediction>, NerError> {
     let seq = config.window;
     let labels = config.label_count();
@@ -52,9 +58,10 @@ pub(crate) fn predict<E: Engine + ?Sized>(
     let mut best: Vec<Option<(usize, TokenPrediction)>> = vec![None; ids.len()];
     let mut input = Vec::with_capacity(seq);
     let mut mask = Vec::with_capacity(seq);
-    // One engine call per window: cancellation and progress checks go at the
-    // top of this loop.
-    for window in &windows {
+    for (done, window) in windows.iter().enumerate() {
+        if cancel.is_cancelled() {
+            return Err(NerError::Cancelled);
+        }
         input.clear();
         mask.clear();
         input.push(special.bos);
@@ -80,6 +87,14 @@ pub(crate) fn predict<E: Engine + ?Sized>(
                 *slot = Some((score, prediction));
             }
         }
+        progress.event(ProgressEvent::DetectionProgress {
+            done: done + 1,
+            total: windows.len(),
+        });
+    }
+    // A cancel during the last window still discards the result.
+    if cancel.is_cancelled() {
+        return Err(NerError::Cancelled);
     }
     best.into_iter()
         .map(|slot| {
@@ -117,6 +132,7 @@ fn classify(logits: &[f32]) -> Result<TokenPrediction, NerError> {
 mod tests {
     use super::*;
     use crate::detect::ner::SpecialTokens;
+    use crate::progress::{NoProgress, ProgressEvent};
 
     const SPECIAL: SpecialTokens = SpecialTokens {
         bos: 0,
@@ -129,6 +145,73 @@ mod tests {
             .unwrap()
             .with_window(window, overlap)
             .unwrap()
+    }
+
+    fn predict_all<E: Engine + ?Sized>(
+        ids: &[i64],
+        engine: &mut E,
+        config: &NerConfig,
+    ) -> Result<Vec<TokenPrediction>, NerError> {
+        predict(ids, engine, config, &CancellationToken::new(), &NoProgress)
+    }
+
+    /// Collects the detection progress events.
+    #[derive(Default)]
+    struct Events(std::sync::Mutex<Vec<(usize, usize)>>);
+
+    impl ProgressSink for Events {
+        fn event(&self, event: ProgressEvent) {
+            if let ProgressEvent::DetectionProgress { done, total } = event {
+                self.0.lock().unwrap().push((done, total));
+            }
+        }
+    }
+
+    #[test]
+    fn progress_is_reported_after_each_window() {
+        let mut engine = WindowEngine::default();
+        let events = Events::default();
+        let ids = [10, 11, 12, 13, 14, 15, 16];
+        predict(
+            &ids,
+            &mut engine,
+            &config(6, 2),
+            &CancellationToken::new(),
+            &events,
+        )
+        .unwrap();
+        assert_eq!(*events.0.lock().unwrap(), vec![(1, 3), (2, 3), (3, 3)]);
+    }
+
+    /// Cancels the token on its first call.
+    struct CancelOnFirst<'a>(&'a CancellationToken, usize);
+
+    impl Engine for CancelOnFirst<'_> {
+        fn logits(&mut self, ids: &[i64], _mask: &[i64]) -> Result<Vec<f32>, NerError> {
+            self.1 += 1;
+            self.0.cancel();
+            Ok(vec![0.0; ids.len() * 3])
+        }
+    }
+
+    #[test]
+    fn cancelling_stops_between_windows() {
+        let cancel = CancellationToken::new();
+        let mut engine = CancelOnFirst(&cancel, 0);
+        let ids = [10, 11, 12, 13, 14, 15, 16];
+        let result = predict(&ids, &mut engine, &config(6, 2), &cancel, &NoProgress);
+        assert!(matches!(result, Err(NerError::Cancelled)));
+        assert_eq!(engine.1, 1);
+    }
+
+    #[test]
+    fn an_already_cancelled_token_never_calls_the_engine() {
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let mut engine = WindowEngine::default();
+        let result = predict(&[10], &mut engine, &config(6, 2), &cancel, &NoProgress);
+        assert!(matches!(result, Err(NerError::Cancelled)));
+        assert!(engine.calls.is_empty());
     }
 
     #[test]
@@ -181,14 +264,18 @@ mod tests {
     #[test]
     fn empty_input_never_calls_engine() {
         let mut engine = WindowEngine::default();
-        assert!(predict(&[], &mut engine, &config(6, 2)).unwrap().is_empty());
+        assert!(
+            predict_all(&[], &mut engine, &config(6, 2))
+                .unwrap()
+                .is_empty()
+        );
         assert!(engine.calls.is_empty());
     }
 
     #[test]
     fn windows_are_framed_and_padded() {
         let mut engine = WindowEngine::default();
-        let predictions = predict(&[10, 11, 12], &mut engine, &config(6, 2)).unwrap();
+        let predictions = predict_all(&[10, 11, 12], &mut engine, &config(6, 2)).unwrap();
         assert_eq!(predictions.len(), 3);
         assert_eq!(
             engine.calls,
@@ -203,7 +290,7 @@ mod tests {
         // the other way round.
         let mut engine = WindowEngine::default();
         let ids = [10, 11, 12, 13, 14, 15];
-        let labels: Vec<usize> = predict(&ids, &mut engine, &config(6, 2))
+        let labels: Vec<usize> = predict_all(&ids, &mut engine, &config(6, 2))
             .unwrap()
             .iter()
             .map(|p| p.label)
@@ -218,7 +305,7 @@ mod tests {
         // Capacity 4, overlap 2 over 7 tokens: 0..4, 2..6, 4..7.
         let mut engine = WindowEngine::default();
         let ids = [10, 11, 12, 13, 14, 15, 16];
-        let labels: Vec<usize> = predict(&ids, &mut engine, &config(6, 2))
+        let labels: Vec<usize> = predict_all(&ids, &mut engine, &config(6, 2))
             .unwrap()
             .iter()
             .map(|p| p.label)
@@ -231,7 +318,7 @@ mod tests {
     #[test]
     fn probabilities_come_from_softmax() {
         let mut engine = WindowEngine::default();
-        let predictions = predict(&[10], &mut engine, &config(6, 2)).unwrap();
+        let predictions = predict_all(&[10], &mut engine, &config(6, 2)).unwrap();
         let expected = 4.0_f32.exp() / (4.0_f32.exp() + 2.0);
         assert_eq!(predictions[0].label, 0);
         assert!((predictions[0].prob - expected).abs() < 1e-6);
@@ -247,7 +334,7 @@ mod tests {
 
     #[test]
     fn wrong_output_shape_is_an_error() {
-        let result = predict(&[10], &mut BadEngine(vec![0.0; 5]), &config(6, 2));
+        let result = predict_all(&[10], &mut BadEngine(vec![0.0; 5]), &config(6, 2));
         assert!(matches!(
             result,
             Err(NerError::OutputShape {
@@ -259,7 +346,7 @@ mod tests {
 
     #[test]
     fn non_finite_output_is_an_error() {
-        let result = predict(&[10], &mut BadEngine(vec![f32::NAN; 18]), &config(6, 2));
+        let result = predict_all(&[10], &mut BadEngine(vec![f32::NAN; 18]), &config(6, 2));
         assert!(matches!(result, Err(NerError::NonFiniteOutput)));
     }
 }

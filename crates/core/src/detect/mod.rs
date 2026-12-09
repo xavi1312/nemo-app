@@ -1,4 +1,5 @@
-//! Rule-based detection of personal data in extracted text.
+//! Detection of personal data in extracted text: pattern rules, person
+//! names and, optionally, named-entity recognition (NER).
 
 mod names;
 pub mod ner;
@@ -8,7 +9,12 @@ mod rules;
 pub use names::NAME_THRESHOLD;
 pub use resolve::resolve_overlaps;
 
+use std::sync::{Mutex, PoisonError};
+
 use regex::Regex;
+
+use crate::progress::{CancellationToken, ProgressSink};
+use ner::{NerError, NerKind, NerSpan, Recognizer};
 
 /// Kind of personal data a detection belongs to.
 #[derive(
@@ -25,6 +31,8 @@ pub enum Category {
     Legal,
     Secret,
     Technical,
+    /// Places found by NER. Always uncertain unless someone accepts them.
+    Location,
 }
 
 impl Category {
@@ -40,6 +48,7 @@ impl Category {
             Self::Legal => "legal",
             Self::Secret => "secret",
             Self::Technical => "technical",
+            Self::Location => "location",
         }
     }
 }
@@ -71,8 +80,10 @@ pub struct Hit {
     pub reason: Option<String>,
 }
 
-/// Errors raised while building the detection rules.
+/// Errors raised while building the detector or detecting. Messages never
+/// contain document text.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum DetectError {
     #[error("invalid pattern for rule `{rule_id}`")]
     InvalidPattern {
@@ -80,6 +91,18 @@ pub enum DetectError {
         #[source]
         source: Box<regex::Error>,
     },
+    /// No NER model is installed in the given directory.
+    #[error("no NER model is installed")]
+    NerModelNotInstalled,
+    /// The installed NER model cannot be loaded: damaged, incompatible, or
+    /// NER is not available on this platform.
+    #[error("the NER model is damaged or incompatible")]
+    NerModel(#[source] NerError),
+    /// The NER model failed while analyzing a text.
+    #[error("named-entity recognition failed")]
+    Ner(#[source] NerError),
+    #[error("cancelled")]
+    Cancelled,
 }
 
 /// Static description of a rule, compiled into a [`Rule`] by [`RuleSet::new`].
@@ -105,28 +128,136 @@ struct Rule {
     regex: Regex,
 }
 
-/// Full detector: pattern rules plus person names, with overlaps resolved.
+/// Full detector: pattern rules plus person names and, when a recognizer is
+/// attached, NER, with overlaps resolved.
 pub struct Detector {
     rules: RuleSet,
     names: names::NameDetector,
+    ner: Option<NerState>,
 }
 
+/// The recognizer runs one text at a time (`&mut`), so it sits behind a
+/// mutex while the detector is shared.
+struct NerState {
+    recognizer: Mutex<Box<dyn Recognizer>>,
+    version: Option<String>,
+}
+
+/// Reason shown in the review list for an unsure person or organization.
+pub const LOW_CONFIDENCE_REASON: &str = "low confidence";
+/// Reason shown in the review list for a place.
+pub const POSSIBLE_LOCATION_REASON: &str = "possible location";
+
 impl Detector {
-    /// Builds every rule and loads the name dictionaries.
+    /// Builds every rule and loads the name dictionaries. NER stays off until
+    /// a model or recognizer is attached.
     pub fn new() -> Result<Self, DetectError> {
         Ok(Self {
             rules: RuleSet::new()?,
             names: names::NameDetector::new()?,
+            ner: None,
         })
+    }
+
+    /// Loads the NER model installed in `dir` (the caller resolves the
+    /// directory) and runs it on every text from now on. This is slow, so
+    /// load it once per run and only when there is something to analyze.
+    ///
+    /// A missing model is [`DetectError::NerModelNotInstalled`]; a model that
+    /// cannot be loaded is [`DetectError::NerModel`].
+    #[cfg(feature = "ner")]
+    pub fn with_ner_model(self, dir: &std::path::Path) -> Result<Self, DetectError> {
+        let model = ner::NerModel::load(dir).map_err(|error| match error {
+            NerError::NotInstalled => DetectError::NerModelNotInstalled,
+            error => DetectError::NerModel(error),
+        })?;
+        let version = model.manifest().version().to_owned();
+        Ok(self.attach(Box::new(model), Some(version)))
+    }
+
+    /// Runs `recognizer` on every text from now on, for example a fake one
+    /// in tests.
+    pub fn with_recognizer(self, recognizer: Box<dyn Recognizer>) -> Self {
+        self.attach(recognizer, None)
+    }
+
+    fn attach(mut self, recognizer: Box<dyn Recognizer>, version: Option<String>) -> Self {
+        self.ner = Some(NerState {
+            recognizer: Mutex::new(recognizer),
+            version,
+        });
+        self
+    }
+
+    /// Version of the loaded NER model, if one was loaded with
+    /// [`Self::with_ner_model`].
+    pub fn ner_model_version(&self) -> Option<&str> {
+        self.ner.as_ref()?.version.as_deref()
     }
 
     /// Returns the surviving hits sorted by position: replaceable hits
     /// (`Medium`, `High`) and the uncertain ones (`Low`) that overlap none of them.
-    pub fn detect(&self, text: &str) -> Vec<Hit> {
+    ///
+    /// NER hits are merged with the rule hits before overlaps are resolved,
+    /// and go last so a rule wins a full tie. `cancel` is checked between
+    /// model windows.
+    pub fn detect(
+        &self,
+        text: &str,
+        cancel: &CancellationToken,
+        progress: &dyn ProgressSink,
+    ) -> Result<Vec<Hit>, DetectError> {
+        if cancel.is_cancelled() {
+            return Err(DetectError::Cancelled);
+        }
         let mut hits = self.rules.detect(text);
         hits.extend(self.names.detect(text));
-        resolve_overlaps(text, hits)
+        if let Some(state) = &self.ner {
+            // A panic in another thread leaves the recognizer usable: it
+            // holds no partial state between texts.
+            let mut recognizer = state
+                .recognizer
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let spans =
+                recognizer
+                    .recognize(text, cancel, progress)
+                    .map_err(|error| match error {
+                        NerError::Cancelled => DetectError::Cancelled,
+                        error => DetectError::Ner(error),
+                    })?;
+            hits.extend(spans.iter().filter_map(|span| ner_hit(text, span)));
+        }
+        Ok(resolve_overlaps(text, hits))
     }
+}
+
+/// Turns a NER span into a hit. Spans outside the text or not on character
+/// boundaries are dropped.
+fn ner_hit(text: &str, span: &NerSpan) -> Option<Hit> {
+    let value = text.get(span.start..span.end)?;
+    let (rule_id, category) = match span.kind {
+        NerKind::Person => ("ner_person", Category::Person),
+        NerKind::Organization => ("ner_org", Category::Organization),
+        NerKind::Location => ("ner_location", Category::Location),
+    };
+    let confidence = span.confidence();
+    let reason = (confidence == Confidence::Low).then(|| {
+        match span.kind {
+            NerKind::Location => POSSIBLE_LOCATION_REASON,
+            NerKind::Person | NerKind::Organization => LOW_CONFIDENCE_REASON,
+        }
+        .to_owned()
+    });
+    Some(Hit {
+        start: span.start,
+        end: span.end,
+        value: value.to_owned(),
+        rule_id,
+        category,
+        confidence,
+        reason,
+    })
 }
 
 /// The compiled set of pattern rules (everything except person names).

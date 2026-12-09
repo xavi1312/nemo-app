@@ -4,10 +4,13 @@
 // Test helpers may panic: a failed expectation is a failed test.
 #![allow(clippy::expect_used)]
 
-use nemo_core::{Category, Confidence, Detector, Hit};
+use nemo_core::{CancellationToken, Category, Confidence, Detector, Hit, NoProgress};
 
 fn detect(text: &str) -> Vec<Hit> {
-    Detector::new().expect("detector builds").detect(text)
+    Detector::new()
+        .expect("detector builds")
+        .detect(text, &CancellationToken::new(), &NoProgress)
+        .expect("detects")
 }
 
 fn people(text: &str) -> Vec<(String, Confidence)> {

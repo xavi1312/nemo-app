@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use super::{Manifest, NerError, NerSpan};
+use super::{Manifest, NerError, NerSpan, Recognizer};
+use crate::progress::{CancellationToken, ProgressSink};
 
 /// Whether this build can run NER. It is `false` on targets without
 /// prebuilt ONNX Runtime binaries (macOS Intel).
@@ -71,17 +72,30 @@ impl NerModel {
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }
+}
 
-    /// Finds persons, organizations and locations in `text`.
-    pub fn recognize(&mut self, text: &str) -> Result<Vec<NerSpan>, NerError> {
+impl Recognizer for NerModel {
+    fn recognize(
+        &mut self,
+        text: &str,
+        cancel: &CancellationToken,
+        progress: &dyn ProgressSink,
+    ) -> Result<Vec<NerSpan>, NerError> {
         #[cfg(ner_runtime)]
         {
             let inner = &mut self.inner;
-            super::recognize(text, &inner.encoder, &mut inner.engine, &inner.config)
+            super::recognize(
+                text,
+                &inner.encoder,
+                &mut inner.engine,
+                &inner.config,
+                cancel,
+                progress,
+            )
         }
         #[cfg(not(ner_runtime))]
         {
-            let _ = text;
+            let _ = (text, cancel, progress);
             match self.inner {}
         }
     }
@@ -108,7 +122,7 @@ mod tests {
         let dir = std::env::temp_dir().join("nemo-ner-test-no-such-model-dir");
         let error = NerModel::load(&dir).unwrap_err();
         if available() {
-            assert!(matches!(error, NerError::ManifestRead(_)));
+            assert!(matches!(error, NerError::NotInstalled));
         } else {
             assert!(matches!(error, NerError::UnavailablePlatform));
             assert_eq!(error.to_string(), "NER is not available on this platform");

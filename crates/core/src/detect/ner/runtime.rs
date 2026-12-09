@@ -226,7 +226,15 @@ pub(crate) mod tests {
         };
         let config = super::super::NerConfig::new(&["O", "B-PER", "I-PER"], special).unwrap();
         let text = "Ona  Bóreas, de (Ferrer)";
-        let spans = super::super::recognize(text, &encoder(), &mut Fake, &config).unwrap();
+        let spans = super::super::recognize(
+            text,
+            &encoder(),
+            &mut Fake,
+            &config,
+            &crate::progress::CancellationToken::new(),
+            &crate::progress::NoProgress,
+        )
+        .unwrap();
         let found: Vec<&str> = spans.iter().map(|s| &text[s.start..s.end]).collect();
         assert_eq!(found, ["Bóreas", "Ferrer"]);
     }

@@ -4,16 +4,17 @@
 #![allow(clippy::expect_used)]
 
 use nemo_core::{
-    Analysis, Category, Confidence, Detector, Hit, MapEntry, SubstituteError, TokenMap,
-    analyze_text, apply, revert, text::fold,
+    Analysis, CancellationToken, Category, Confidence, Detector, Hit, MapEntry, NoProgress,
+    SubstituteError, TokenMap, analyze_text, apply, revert, text::fold,
 };
 
-fn detector() -> Detector {
-    Detector::new().expect("detector builds")
+fn analyze(text: &str) -> Analysis {
+    let detector = Detector::new().expect("detector builds");
+    analyze_text(&detector, text, &CancellationToken::new(), &NoProgress).expect("analyzes")
 }
 
 fn anonymize(text: &str, map: &mut TokenMap) -> String {
-    let analysis = analyze_text(&detector(), text);
+    let analysis = analyze(text);
     apply(&analysis, map).expect("valid analysis").text
 }
 
@@ -141,7 +142,7 @@ fn a_loaded_map_continues_its_numbering() {
 
 #[test]
 fn an_accepted_uncertain_hit_is_replaced() {
-    let mut analysis = analyze_text(&detector(), "ayer vino Juan a la oficina");
+    let mut analysis = analyze("ayer vino Juan a la oficina");
     for hit in &mut analysis.hits {
         if hit.confidence == Confidence::Low {
             hit.confidence = Confidence::Medium;
@@ -154,7 +155,7 @@ fn an_accepted_uncertain_hit_is_replaced() {
 #[test]
 fn a_manual_hit_overlapping_others_is_resolved() {
     let text = "llamar al 612 345 678 hoy";
-    let mut analysis = analyze_text(&detector(), text);
+    let mut analysis = analyze(text);
     analysis.hits.push(Hit {
         start: 10,
         end: 25,
@@ -191,10 +192,7 @@ fn an_invalid_span_is_an_error() {
 
 #[test]
 fn output_counts_replacements_per_category() {
-    let analysis = analyze_text(
-        &detector(),
-        "Firmado por Juan Pérez y Laura García, DNI 12345678Z.",
-    );
+    let analysis = analyze("Firmado por Juan Pérez y Laura García, DNI 12345678Z.");
     let out = apply(&analysis, &mut TokenMap::new()).expect("valid analysis");
     assert_eq!(out.counts.get(&Category::Person), Some(&2));
     assert_eq!(out.counts.get(&Category::Identity), Some(&1));
