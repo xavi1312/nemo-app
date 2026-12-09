@@ -184,25 +184,26 @@ fn a_longer_ner_person_covers_a_dictionary_name() {
 #[test]
 fn the_same_person_from_a_rule_and_from_ner_shares_a_token() {
     let d = detector(Fake(vec![("Arnau Pujolràs", NerKind::Person, 0.9)]));
+    let rules = Detector::new().unwrap();
     let mut map = TokenMap::new();
-    let first = analyze_text(
-        &d,
-        "La Sra. Laura García signa.",
-        &CancellationToken::new(),
-        &NoProgress,
-    )
-    .unwrap();
+    let cancel = CancellationToken::new();
+
+    // Found by the rules: the title makes the name certain.
+    let titled = "El Sr. Arnau Pujolràs signa.";
+    let rule_hits = detect(&rules, titled);
+    assert_eq!(hit(&rule_hits, "Arnau Pujolràs").rule_id, "person_name");
+    let first = analyze_text(&rules, titled, &cancel, &NoProgress).unwrap();
     let first = apply(&first, &mut map).unwrap();
-    let second = analyze_text(
-        &d,
-        "Arnau Pujolràs i Laura García.",
-        &CancellationToken::new(),
-        &NoProgress,
-    )
-    .unwrap();
+
+    // Found by NER: without a title the rules alone are unsure.
+    let plain = "Ho va signar Arnau Pujolràs ahir.";
+    let ner_hits = detect(&d, plain);
+    assert_eq!(hit(&ner_hits, "Arnau Pujolràs").rule_id, "ner_person");
+    let second = analyze_text(&d, plain, &cancel, &NoProgress).unwrap();
     let second = apply(&second, &mut map).unwrap();
-    assert_eq!(first.text, "La Sra. [PERSON_01] signa.");
-    assert_eq!(second.text, "[PERSON_02] i [PERSON_01].");
+
+    assert_eq!(first.text, "El Sr. [PERSON_01] signa.");
+    assert_eq!(second.text, "Ho va signar [PERSON_01] ahir.");
 }
 
 #[test]

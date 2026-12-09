@@ -94,8 +94,10 @@ pub enum DetectError {
     /// No NER model is installed in the given directory.
     #[error("no NER model is installed")]
     NerModelNotInstalled,
-    /// The installed NER model cannot be loaded: damaged, incompatible, or
-    /// NER is not available on this platform.
+    /// This build cannot run NER on this platform.
+    #[error("NER is not available on this platform")]
+    NerUnavailable,
+    /// The installed NER model cannot be loaded: damaged or incompatible.
     #[error("the NER model is damaged or incompatible")]
     NerModel(#[source] NerError),
     /// The NER model failed while analyzing a text.
@@ -163,12 +165,14 @@ impl Detector {
     /// directory) and runs it on every text from now on. This is slow, so
     /// load it once per run and only when there is something to analyze.
     ///
-    /// A missing model is [`DetectError::NerModelNotInstalled`]; a model that
+    /// A missing model is [`DetectError::NerModelNotInstalled`], a platform
+    /// without NER is [`DetectError::NerUnavailable`], and a model that
     /// cannot be loaded is [`DetectError::NerModel`].
     #[cfg(feature = "ner")]
     pub fn with_ner_model(self, dir: &std::path::Path) -> Result<Self, DetectError> {
         let model = ner::NerModel::load(dir).map_err(|error| match error {
             NerError::NotInstalled => DetectError::NerModelNotInstalled,
+            NerError::UnavailablePlatform => DetectError::NerUnavailable,
             error => DetectError::NerModel(error),
         })?;
         let version = model.manifest().version().to_owned();
