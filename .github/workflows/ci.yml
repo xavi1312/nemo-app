@@ -55,7 +55,8 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo clippy -p nemo-cli --no-default-features --all-targets -- -D warnings
       - name: Network isolation
-        # Only the `updater` feature of the CLI may pull in network crates.
+        # Only the `updater` feature of the CLI may pull in network crates; the
+        # GUI never does.
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -73,6 +74,7 @@ jobs:
           check -p nemo-host
           check -p nemo-host --features ner
           check -p nemo-cli --no-default-features
+          check -p nemo-gui
       - name: NER engine per target
         # macOS Intel runs NER on tract; every other target uses ort.
         if: runner.os == 'Linux'

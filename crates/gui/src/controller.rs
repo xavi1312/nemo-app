@@ -1,0 +1,844 @@
+//! Connects the Slint UI (`AppState`) with `nemo-core` and `nemo-host`.
+//!
+//! Analyzing and applying run on a worker thread; their results come back to
+//! the UI thread with `upgrade_in_event_loop`. Detected values only live in
+//! the [`ReviewState`] of the session, in memory, and are dropped when the
+//! run is applied, the user goes back, or the window closes.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use nemo_core::{
+    ApplyError, CancellationToken, Detector, FileAnalysis, FileStatus, Format, ManualHitError,
+    Occurrences, Plan, PlanError, ProgressEvent, ProgressSink, Report, RunError, SecretString,
+    TokenMap, analyze_plan, apply_plan, collect_files, plan, ready_analyses, save_map,
+    set_ready_analyses, write_atomically,
+};
+use nemo_host::{Header, MapTarget, NerState};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
+
+use crate::platform;
+use crate::review::ReviewState;
+use crate::{AppState, AppWindow, CategoryChip, FileRow, InputRow, Notice, ValueGroup, ValueRow};
+
+/// An analyzed run, waiting for review and apply.
+struct Analyzed {
+    inputs: Vec<PathBuf>,
+    plan: Plan,
+    base: PathBuf,
+    files: Vec<FileAnalysis>,
+    map: TokenMap,
+    map_target: Option<MapTarget>,
+    ner: NerState,
+}
+
+/// Where the last run wrote its outputs.
+struct Written {
+    report: PathBuf,
+    output: PathBuf,
+}
+
+#[derive(Default)]
+struct Session {
+    inputs: Vec<PathBuf>,
+    cancel: Option<CancellationToken>,
+    analyzed: Option<Analyzed>,
+    review: Option<ReviewState>,
+    selection: Option<String>,
+    found: Option<(String, usize, Occurrences)>,
+    written: Option<Written>,
+}
+
+type Shared = Arc<Mutex<Session>>;
+
+fn lock(session: &Shared) -> MutexGuard<'_, Session> {
+    session
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub fn install(window: &AppWindow) {
+    let session: Shared = Arc::default();
+    let state = window.global::<AppState>();
+    let (ner_state, ner_version) = platform::ner_status();
+    state.set_ner_state(ner_state);
+    state.set_ner_version(ner_version.into());
+    state.set_use_ner(ner_state == 0);
+
+    let weak = window.as_weak();
+    install_drop(window, &session);
+
+    macro_rules! on {
+        ($setter:ident, |$ui:ident, $s:ident $(, $arg:ident)*| $body:block) => {{
+            let weak = weak.clone();
+            let session = session.clone();
+            state.$setter(move |$($arg),*| {
+                if let Some($ui) = weak.upgrade() {
+                    let $s = &session;
+                    $body
+                }
+            });
+        }};
+    }
+
+    // Prepare.
+    on!(on_add_files, |ui, s| {
+        if let Some(paths) = rfd::FileDialog::new().pick_files() {
+            add_inputs(&ui, s, paths);
+        }
+    });
+    on!(on_add_folder, |ui, s| {
+        if let Some(path) = rfd::FileDialog::new().pick_folder() {
+            add_inputs(&ui, s, vec![path]);
+        }
+    });
+    on!(on_remove_input, |ui, s, index| {
+        let mut session = lock(s);
+        if let Ok(index) = usize::try_from(index)
+            && index < session.inputs.len()
+        {
+            session.inputs.remove(index);
+        }
+        drop(session);
+        refresh_inputs(&ui, s);
+    });
+    on!(on_choose_output, |ui, s| {
+        if let Some(path) = rfd::FileDialog::new().pick_folder() {
+            ui.global::<AppState>()
+                .set_output_path(display(&path).into());
+            refresh_options(&ui, s);
+        }
+    });
+    on!(on_choose_map, |ui, s| {
+        if let Some(path) = rfd::FileDialog::new().save_file() {
+            ui.global::<AppState>().set_map_path(display(&path).into());
+            refresh_options(&ui, s);
+        }
+    });
+    on!(on_options_changed, |ui, s| {
+        refresh_options(&ui, s);
+    });
+    on!(on_analyze, |ui, s| {
+        start_analysis(&ui, s);
+    });
+    on!(on_cancel, |_ui, s| {
+        if let Some(cancel) = &lock(s).cancel {
+            cancel.cancel();
+        }
+    });
+
+    // Review.
+    on!(on_filter_changed, |ui, s| {
+        refresh_review(&ui, s);
+    });
+    on!(on_toggle_value, |ui, s, id| {
+        with_review(s, |review| review.toggle(index(id)));
+        refresh_review(&ui, s);
+    });
+    on!(on_select_value, |ui, s, id| {
+        with_review(s, |review| review.select(index(id)));
+        refresh_review(&ui, s);
+    });
+    on!(on_bulk, |ui, s, group| {
+        let state = ui.global::<AppState>();
+        let category = state
+            .get_groups()
+            .row_data(index(group))
+            .map(|g| g.bulk_category);
+        if let Some(category) = category.and_then(|c| usize::try_from(c).ok()) {
+            with_review(s, |review| review.accept_all(category));
+        }
+        refresh_review(&ui, s);
+    });
+    on!(on_toggle_group, |ui, s, group| {
+        let level = ui
+            .global::<AppState>()
+            .get_groups()
+            .row_data(index(group))
+            .map(|g| index(g.level));
+        if let Some(level) = level {
+            with_review(s, |review| review.toggle_group(level));
+        }
+        refresh_review(&ui, s);
+    });
+    on!(on_previous_occurrence, |ui, s| {
+        with_review(s, |review| review.step_occurrence(-1));
+        refresh_review(&ui, s);
+    });
+    on!(on_next_occurrence, |ui, s| {
+        with_review(s, |review| review.step_occurrence(1));
+        refresh_review(&ui, s);
+    });
+    on!(on_selection_changed, |ui, s, anchor, cursor| {
+        let mut session = lock(s);
+        let selection = session.review.as_ref().and_then(|review| {
+            let preview = review.preview()?;
+            review.selection(&preview, index(anchor), index(cursor))
+        });
+        let state = ui.global::<AppState>();
+        state.set_add_selection(selection.clone().unwrap_or_default().into());
+        state.set_add_occurrences(-1);
+        session.selection = selection;
+        session.found = None;
+    });
+    on!(on_prepare_add, |ui, s, category| {
+        find_manual(&ui, s, index(category));
+    });
+    on!(on_confirm_add, |ui, s| {
+        confirm_manual(&ui, s);
+    });
+    on!(on_cancel_add, |ui, s| {
+        reset_manual(&ui, s);
+        refresh_review(&ui, s);
+    });
+    on!(on_back, |ui, s| {
+        let mut session = lock(s);
+        session.review = None;
+        session.analyzed = None;
+        drop(session);
+        reset_manual(&ui, s);
+        let state = ui.global::<AppState>();
+        state.set_error(SharedString::new());
+        state.set_step(0);
+    });
+    on!(on_apply, |ui, s| {
+        start_apply(&ui, s);
+    });
+
+    // Result.
+    on!(on_open_report, |_ui, s| {
+        if let Some(written) = &lock(s).written {
+            let _ = platform::open(&written.report);
+        }
+    });
+    on!(on_open_output, |_ui, s| {
+        if let Some(written) = &lock(s).written {
+            let _ = platform::open(&written.output);
+        }
+    });
+    on!(on_new_run, |ui, s| {
+        *lock(s) = Session::default();
+        let state = ui.global::<AppState>();
+        state.set_map_password(SharedString::new());
+        state.set_error(SharedString::new());
+        state.set_step(0);
+        refresh_inputs(&ui, s);
+    });
+
+    if let Some(ui) = weak.upgrade() {
+        refresh_inputs(&ui, &session);
+    }
+}
+
+fn index(value: i32) -> usize {
+    usize::try_from(value).unwrap_or(usize::MAX)
+}
+
+fn count(value: usize) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+fn display(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+fn slashed(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(items))
+}
+
+fn with_review(session: &Shared, f: impl FnOnce(&mut ReviewState)) {
+    if let Some(review) = lock(session).review.as_mut() {
+        f(review);
+    }
+}
+
+/// Files and folders dropped on the window are added as inputs.
+fn install_drop(window: &AppWindow, session: &Shared) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+    let weak = window.as_weak();
+    let session = session.clone();
+    window.window().on_winit_window_event(move |_, event| {
+        if let WindowEvent::DroppedFile(path) = event
+            && let Some(ui) = weak.upgrade()
+        {
+            let state = ui.global::<AppState>();
+            if state.get_step() == 0 && !state.get_busy() {
+                add_inputs(&ui, &session, vec![path.clone()]);
+            }
+        }
+        EventResult::Propagate
+    });
+}
+
+fn add_inputs(ui: &AppWindow, session: &Shared, paths: Vec<PathBuf>) {
+    let mut guard = lock(session);
+    for path in paths {
+        if !guard.inputs.contains(&path) {
+            guard.inputs.push(path);
+        }
+    }
+    drop(guard);
+    refresh_inputs(ui, session);
+}
+
+fn refresh_inputs(ui: &AppWindow, session: &Shared) {
+    let inputs = lock(session).inputs.clone();
+    let rows = inputs
+        .iter()
+        .map(|path| {
+            let is_dir = path.is_dir();
+            let files = if is_dir {
+                collect_files(std::slice::from_ref(path))
+                    .map(|files| supported(&files))
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            InputRow {
+                path: display(path).into(),
+                is_dir,
+                files: count(files),
+                format: Format::from_path(path)
+                    .map(|f| f.name().to_uppercase())
+                    .unwrap_or_default()
+                    .into(),
+            }
+        })
+        .collect();
+    let total = collect_files(&inputs)
+        .map(|files| supported(&files))
+        .unwrap_or(0);
+    let state = ui.global::<AppState>();
+    state.set_inputs(model(rows));
+    state.set_file_count(count(total));
+    refresh_options(ui, session);
+}
+
+fn supported(files: &[PathBuf]) -> usize {
+    files
+        .iter()
+        .filter(|f| Format::from_path(f).is_some())
+        .count()
+}
+
+fn refresh_options(ui: &AppWindow, session: &Shared) {
+    let state = ui.global::<AppState>();
+    let map = state.get_map_path();
+    state.set_map_exists(!map.is_empty() && Path::new(map.as_str()).exists());
+    let ready = !lock(session).inputs.is_empty()
+        && !state.get_output_path().trim().is_empty()
+        && (!state.get_pseudonymize()
+            || (!map.trim().is_empty() && !state.get_map_password().is_empty()));
+    state.set_can_analyze(ready);
+    state.set_error(SharedString::new());
+}
+
+/// Forwards progress to the UI: relative paths and counts only.
+struct UiProgress(Weak<AppWindow>);
+
+impl ProgressSink for UiProgress {
+    fn event(&self, event: ProgressEvent) {
+        if let ProgressEvent::FileStarted { index, total, path } = event {
+            let path = slashed(&path);
+            let _ = self.0.upgrade_in_event_loop(move |ui| {
+                let state = ui.global::<AppState>();
+                state.set_progress_index(count(index));
+                state.set_progress_total(count(total));
+                state.set_progress_path(path.into());
+            });
+        }
+    }
+}
+
+struct AnalyzeRequest {
+    inputs: Vec<PathBuf>,
+    output: PathBuf,
+    map: Option<(PathBuf, SecretString)>,
+    use_ner: bool,
+}
+
+fn start_analysis(ui: &AppWindow, session: &Shared) {
+    let state = ui.global::<AppState>();
+    let cancel = CancellationToken::new();
+    let mut guard = lock(session);
+    let request = AnalyzeRequest {
+        inputs: guard.inputs.clone(),
+        output: PathBuf::from(state.get_output_path().trim()),
+        map: state.get_pseudonymize().then(|| {
+            (
+                PathBuf::from(state.get_map_path().trim()),
+                SecretString::from(state.get_map_password().to_string()),
+            )
+        }),
+        use_ner: state.get_use_ner() && state.get_ner_state() == 0,
+    };
+    guard.cancel = Some(cancel.clone());
+    drop(guard);
+    state.set_error(SharedString::new());
+    state.set_phase(0);
+    state.set_progress_index(0);
+    state.set_progress_total(0);
+    state.set_progress_path(SharedString::new());
+    state.set_busy(true);
+
+    let weak = ui.as_weak();
+    let session = session.clone();
+    std::thread::spawn(move || {
+        let result = analyze(request, &cancel, &UiProgress(weak.clone()));
+        let review = result
+            .as_ref()
+            .ok()
+            .map(|a| ReviewState::new(ready_analyses(&a.files), a.map.clone()));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            let state = ui.global::<AppState>();
+            state.set_busy(false);
+            let mut guard = lock(&session);
+            guard.cancel = None;
+            match (result, review) {
+                (Ok(analyzed), Some(review)) => {
+                    guard.analyzed = Some(analyzed);
+                    guard.review = Some(review);
+                    drop(guard);
+                    state.set_category_filter(-1);
+                    state.set_search(SharedString::new());
+                    reset_manual(&ui, &session);
+                    refresh_review(&ui, &session);
+                    state.set_step(1);
+                }
+                (Err(message), _) => state.set_error(message.into()),
+                (Ok(_), None) => {}
+            }
+        });
+    });
+}
+
+/// Plans, loads the model and the map, and analyzes every file. Errors are
+/// messages for the user, never with detected values.
+fn analyze(
+    request: AnalyzeRequest,
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
+) -> Result<Analyzed, String> {
+    let base = platform::common_base(&request.inputs)
+        .ok_or_else(|| "the inputs have no common folder".to_owned())?;
+    let plan = plan(&request.inputs, &request.output, &base, false).map_err(plan_message)?;
+    let mut detector = Detector::new().map_err(|e| e.to_string())?;
+    let ner =
+        nemo_host::attach(&mut detector, !request.use_ner, &plan).map_err(|e| e.to_string())?;
+    let (map_target, map) = match request.map {
+        Some((path, password)) => {
+            let pending = nemo_host::prepare_map(&path, &base, &plan).map_err(|e| e.to_string())?;
+            let (target, map) = pending.open(password).map_err(|e| e.to_string())?;
+            (Some(target), map)
+        }
+        None => (None, TokenMap::new()),
+    };
+    let files = match analyze_plan(&plan, &detector, &nemo_host::extract, cancel, progress) {
+        Ok(files) => files,
+        Err(RunError::Cancelled) => return Err("cancelled".to_owned()),
+        Err(err) => return Err(err.to_string()),
+    };
+    Ok(Analyzed {
+        inputs: request.inputs,
+        plan,
+        base,
+        files,
+        map,
+        map_target,
+        ner,
+    })
+}
+
+fn plan_message(err: PlanError) -> String {
+    match err {
+        PlanError::OutputNotEmpty { .. } => format!("{err}: choose an empty or new folder"),
+        PlanError::MarkdownOutputNeedsOneFile => {
+            format!("{err}; choose a folder for several inputs")
+        }
+        other => other.to_string(),
+    }
+}
+
+fn refresh_review(ui: &AppWindow, session: &Shared) {
+    let state = ui.global::<AppState>();
+    let guard = lock(session);
+    let Some(review) = guard.review.as_ref() else {
+        return;
+    };
+    let filter = usize::try_from(state.get_category_filter()).ok();
+    let groups: Vec<ValueGroup> = review
+        .groups(filter, state.get_search().as_str())
+        .into_iter()
+        .map(|group| ValueGroup {
+            level: count(group.level),
+            count: count(group.count),
+            collapsed: group.collapsed,
+            bulk_category: group.bulk.map_or(-1, |(c, _)| count(c)),
+            bulk_count: group.bulk.map_or(0, |(_, n)| count(n)),
+            values: model(
+                group
+                    .rows
+                    .into_iter()
+                    .map(|row| ValueRow {
+                        id: count(row.id),
+                        value: row.value.into(),
+                        category: count(row.category),
+                        token: row.token.into(),
+                        occurrences: count(row.occurrences),
+                        files: count(row.files),
+                        reason: row.reason.into(),
+                        level: count(row.level),
+                        replaced: row.replaced,
+                        selected: row.selected,
+                    })
+                    .collect(),
+            ),
+        })
+        .collect();
+    let mut chips = vec![CategoryChip {
+        id: -1,
+        count: count(review.values().len()),
+    }];
+    chips.extend(
+        review
+            .category_counts()
+            .into_iter()
+            .map(|(id, n)| CategoryChip {
+                id: count(id),
+                count: count(n),
+            }),
+    );
+    state.set_groups(model(groups));
+    state.set_categories(model(chips));
+    state.set_analyzed_files(count(review.file_count()));
+    state.set_distinct_values(count(review.values().len()));
+    state.set_pending(count(review.pending()));
+    state.set_discarded(count(review.discarded()));
+
+    let preview = review.preview();
+    let file = preview.as_ref().and_then(|p| {
+        let analyzed = guard.analyzed.as_ref()?;
+        let index = nemo_core::ready_indices(&analyzed.files)
+            .get(p.analysis)
+            .copied()?;
+        analyzed.files.get(index).map(|f| slashed(&f.input))
+    });
+    state.set_has_preview(preview.is_some());
+    state.set_preview_file(file.unwrap_or_default().into());
+    match preview {
+        Some(p) => {
+            // A markdown error message could quote the text: never shown.
+            let styled = slint::StyledText::from_markdown(&p.markdown)
+                .unwrap_or_else(|_| slint::StyledText::from_plain_text(&p.plain));
+            state.set_preview_text(styled);
+            state.set_preview_plain(p.plain.into());
+            state.set_preview_value(p.value.into());
+            state.set_preview_index(count(p.index));
+            state.set_preview_total(count(p.total));
+        }
+        None => {
+            state.set_preview_text(slint::StyledText::from_plain_text(""));
+            state.set_preview_plain(SharedString::new());
+            state.set_preview_value(SharedString::new());
+        }
+    }
+}
+
+fn reset_manual(ui: &AppWindow, session: &Shared) {
+    let mut guard = lock(session);
+    guard.selection = None;
+    guard.found = None;
+    let state = ui.global::<AppState>();
+    state.set_select_mode(false);
+    state.set_add_selection(SharedString::new());
+    state.set_add_occurrences(-1);
+    state.set_add_file_count(0);
+}
+
+/// Step 1 of adding by hand: find every occurrence, to confirm the scope.
+fn find_manual(ui: &AppWindow, session: &Shared, category: usize) {
+    let mut guard = lock(session);
+    let state = ui.global::<AppState>();
+    let Some(value) = guard.selection.clone() else {
+        return;
+    };
+    let found = guard.review.as_ref().map(|r| r.find(&value, category));
+    match found {
+        Some(Ok(occurrences)) => {
+            state.set_add_occurrences(count(occurrences.occurrences()));
+            state.set_add_file_count(count(occurrences.files()));
+            guard.found = Some((value, category, occurrences));
+        }
+        Some(Err(ManualHitError::EmptyValue)) | Some(Err(ManualHitError::StaleOccurrences)) => {
+            guard.selection = None;
+            guard.found = None;
+            state.set_add_selection(SharedString::new());
+            state.set_add_occurrences(-1);
+        }
+        None => {}
+    }
+}
+
+/// Step 2: add the occurrences. If the analyses changed since the search,
+/// search again and ask again (SPEC «Añadir a mano»).
+fn confirm_manual(ui: &AppWindow, session: &Shared) {
+    let mut guard = lock(session);
+    let Some((value, category, occurrences)) = guard.found.take() else {
+        return;
+    };
+    let added = guard.review.as_mut().map(|r| r.add(occurrences));
+    drop(guard);
+    match added {
+        Some(Err(ManualHitError::StaleOccurrences)) => {
+            lock(session).selection = Some(value);
+            find_manual(ui, session, category);
+        }
+        _ => {
+            reset_manual(ui, session);
+            refresh_review(ui, session);
+        }
+    }
+}
+
+fn start_apply(ui: &AppWindow, session: &Shared) {
+    let mut guard = lock(session);
+    let (Some(review), Some(analyzed)) = (guard.review.take(), guard.analyzed.take()) else {
+        return;
+    };
+    drop(guard);
+    reset_manual(ui, session);
+    let state = ui.global::<AppState>();
+    state.set_error(SharedString::new());
+    state.set_phase(1);
+    state.set_busy(true);
+    // The review leaves memory here: only the analyses with the decisions
+    // applied go on, and they are dropped once written.
+    let analyses = review.commit();
+    let weak = ui.as_weak();
+    let session = session.clone();
+    std::thread::spawn(move || {
+        let result = write(analyzed, analyses, &UiProgress(weak.clone()));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            let state = ui.global::<AppState>();
+            state.set_busy(false);
+            match result {
+                Ok((report, written)) => {
+                    show_result(&ui, &report, &written);
+                    lock(&session).written = Some(written);
+                    state.set_map_password(SharedString::new());
+                    state.set_step(2);
+                }
+                Err(message) => {
+                    state.set_error(message.into());
+                    state.set_step(0);
+                }
+            }
+        });
+    });
+}
+
+/// Applies the reviewed analyses, saves the map and writes the report.
+fn write(
+    analyzed: Analyzed,
+    analyses: Vec<nemo_core::Analysis>,
+    progress: &dyn ProgressSink,
+) -> Result<(Report, Written), String> {
+    let Analyzed {
+        inputs,
+        plan,
+        base,
+        mut files,
+        mut map,
+        map_target,
+        ner,
+    } = analyzed;
+    set_ready_analyses(&mut files, analyses).map_err(|e| e.to_string())?;
+    let result = apply_plan(&plan, files, &mut map, &CancellationToken::new(), progress);
+    // Saved whatever happened: outputs already written use its tokens.
+    if let Some(target) = &map_target {
+        save_map(
+            &target.path,
+            &map,
+            &target.password,
+            &target.created,
+            &nemo_host::utc_now(),
+        )
+        .map_err(|_| "the outputs were written but the map could not be saved".to_owned())?;
+    }
+    let report = match result {
+        Ok(report) => report,
+        Err(ApplyError::Run(RunError::Cancelled)) => return Err("cancelled".to_owned()),
+        Err(err) => return Err(err.to_string()),
+    };
+    let header = Header {
+        date: nemo_host::utc_now(),
+        mode: if map_target.is_some() {
+            "pseudonymize (map used)"
+        } else {
+            "anonymize"
+        },
+        options: Vec::new(),
+        ner: ner.header(),
+        inputs: inputs
+            .iter()
+            .map(|input| nemo_host::display_input(input, &base))
+            .collect(),
+    };
+    write_atomically(&plan.report_path, nemo_host::render(&report, &header))
+        .map_err(|e| e.to_string())?;
+    let output = plan.output_dir.clone().unwrap_or_else(|| {
+        plan.report_path
+            .parent()
+            .map_or_else(|| base.clone(), Path::to_path_buf)
+    });
+    Ok((
+        report,
+        Written {
+            report: plan.report_path.clone(),
+            output,
+        },
+    ))
+}
+
+fn show_result(ui: &AppWindow, report: &Report, written: &Written) {
+    let state = ui.global::<AppState>();
+    let counts = report.status_counts();
+    let uncertain: usize = report.files.iter().map(|f| f.uncertain.len()).sum();
+    let health = report
+        .files
+        .iter()
+        .filter(|f| f.counts.contains_key(&nemo_core::Category::Health))
+        .count();
+    let empty = report
+        .files
+        .iter()
+        .filter(|f| f.status.is_processed() && f.counts.is_empty() && f.uncertain.is_empty())
+        .count();
+    let notices: Vec<Notice> = [
+        (0, uncertain),
+        (1, health),
+        (2, counts.needs_ocr),
+        (3, counts.failed + counts.skipped),
+        (4, empty),
+    ]
+    .into_iter()
+    .filter(|(_, n)| *n > 0)
+    .map(|(kind, n)| Notice {
+        kind,
+        count: count(n),
+    })
+    .collect();
+    let files: Vec<FileRow> = report
+        .files
+        .iter()
+        .map(|f| FileRow {
+            input: slashed(&f.input).into(),
+            output: f.output.as_deref().map(slashed).unwrap_or_default().into(),
+            status: match f.status {
+                FileStatus::Ok => 0,
+                FileStatus::Renamed => 1,
+                FileStatus::NeedsOcr => 2,
+                FileStatus::Skipped { .. } => 3,
+                FileStatus::Failed { .. } => 4,
+            },
+            replaced: count(f.counts.values().sum()),
+        })
+        .collect();
+    state.set_processed(count(counts.processed));
+    state.set_needs_ocr(count(counts.needs_ocr));
+    state.set_replaced(count(report.detections().values().sum()));
+    state.set_distinct_replaced(count(report.distinct.values().sum()));
+    state.set_output_shown(display(&written.output).into());
+    state.set_cancelled(false);
+    state.set_notices(model(notices));
+    state.set_files(model(files));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nemo_core::NoProgress;
+
+    fn fixtures() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/input")
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("nemo-gui-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn request(output: &Path) -> AnalyzeRequest {
+        AnalyzeRequest {
+            inputs: vec![fixtures()],
+            output: output.to_path_buf(),
+            map: None,
+            use_ner: false,
+        }
+    }
+
+    #[test]
+    fn analyzing_writes_nothing_and_applying_writes_outputs_and_report() {
+        let output = scratch("flow");
+        let analyzed = analyze(request(&output), &CancellationToken::new(), &NoProgress).unwrap();
+        assert!(!output.exists(), "analyzing must not write");
+        let review = ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone());
+        assert!(!review.values().is_empty());
+        let analyses = review.commit();
+        let (report, written) = write(analyzed, analyses, &NoProgress).unwrap();
+        let text = std::fs::read_to_string(&written.report).unwrap();
+        std::fs::remove_dir_all(&output).unwrap();
+        assert!(report.status_counts().processed > 0);
+        assert!(text.starts_with("# Nemo report"));
+        // The header shows inputs relative to their common folder, never
+        // the absolute path with the user's home directory.
+        assert!(!text.contains(&*fixtures().to_string_lossy()));
+    }
+
+    #[test]
+    fn the_same_output_as_the_cli_without_review() {
+        let output = scratch("same");
+        let reference = scratch("same-ref");
+        let analyzed = analyze(request(&output), &CancellationToken::new(), &NoProgress).unwrap();
+        let analyses = ReviewState::new(ready_analyses(&analyzed.files), TokenMap::new()).commit();
+        write(analyzed, analyses, &NoProgress).unwrap();
+
+        let base = fixtures();
+        let plan = plan(std::slice::from_ref(&base), &reference, &base, false).unwrap();
+        let detector = Detector::new().unwrap();
+        nemo_core::run(
+            &plan,
+            &detector,
+            &mut TokenMap::new(),
+            &nemo_core::extract_file,
+            &CancellationToken::new(),
+            &NoProgress,
+        )
+        .unwrap();
+        for file in &plan.files {
+            let relative = &file.relative_output;
+            let ours = std::fs::read_to_string(output.join(relative)).ok();
+            let theirs = std::fs::read_to_string(reference.join(relative)).ok();
+            assert_eq!(ours, theirs, "{}", relative.display());
+        }
+        std::fs::remove_dir_all(&output).unwrap();
+        std::fs::remove_dir_all(&reference).unwrap();
+    }
+
+    #[test]
+    fn a_non_empty_output_is_refused_before_analyzing() {
+        let output = scratch("busy");
+        std::fs::create_dir_all(&output).unwrap();
+        std::fs::write(output.join("other.txt"), "x").unwrap();
+        let err = analyze(request(&output), &CancellationToken::new(), &NoProgress)
+            .err()
+            .unwrap();
+        std::fs::remove_dir_all(&output).unwrap();
+        assert!(err.contains("empty or new folder"), "{err}");
+    }
+}

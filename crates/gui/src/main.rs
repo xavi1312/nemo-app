@@ -7,10 +7,8 @@
 // No console window on Windows.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
-// Used by the controller, added in the next commit.
-#[allow(dead_code)]
+mod controller;
 mod platform;
-#[allow(dead_code)]
 mod review;
 
 use std::path::Path;
@@ -24,7 +22,7 @@ use slint::ComponentHandle;
 mod ui {
     slint::include_modules!();
 }
-use ui::AppWindow;
+use ui::{AppState, AppWindow, CategoryChip, FileRow, InputRow, Notice, ValueGroup, ValueRow};
 
 fn main() -> ExitCode {
     // PDFs are extracted by this same executable in a child process.
@@ -48,6 +46,7 @@ fn main() -> ExitCode {
     if let Err(err) = slint::select_bundled_translation("es") {
         eprintln!("nemo-gui: cannot select the Spanish texts: {err}");
     }
+    controller::install(&window);
     match window.run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
