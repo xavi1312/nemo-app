@@ -120,13 +120,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       # A job-level env cannot read the runner context, so the paths are set
-      # here for every later step.
+      # here for every later step. Only the model being published gets its
+      # variable: the real-model tests of the other model skip themselves when
+      # theirs is unset, instead of failing on a model that is not installed.
       - name: Set the model paths
         shell: bash
         run: |
           echo "XDG_DATA_HOME=$RUNNER_TEMP/data" >> "$GITHUB_ENV"
-          echo "NEMO_NER_MODEL_DIR=$RUNNER_TEMP/data/nemo/models/ner" >> "$GITHUB_ENV"
-          echo "NEMO_OCR_MODEL_DIR=$RUNNER_TEMP/data/nemo/models/ocr" >> "$GITHUB_ENV"
+          echo "NEMO_${MODEL^^}_MODEL_DIR=$RUNNER_TEMP/data/nemo/models/$MODEL" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -153,7 +154,8 @@ jobs:
         shell: bash
         run: |
           if [ "$MODEL" = ocr ]; then
-            cargo test --release --locked -p nemo-core --features ocr --test ocr_model -- --ignored
+            cargo test --release --locked -p nemo-core --features ocr --test ocr_model --test ocr_extract -- --ignored
+            cargo test --release --locked -p nemo-cli --test process -- --ignored
           else
             cargo test --release --locked -p nemo-core --features ner --test ner_model -- --ignored
             cargo test --release --locked -p nemo-cli --test process -- --ignored
