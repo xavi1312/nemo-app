@@ -1,0 +1,42 @@
+# First words that turn a NER location into an organization. See README.md.
+# Only organizations whose name reveals where someone lives, studies or is
+# treated. Large public institutions (Generalitat, Ministerio, Diputació,
+# Gobierno...) are left out on purpose: they are not personal data.
+# Health care
+hospital
+clinica
+centro
+centre
+ambulatorio
+ambulatori
+consultorio
+consultori
+dispensario
+dispensari
+mutua
+farmacia
+residencia
+geriatrico
+geriatric
+# Local government
+ayuntamiento
+ajuntament
+consistorio
+# Education
+colegio
+col·legi
+escuela
+escola
+instituto
+institut
+universidad
+universitat
+academia
+guarderia
+# Non-profit and other bodies
+fundacion
+fundacio
+asociacion
+associacio
+cooperativa
+club

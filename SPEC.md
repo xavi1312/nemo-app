@@ -105,7 +105,7 @@ Solo se usa para desempatar solapamientos de igual longitud y para marcar las du
 | `contact` | email, teléfono (ES e internacional), dirección postal, coordenadas GPS | — |
 | `financial` | IBAN, tarjeta de pago, BIC | Módulo 97 (IBAN), Luhn (tarjeta) |
 | `person` | nombres de persona; NER (`ner_person`) | Diccionario de nombres y apellidos + contexto (ver abajo); probabilidad del modelo (ver «NER») |
-| `organization` | empresas con forma jurídica (S.L., S.A., S.C.P., etc.); NER (`ner_org`) | Probabilidad del modelo, solo en el NER |
+| `organization` | empresas con forma jurídica (S.L., S.A., S.C.P., etc.); NER (`ner_org`, incluidos los lugares que empiezan por una palabra clave de organización) | Probabilidad del modelo, solo en el NER |
 | `location` | lugares, solo con NER (`ner_location`) | — (siempre `Low`) |
 | `health` | historia clínica / NHC / CIP, códigos CIE-10, texto tras «diagnóstico:», «tratamiento:», etc. | — |
 | `legal` | n.º de expediente, NIG, autos, fecha de nacimiento | — |
@@ -186,6 +186,10 @@ Reglas generales:
 - Motivos en «Revisar»: `low confidence` para personas y organizaciones por debajo de 0,80, y `possible location` para los lugares.
 - **El origen es transparente para el usuario**: una detección del NER y una de las reglas producen el mismo token, cuentan en la misma categoría del informe y sus motivos no mencionan el NER. El `rule_id` (`ner_*`) solo existe dentro de `core`, para desempatar y para los tests; nunca aparece en la salida ni en el informe.
 - Las detecciones del NER se juntan con las de las reglas antes de resolver solapamientos y siguen las mismas normas: gana la más larga, el tramo se amplía a todo el grupo y una `Low` nunca tapa una que se sustituye. Las reglas `ner_*` van después de todas las demás, así que en un empate total gana la regla. Consecuencia: una persona `Medium` del NER puede cubrir un nombre del diccionario que quedó por debajo del umbral, y entonces se sustituye.
+- **Organizaciones marcadas como lugar**: el modelo etiqueta a veces como `LOC` organizaciones que llevan un topónimo en el nombre («Hospital Comarcal de …»). Un tramo `LOC` se reclasifica como organización (`ner_org`, categoría `organization`, token `ORG`) cuando su primera palabra es una palabra clave de organización y le sigue al menos otra palabra con alguna letra. La comparación no distingue mayúsculas ni tildes. Su confianza sigue la regla de `ORG`: `Medium` si la probabilidad media del tramo es ≥ 0,80; si no, `Low` con el motivo `low confidence`.
+  - Solo se mira la primera palabra: «Calle del Hospital» sigue siendo un lugar. Una palabra clave sola («Hospital») tampoco se reclasifica, porque no identifica nada.
+  - Solo afecta a tramos que el NER ya marcó como `LOC`: nunca crea detecciones nuevas, y sin modelo no cambia nada.
+  - Las palabras clave están en un fichero de datos del crate (`org_keywords.txt`), en castellano y catalán. Solo incluye organizaciones cuyo nombre delata dónde vive, estudia o se atiende alguien: hospitales, clínicas, centros de salud, ayuntamientos, escuelas, residencias, fundaciones, asociaciones… Las grandes instituciones públicas («Generalitat de Catalunya», «Ministerio de …», «Diputació de …») quedan fuera a propósito: no son datos personales y sustituirlas le quita contexto al LLM, así que siguen siendo lugares dudosos.
 - **Tokens**: `ner_person` comparte el tipo `PERSON` con `person_name`, así que la misma persona recibe el mismo token venga de una regla o del NER. `ner_org` usa `ORG`. `ner_location` usa `[LOCATION_01]`, pero solo se sustituye si alguien acepta el lugar a mano (por ejemplo, al revisar en la interfaz gráfica).
 - **Privacidad**: nunca se registran valores. El logging de ONNX Runtime se desactiva y no se instala ningún logger.
 
@@ -226,7 +230,7 @@ Reglas generales:
 
 - Tamaño: ~280 MB en disco y ~800 MiB de memoria máxima.
 - Velocidad: ~0,4–0,5 s por página con 8 núcleos.
-- Algunas organizaciones salen como `LOC` («Hospital Comarcal de …») y quedan como lugar dudoso, sin sustituir.
+- Algunas organizaciones salen como `LOC` («Hospital Comarcal de …»). Las que empiezan por una palabra clave de organización se reclasifican (ver «Organizaciones marcadas como lugar»); el resto queda como lugar dudoso, sin sustituir.
 - El catalán funciona por transferencia entre idiomas: no estaba en los datos de entrenamiento del modelo.
 - La descarga de ONNX Runtime al compilar hace depender la cadena de suministro del proyecto `ort`; por eso su versión se fija.
 

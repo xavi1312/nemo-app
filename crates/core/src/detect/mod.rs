@@ -9,12 +9,16 @@ mod rules;
 pub use names::NAME_THRESHOLD;
 pub use resolve::resolve_overlaps;
 
+use std::collections::HashSet;
 use std::sync::{Mutex, PoisonError};
 
 use regex::Regex;
 
 use crate::progress::{CancellationToken, ProgressSink};
+use crate::text::fold;
 use ner::{NerError, NerKind, NerSpan, Recognizer};
+
+const ORG_KEYWORDS: &str = include_str!("../../data/org_keywords.txt");
 
 /// Kind of personal data a detection belongs to.
 #[derive(
@@ -135,6 +139,8 @@ struct Rule {
 pub struct Detector {
     rules: RuleSet,
     names: names::NameDetector,
+    /// Folded first words that turn a NER location into an organization.
+    org_keywords: HashSet<String>,
     ner: Option<NerState>,
 }
 
@@ -157,6 +163,7 @@ impl Detector {
         Ok(Self {
             rules: RuleSet::new()?,
             names: names::NameDetector::new()?,
+            org_keywords: names::load_list(ORG_KEYWORDS),
             ner: None,
         })
     }
@@ -232,16 +239,28 @@ impl Detector {
                         NerError::Cancelled => DetectError::Cancelled,
                         error => DetectError::Ner(error),
                     })?;
-            hits.extend(spans.iter().filter_map(|span| ner_hit(text, span)));
+            hits.extend(
+                spans
+                    .iter()
+                    .filter_map(|span| ner_hit(text, span, &self.org_keywords)),
+            );
         }
         Ok(resolve_overlaps(text, hits))
     }
 }
 
 /// Turns a NER span into a hit. Spans outside the text or not on character
-/// boundaries are dropped.
-fn ner_hit(text: &str, span: &NerSpan) -> Option<Hit> {
+/// boundaries are dropped. A location whose first word is an organization
+/// keyword, followed by at least one more word, becomes an organization.
+fn ner_hit(text: &str, span: &NerSpan, org_keywords: &HashSet<String>) -> Option<Hit> {
     let value = text.get(span.start..span.end)?;
+    let span = match span.kind {
+        NerKind::Location if starts_with_org_keyword(value, org_keywords) => NerSpan {
+            kind: NerKind::Organization,
+            ..*span
+        },
+        _ => *span,
+    };
     let (rule_id, category) = match span.kind {
         NerKind::Person => ("ner_person", Category::Person),
         NerKind::Organization => ("ner_org", Category::Organization),
@@ -264,6 +283,16 @@ fn ner_hit(text: &str, span: &NerSpan) -> Option<Hit> {
         confidence,
         reason,
     })
+}
+
+/// True when the first word is an organization keyword and another word
+/// with a letter follows: `Hospital Comarcal de …`, but not `Hospital` alone.
+fn starts_with_org_keyword(value: &str, org_keywords: &HashSet<String>) -> bool {
+    let mut words = value.split_whitespace();
+    words
+        .next()
+        .is_some_and(|first| org_keywords.contains(&fold(first)))
+        && words.any(|word| word.chars().any(char::is_alphabetic))
 }
 
 /// The compiled set of pattern rules (everything except person names).

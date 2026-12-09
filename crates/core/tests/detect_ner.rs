@@ -142,6 +142,92 @@ fn a_location_is_a_possible_location_never_replaced() {
 }
 
 #[test]
+fn a_location_starting_with_an_organization_keyword_is_an_organization() {
+    let d = detector(Fake(vec![(
+        "Hospital Comarcal de Vallnova",
+        NerKind::Location,
+        0.91,
+    )]));
+    let text = "Ingressat a l'Hospital Comarcal de Vallnova.";
+    let hits = detect(&d, text);
+    let h = hit(&hits, "Hospital Comarcal de Vallnova");
+    assert_eq!(h.rule_id, "ner_org");
+    assert_eq!(h.category, Category::Organization);
+    assert_eq!(h.confidence, Confidence::Medium);
+    assert_eq!(h.reason, None);
+    assert_eq!(token_kind(h), "ORG");
+
+    let analysis = analyze_text(&d, text, &CancellationToken::new(), &NoProgress).unwrap();
+    let output = apply(&analysis, &mut TokenMap::new()).unwrap();
+    assert_eq!(output.text, "Ingressat a l'[ORG_01].");
+}
+
+#[test]
+fn an_unsure_reclassified_location_is_a_low_confidence_organization() {
+    let d = detector(Fake(vec![(
+        "Fundació Serrallonga",
+        NerKind::Location,
+        0.79,
+    )]));
+    let hits = detect(&d, "Col·labora amb la Fundació Serrallonga.");
+    let h = hit(&hits, "Fundació Serrallonga");
+    assert_eq!(h.rule_id, "ner_org");
+    assert_eq!(h.category, Category::Organization);
+    assert_eq!(h.confidence, Confidence::Low);
+    assert_eq!(h.reason.as_deref(), Some("low confidence"));
+}
+
+#[test]
+fn organization_keywords_ignore_case_and_accents() {
+    let d = detector(Fake(vec![
+        ("CLINICA VALLFOSCA", NerKind::Location, 0.9),
+        ("Ajuntament de Pradell", NerKind::Location, 0.9),
+        ("Col·legi Sant Quirze del Riu", NerKind::Location, 0.9),
+    ]));
+    let hits = detect(
+        &d,
+        "CLINICA VALLFOSCA. Ajuntament de Pradell. Col·legi Sant Quirze del Riu.",
+    );
+    for value in [
+        "CLINICA VALLFOSCA",
+        "Ajuntament de Pradell",
+        "Col·legi Sant Quirze del Riu",
+    ] {
+        let h = hit(&hits, value);
+        assert_eq!(h.rule_id, "ner_org", "{value}");
+        assert_eq!(h.category, Category::Organization, "{value}");
+    }
+}
+
+#[test]
+fn a_location_stays_a_location_unless_it_starts_with_a_keyword_and_has_more_words() {
+    let d = detector(Fake(vec![
+        ("Barri del Hospital", NerKind::Location, 0.95),
+        ("Hospital", NerKind::Location, 0.95),
+        ("Generalitat de Catalunya", NerKind::Location, 0.95),
+        ("Ministerio de Sanidad", NerKind::Location, 0.95),
+    ]));
+    let text = "Barri del Hospital. Hospital. Generalitat de Catalunya. Ministerio de Sanidad.";
+    let hits = detect(&d, text);
+    for value in [
+        "Barri del Hospital",
+        "Generalitat de Catalunya",
+        "Ministerio de Sanidad",
+    ] {
+        let h = hit(&hits, value);
+        assert_eq!(h.rule_id, "ner_location", "{value}");
+        assert_eq!(h.category, Category::Location, "{value}");
+        assert_eq!(h.confidence, Confidence::Low, "{value}");
+        assert_eq!(h.reason.as_deref(), Some("possible location"), "{value}");
+    }
+    let alone = hits
+        .iter()
+        .find(|h| h.value == "Hospital" && h.start == text.find(". Hospital.").unwrap() + 2)
+        .expect("lone keyword hit");
+    assert_eq!(alone.rule_id, "ner_location");
+}
+
+#[test]
 fn an_accepted_location_gets_a_location_token() {
     let d = detector(Fake(vec![("Pradell del Bosc", NerKind::Location, 0.99)]));
     let text = "Viu a Pradell del Bosc.";
