@@ -139,10 +139,10 @@ Reglas generales:
 ### Motor y modelo
 
 - **Modelo**: `Davlan/xlm-roberta-base-ner-hrl`, en la exportación ONNX `tjruesch/xlm-roberta-base-ner-hrl-onnx`, cuantizado a INT8 (~278 MB). Licencia AFL-3.0 (el XLM-RoBERTa base es MIT). Etiquetas `PER`, `ORG`, `LOC` y `DATE`; `DATE` se ignora.
-- **Motor**: crate `ort` 2.x (ONNX Runtime), enlazado de forma estática con su feature `download-binaries`. Se usa con `default-features = false` y solo `std`, `download-binaries` y `tls-rustls`, para no depender de OpenSSL.
+- **Motor**: crate `ort` 2.x (ONNX Runtime), enlazado de forma estática con su feature `download-binaries`. Se usa con `default-features = false` y solo `std`, `download-binaries` y `tls-rustls`, para no depender de OpenSSL. En macOS Intel, donde `ort` no publica binarios, el mismo paquete de modelo (INT8, firmado) se ejecuta con `tract-onnx` (Rust puro, sin hilos adicionales).
 - **Tokenizador**: crate `tokenizers` con `default-features = false` y `fancy-regex` (Rust puro, sin oniguruma).
 - ONNX Runtime es código nativo, pero queda dentro del ejecutable: el usuario no instala ningún runtime ni librería del sistema. En Linux solo añade `libstdc++` al enlazar, y `cargo tree -e normal` no muestra ningún crate de red.
-- **Por qué `ort` y no `tract`** (Rust puro): medido en Linux x86_64 con 8 núcleos, 60 KB de texto (~20 páginas, 34 ventanas de 512 tokens) y el mismo modelo:
+- **Por qué `ort` salvo en macOS Intel** (donde se usa `tract`, Rust puro): medido en Linux x86_64 con 8 núcleos, 60 KB de texto (~20 páginas, 34 ventanas de 512 tokens) y el mismo modelo:
 
   | Variante | s/página | Memoria máxima |
   |---|---|---|
@@ -157,7 +157,7 @@ Reglas generales:
   - **Linux** (x86_64 y ARM64): el ONNX Runtime precompilado exige **glibc 2.38 o superior** (Ubuntu 24.04+, Debian 13+, Fedora 39+). Los binarios de Linux se compilan en Ubuntu 24.04, y ese pasa a ser el mínimo de Nemo en Linux, también sin NER.
   - **Windows**: necesita el runtime de Visual C++ (`VCRUNTIME140.dll`, `MSVCP140.dll`); el ejecutable ya necesitaba `VCRUNTIME140.dll` antes del NER.
   - **macOS Apple Silicon**: `ort` solo publica binarios con CoreML, así que en macOS se activa su feature `coreml` (CoreML es parte del sistema).
-  - **macOS Intel**: `ort` no publica binarios. Ese target se compila **sin NER**: funciona solo con reglas, el informe dice `NER: off (not available on this platform)` y `nemo model install` lo explica sin descargar nada.
+  - **macOS Intel**: `ort` no publica binarios, así que ese target ejecuta el NER con `tract-onnx` (Rust puro) y el mismo paquete INT8. Es unas 20 veces más lento que `ort` (8,58 s/página en la tabla anterior) pero da las mismas detecciones, y el informe dice `NER: on (model …)` igual que en el resto de plataformas.
 - **Resultado en fixtures inventadas**: el NER encontró 16/16 personas en castellano y 14/14 en catalán, frente a 11/16 y 6/14 de las reglas actuales, que tampoco encuentran organizaciones sin forma jurídica ni lugares.
 
 ### Activación
@@ -211,7 +211,7 @@ Reglas generales:
 
 ### Informe
 
-- Línea nueva en la cabecera: `NER: on (model <version>)`, `NER: off (no model installed)`, `NER: off (--no-ner)` o `NER: off (not available on this platform)`.
+- Línea nueva en la cabecera: `NER: on (model <version>)`, `NER: off (no model installed)`, `NER: off (--no-ner)` o `NER: off (not available on this platform)` (para una compilación sin NER; ningún target de las releases la usa).
 - Categoría nueva `location` en las tablas de detecciones.
 - Los motivos `low confidence` y `possible location` aparecen en «Revisar», sin indicar que vienen del NER.
 

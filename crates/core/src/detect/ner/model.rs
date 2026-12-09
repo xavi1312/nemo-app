@@ -5,8 +5,9 @@ use std::path::Path;
 use super::{Manifest, NerError, NerSpan, Recognizer};
 use crate::progress::{CancellationToken, ProgressSink};
 
-/// Whether this build can run NER. It is `false` on targets without
-/// prebuilt ONNX Runtime binaries (macOS Intel).
+/// Whether this build can run NER: true on every target when the `ner`
+/// feature is on (ONNX Runtime, or `tract` on macOS Intel). A build without
+/// the feature does not have this module at all.
 pub const fn available() -> bool {
     cfg!(ner_runtime)
 }
@@ -17,16 +18,16 @@ pub struct NerModel {
     inner: Inner,
 }
 
-#[cfg(ner_runtime)]
+#[cfg(ner_ort)]
+type EngineImpl = super::ort_engine::OrtEngine;
+#[cfg(ner_tract)]
+type EngineImpl = super::tract_engine::TractEngine;
+
 struct Inner {
     config: super::NerConfig,
-    encoder: super::runtime::TokenizerEncoder,
-    engine: super::runtime::OrtEngine,
+    encoder: super::tokenizer::TokenizerEncoder,
+    engine: EngineImpl,
 }
-
-/// Without a runtime no model can be loaded, so `NerModel` is never built.
-#[cfg(not(ner_runtime))]
-enum Inner {}
 
 impl std::fmt::Debug for NerModel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -39,33 +40,26 @@ impl std::fmt::Debug for NerModel {
 impl NerModel {
     /// Loads the model in `dir`: validates `manifest.json` and the declared
     /// file sizes (see [`Manifest::read`]), then loads the tokenizer and
-    /// creates the ONNX Runtime session. This is slow (seconds) and uses
-    /// several hundred MiB, so callers load it once and only when needed.
+    /// creates the inference engine. This is slow (seconds) and uses several
+    /// hundred MiB, so callers load it once and only when needed.
     pub fn load(dir: &Path) -> Result<Self, NerError> {
-        #[cfg(ner_runtime)]
-        {
-            let manifest = Manifest::read(dir)?;
-            let config = super::NerConfig::new(manifest.labels(), manifest.special_tokens())?;
-            let encoder =
-                super::runtime::TokenizerEncoder::from_file(&dir.join(super::TOKENIZER_FILE))?;
-            let engine = super::runtime::OrtEngine::load(
-                &dir.join(super::MODEL_FILE),
-                config.label_count(),
-            )?;
-            Ok(Self {
-                manifest,
-                inner: Inner {
-                    config,
-                    encoder,
-                    engine,
-                },
-            })
-        }
-        #[cfg(not(ner_runtime))]
-        {
-            let _ = dir;
-            Err(NerError::UnavailablePlatform)
-        }
+        let manifest = Manifest::read(dir)?;
+        let config = super::NerConfig::new(manifest.labels(), manifest.special_tokens())?;
+        let encoder =
+            super::tokenizer::TokenizerEncoder::from_file(&dir.join(super::TOKENIZER_FILE))?;
+        let model_path = dir.join(super::MODEL_FILE);
+        #[cfg(ner_ort)]
+        let engine = EngineImpl::load(&model_path, config.label_count())?;
+        #[cfg(ner_tract)]
+        let engine = EngineImpl::load(&model_path, config.label_count(), config.window())?;
+        Ok(Self {
+            manifest,
+            inner: Inner {
+                config,
+                encoder,
+                engine,
+            },
+        })
     }
 
     /// Manifest of the loaded model.
@@ -81,23 +75,15 @@ impl Recognizer for NerModel {
         cancel: &CancellationToken,
         progress: &dyn ProgressSink,
     ) -> Result<Vec<NerSpan>, NerError> {
-        #[cfg(ner_runtime)]
-        {
-            let inner = &mut self.inner;
-            super::recognize(
-                text,
-                &inner.encoder,
-                &mut inner.engine,
-                &inner.config,
-                cancel,
-                progress,
-            )
-        }
-        #[cfg(not(ner_runtime))]
-        {
-            let _ = (text, cancel, progress);
-            match self.inner {}
-        }
+        let inner = &mut self.inner;
+        super::recognize(
+            text,
+            &inner.encoder,
+            &mut inner.engine,
+            &inner.config,
+            cancel,
+            progress,
+        )
     }
 }
 
@@ -112,25 +98,18 @@ mod tests {
     }
 
     #[test]
-    fn availability_follows_the_platform() {
-        let expected = !(cfg!(target_os = "macos") && cfg!(target_arch = "x86_64"));
-        assert_eq!(available(), expected);
+    fn ner_is_available_on_every_target() {
+        assert!(available());
     }
 
     #[test]
     fn missing_directory_fails_to_load() {
         let dir = std::env::temp_dir().join("nemo-ner-test-no-such-model-dir");
         let error = NerModel::load(&dir).unwrap_err();
-        if available() {
-            assert!(matches!(error, NerError::NotInstalled));
-        } else {
-            assert!(matches!(error, NerError::UnavailablePlatform));
-            assert_eq!(error.to_string(), "NER is not available on this platform");
-        }
+        assert!(matches!(error, NerError::NotInstalled));
     }
 
     #[test]
-    #[cfg(ner_runtime)]
     fn invalid_tokenizer_or_model_fails_to_load() {
         use super::super::manifest::tests::TempDir;
         use super::super::{MANIFEST_FILE, MODEL_FILE, TOKENIZER_FILE};
@@ -161,7 +140,7 @@ mod tests {
         assert_eq!(error.to_string(), "cannot load the model tokenizer");
 
         let dir = TempDir::new();
-        let tokenizer = super::super::runtime::tests::TOKENIZER_JSON.as_bytes();
+        let tokenizer = super::super::tokenizer::tests::TOKENIZER_JSON.as_bytes();
         write(&dir, tokenizer, b"not a model");
         let error = NerModel::load(dir.path()).unwrap_err();
         assert!(matches!(error, NerError::SessionCreation));
