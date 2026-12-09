@@ -218,13 +218,23 @@ pub fn ready_analyses(files: &[FileAnalysis]) -> Vec<Analysis> {
 }
 
 /// Replaces the `Ready` analyses of `files` with `analyses`, which must have
-/// the same length and order as [`ready_analyses`] returned. Nothing changes
-/// if the length does not match.
+/// the same length and order as [`ready_analyses`] returned, each with the
+/// text of the file it replaces. Nothing changes if they do not match.
 pub fn set_ready_analyses(
     files: &mut [FileAnalysis],
     analyses: Vec<Analysis>,
 ) -> Result<(), ApplyError> {
-    if ready_indices(files).len() != analyses.len() {
+    let current = files.iter().filter_map(|file| match &file.outcome {
+        Analyzed::Ready { analysis, .. } => Some(analysis),
+        _ => None,
+    });
+    // Reviewing only changes hits, so the texts must be the same: otherwise
+    // one file's content would be written to another file's output.
+    let matches = ready_indices(files).len() == analyses.len()
+        && current
+            .zip(&analyses)
+            .all(|(old, new)| old.text == new.text);
+    if !matches {
         return Err(ApplyError::AnalysesMismatch);
     }
     let mut analyses = analyses.into_iter();

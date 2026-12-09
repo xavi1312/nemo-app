@@ -168,6 +168,23 @@ fn set_ready_analyses_rejects_a_different_count() {
 }
 
 #[test]
+fn set_ready_analyses_rejects_analyses_in_another_order() {
+    let s = sample();
+    let (_, mut files) = analyze(&s);
+    let mut analyses = ready_analyses(&files);
+    assert_eq!(analyses.len(), 2);
+    analyses.swap(0, 1);
+    let before = ready_analyses(&files);
+    let result = set_ready_analyses(&mut files, analyses);
+    assert!(matches!(result, Err(ApplyError::AnalysesMismatch)));
+    let after = ready_analyses(&files);
+    assert!(
+        before.iter().zip(&after).all(|(a, b)| a.text == b.text),
+        "nothing changes"
+    );
+}
+
+#[test]
 fn a_value_groups_case_accent_and_rule_variants_across_files() {
     let s = sample();
     let (_, files) = analyze(&s);

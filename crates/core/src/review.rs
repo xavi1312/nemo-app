@@ -97,7 +97,9 @@ pub fn default_decision(value: &ReviewValue) -> Decision {
     }
 }
 
-/// True when a run without review replaces the value (confidence above `Low`).
+/// True when a run without review replaces the value: its highest confidence
+/// is above `Low`. Occurrences detected with `Low` confidence alone stay in a
+/// run without review; see [`commit_decisions`].
 pub fn replaced_by_default(value: &ReviewValue) -> bool {
     value.confidence > Confidence::Low
 }
@@ -164,7 +166,10 @@ fn decided(confidence: Confidence, decision: Option<Decision>) -> Option<Confide
 
 /// Applies the decisions to `analyses`, so that [`crate::apply`] does what
 /// the user chose. `decision` returns `None` for a value the user did not
-/// decide on: it stays as detected. Hits are replaced by their overlap-resolved
+/// decide on: each of its occurrences stays as detected, so a value found
+/// with mixed confidences keeps its uncertain occurrences. Pass
+/// [`default_decision`] instead to treat the value as a whole, as the review
+/// shows it. Hits are replaced by their overlap-resolved
 /// version.
 pub fn commit_decisions(
     analyses: &mut [Analysis],
