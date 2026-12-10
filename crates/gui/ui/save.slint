@@ -161,7 +161,7 @@ export component SaveScreen inherits Rectangle {
                 }
                 if !AppState.busy: Rectangle { horizontal-stretch: 1; }
                 NemoButton {
-                    text: @tr("Save {n} copy" | "Save {n} copies" % AppState.save-copies);
+                    text: @tr("Save");
                     primary: true;
                     font-size: 15px;
                     enabled: !AppState.busy && AppState.output-path != "";

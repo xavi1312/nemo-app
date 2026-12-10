@@ -856,10 +856,8 @@ msgid "Writing {} of {} · {}"
 msgstr "Escribiendo {} de {} · {}"
 
 #: save.slint
-msgid "Save {n} copy"
-msgid_plural "Save {n} copies"
-msgstr[0] "Guardar {n} copia"
-msgstr[1] "Guardar {n} copias"
+msgid "Save"
+msgstr "Guardar"
 
 #: state.slint
 msgid "The recovery file cannot be inside the output folder: everything there may end up shared."
