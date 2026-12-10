@@ -4378,6 +4378,7 @@ name = "nemo-core"
 version = "0.6.0"
 dependencies = [
  "age",
+ "aho-corasick",
  "calamine",
  "csv",
  "encoding_rs",
