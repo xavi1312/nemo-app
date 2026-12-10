@@ -72,22 +72,53 @@ export component Card inherits Rectangle {
     border-radius: Theme.radius;
 }
 
-// Header with the logo and the step indicator; `step` is 0, 1 or 2.
-export component StepHeader inherits Rectangle {
-    in property <int> step;
-    in property <string> note;
+// One tab of the top bar.
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: label.preferred-width + 28px;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-checked: root.active;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    label := Text {
+        text: root.text;
+        font-weight: root.active ? 600 : 500;
+        color: !root.enabled && !root.active ? Theme.faint : root.active ? Theme.accent : Theme.muted;
+    }
+    Rectangle {
+        y: parent.height - 3px;
+        height: 3px;
+        background: root.active ? Theme.accent : transparent;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Top bar with the logo and the two things Nemo does: `tab` 0 protects
+// documents (the wizard), 1 recovers the original data.
+export component TopBar inherits Rectangle {
+    in-out property <int> tab;
+    in property <bool> locked;
+    in property <string> first;
+    in property <string> second;
     background: Theme.surface;
-    height: 56px;
+    height: 52px;
 
     HorizontalLayout {
         padding-left: 28px;
         padding-right: 28px;
-        spacing: 16px;
-        alignment: space-between;
+        spacing: 28px;
+        alignment: start;
 
         HorizontalLayout {
             spacing: 10px;
-            alignment: start;
             Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: 28px;
@@ -98,6 +129,28 @@ export component StepHeader inherits Rectangle {
             }
             Text { text: "Nemo"; font-size: 16px; font-weight: 600; vertical-alignment: center; }
         }
+        HorizontalLayout {
+            spacing: 4px;
+            Tab { text: root.first; active: root.tab == 0; enabled: !root.locked; clicked => { root.tab = 0; } }
+            Tab { text: root.second; active: root.tab == 1; enabled: !root.locked; clicked => { root.tab = 1; } }
+        }
+    }
+
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+}
+
+// Header with the step indicator; `step` is 0, 1 or 2.
+export component StepHeader inherits Rectangle {
+    in property <int> step;
+    in property <string> note;
+    background: Theme.surface;
+    height: 52px;
+
+    HorizontalLayout {
+        padding-left: 28px;
+        padding-right: 28px;
+        spacing: 16px;
+        alignment: space-between;
 
         HorizontalLayout {
             spacing: 8px;

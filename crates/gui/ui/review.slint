@@ -434,7 +434,7 @@ export component ReviewScreen inherits Rectangle {
                 spacing: 16px;
                 NemoButton { text: @tr("Back"); enabled: !AppState.busy; clicked => { AppState.back(); } }
                 Text {
-                    text: AppState.error != "" ? AppState.problem-text()
+                    text: AppState.error != "" ? AppState.problem-text(AppState.error-code, AppState.error)
                         : AppState.busy ? @tr("Writing {} of {} · {}", AppState.progress-index, AppState.progress-total, AppState.progress-path) : "";
                     color: AppState.error != "" ? #B42318 : Theme.muted;
                     font-size: 13px;

@@ -75,7 +75,9 @@ fn install_with(window: &AppWindow, session: Shared) {
     state.set_use_ner(ner_state == 0);
 
     let weak = window.as_weak();
-    install_drop(window, &session);
+    let revert = crate::revert::SharedRevert::default();
+    crate::revert::install(window, revert.clone());
+    install_drop(window, &session, &revert);
 
     macro_rules! on {
         ($setter:ident, |$ui:ident, $s:ident $(, $arg:ident)*| $body:block) => {{
@@ -303,17 +305,23 @@ fn with_review(session: &Shared, f: impl FnOnce(&mut ReviewState)) {
     }
 }
 
-/// Files and folders dropped on the window are added as inputs.
-fn install_drop(window: &AppWindow, session: &Shared) {
+/// Files and folders dropped on the window are added as inputs of the tab
+/// shown: the wizard's first step, or the texts to restore.
+fn install_drop(window: &AppWindow, session: &Shared, revert: &crate::revert::SharedRevert) {
     use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
     let weak = window.as_weak();
     let session = session.clone();
+    let revert = revert.clone();
     window.window().on_winit_window_event(move |_, event| {
         if let WindowEvent::DroppedFile(path) = event
             && let Some(ui) = weak.upgrade()
         {
             let state = ui.global::<AppState>();
-            if state.get_step() == 0 && !state.get_busy() {
+            if state.get_tab() == 1 {
+                if !state.get_revert_busy() {
+                    crate::revert::add_inputs(&ui, &revert, vec![path.clone()]);
+                }
+            } else if state.get_step() == 0 && !state.get_busy() {
                 add_inputs(&ui, &session, vec![path.clone()]);
             }
         }
@@ -1234,7 +1242,7 @@ mod ui_tests {
         // A short drag in the middle of the line "Reunidos en Barcelona, de
         // una parte…", which cuts words. Which words it covers depends on the
         // fonts of the system, so the test only checks they are whole.
-        ui.drag((770.0, 240.0), (800.0, 240.0));
+        ui.drag((770.0, 288.0), (800.0, 288.0));
         let selected = ui.state().get_add_selection().to_string();
         assert!(
             !selected.is_empty(),

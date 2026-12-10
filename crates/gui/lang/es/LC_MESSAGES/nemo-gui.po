@@ -425,3 +425,76 @@ msgstr "No se puede leer ni guardar el archivo de recuperación. Comprueba que p
 
 msgid "The documents were written, but the recovery file could not be saved. Without it the original data cannot be recovered."
 msgstr "Los documentos se han escrito, pero no se ha podido guardar el archivo de recuperación. Sin él no se podrán recuperar los datos originales."
+
+msgid "Protect documents"
+msgstr "Proteger documentos"
+
+msgid "Recover original data"
+msgstr "Recuperar datos originales"
+
+msgid "In which texts do you want to put the original data back?"
+msgstr "¿En qué textos quieres volver a poner los datos originales?"
+
+msgid "Texts with codes such as [PERSON_01], for example the answer of the AI saved as .md or .txt. Nemo puts the original data back in a copy; the texts themselves are not changed."
+msgstr "Textos con códigos como [PERSON_01], por ejemplo la respuesta de la IA guardada como .md o .txt. Nemo vuelve a poner los datos originales en una copia; los textos no se modifican."
+
+msgid "folder"
+msgstr "carpeta"
+
+msgid "text"
+msgstr "texto"
+
+msgid "{n} text recovered"
+msgid_plural "{n} texts recovered"
+msgstr[0] "{n} texto recuperado"
+msgstr[1] "{n} textos recuperados"
+
+msgid "No text files were found in what you added."
+msgstr "No se ha encontrado ningún fichero de texto en lo que has añadido."
+
+msgid "Recovered"
+msgstr "Recuperado"
+
+msgid "Recovered · {n} code is not in the recovery file and was left as it is"
+msgid_plural "Recovered · {n} codes are not in the recovery file and were left as they are"
+msgstr[0] "Recuperado · {n} código no está en el archivo de recuperación y se ha dejado tal cual"
+msgstr[1] "Recuperado · {n} códigos no están en el archivo de recuperación y se han dejado tal cual"
+
+msgid "Skipped: the original data can only be put back into .md, .markdown and .txt texts"
+msgstr "Omitido: los datos originales solo se pueden volver a poner en textos .md, .markdown y .txt"
+
+msgid "Skipped: {} already exists and is never overwritten"
+msgstr "Omitido: {} ya existe y nunca se sobrescribe"
+
+msgid "It cannot be read"
+msgstr "No se puede leer"
+
+msgid "The result cannot be saved"
+msgstr "No se puede guardar el resultado"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Choose the recovery file"
+msgstr "Elige el archivo de recuperación"
+
+msgid "The same file and password you used when you protected the documents."
+msgstr "El mismo archivo y la misma contraseña que usaste al proteger los documentos."
+
+msgid "Where to save the results"
+msgstr "Dónde guardar los resultados"
+
+msgid "Next to each text"
+msgstr "Junto a cada texto"
+
+msgid "Each result is saved next to its text as name.reverted.md. Existing files are never overwritten."
+msgstr "Cada resultado se guarda junto a su texto como nombre.reverted.md. Los ficheros que ya existen nunca se sobrescriben."
+
+msgid "The results are saved in this folder, which must be empty or new."
+msgstr "Los resultados se guardan en esta carpeta, que debe estar vacía o ser nueva."
+
+msgid "Recovering…"
+msgstr "Recuperando…"
+
+msgid "Runs locally · the original data is only written to the copies."
+msgstr "Se ejecuta en local · los datos originales solo se escriben en las copias."

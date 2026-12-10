@@ -1,8 +1,9 @@
 //! `nemo-gui`: the graphical interface of Nemo (SPEC «Interfaz gráfica»).
 //!
 //! A three-step wizard on top of the same `nemo-core` API as the CLI:
-//! prepare, review the detections, and apply. Runs locally and never opens
-//! network connections.
+//! prepare, review the detections, and apply; and a tab that puts the
+//! original data back into texts with codes (`revert`). Documents are
+//! processed locally and never sent anywhere.
 
 // No console window on Windows.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
@@ -10,6 +11,7 @@
 mod controller;
 mod platform;
 mod problem;
+mod revert;
 mod review;
 
 use std::path::Path;
@@ -23,7 +25,10 @@ use slint::ComponentHandle;
 mod ui {
     slint::include_modules!();
 }
-use ui::{AppState, AppWindow, CategoryChip, FileRow, InputRow, Notice, ValueGroup, ValueRow};
+use ui::{
+    AppState, AppWindow, CategoryChip, FileRow, InputRow, Notice, RevertInput, RevertRow,
+    ValueGroup, ValueRow,
+};
 
 fn main() -> ExitCode {
     // PDFs are extracted by this same executable in a child process.

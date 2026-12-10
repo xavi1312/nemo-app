@@ -59,7 +59,28 @@ export struct FileRow {
     replaced: int,
 }
 
+export struct RevertInput {
+    path: string,
+    is-dir: bool,
+    // A file Nemo can restore (.md, .markdown or .txt); folders are true.
+    text: bool,
+}
+
+export struct RevertRow {
+    input: string,
+    output: string,
+    // 0 restored, 1 restored with unknown codes, 2 not a text file,
+    // 3 result already exists, 4 cannot be read, 5 cannot be written.
+    status: int,
+    // Codes not found in the recovery file, and the first of them.
+    unknown: int,
+    unknown-shown: string,
+}
+
 export global AppState {
+    // 0 Protect documents (the wizard), 1 Recover original data.
+    in-out property <int> tab;
+
     // 0 Prepare, 1 Review, 2 Result.
     in-out property <int> step;
     // An error to show; English text from the core, never a detected value.
@@ -67,7 +88,7 @@ export global AppState {
     // A known problem worded by problem-text(); 0 shows `error` as it is.
     // Keep in step with crates/gui/src/problem.rs.
     in property <int> error-code;
-    public pure function problem-text() -> string {
+    public pure function problem-text(error-code: int, error: string) -> string {
         error-code == 1 ? @tr("The recovery file cannot be inside the output folder: everything there may end up shared.")
         : error-code == 2 ? @tr("The recovery file cannot be one of the documents, an output or the report.")
         : error-code == 3 ? @tr("The recovery file is being used by another Nemo window or command. If none is open, delete the file ending in .lock next to it.")
@@ -171,4 +192,27 @@ export global AppState {
     callback open-report();
     callback open-output();
     callback new-run();
+
+    // Recover original data (revert).
+    in property <[RevertInput]> revert-inputs;
+    in-out property <string> revert-map-path;
+    in-out property <string> revert-password;
+    // Empty: each result goes next to its text.
+    in-out property <string> revert-output;
+    in property <bool> revert-busy;
+    in property <string> revert-error;
+    in property <int> revert-error-code;
+    // Whether a run finished, and its rows.
+    in property <bool> revert-done;
+    in property <int> revert-restored;
+    in property <[RevertRow]> revert-results;
+
+    callback revert-add-files();
+    callback revert-add-folder();
+    callback revert-remove(int);
+    callback revert-choose-map();
+    callback revert-choose-output();
+    callback revert-changed();
+    callback revert-run();
+    callback revert-open(int);
 }

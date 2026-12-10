@@ -1,0 +1,255 @@
+// Recover original data: puts the original values back into texts that use
+// the codes of a recovery file (`nemo revert`), for example the answer of
+// the AI.
+
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme, NemoButton, Card, Footer } from "theme.slint";
+import { AppState } from "state.slint";
+
+component Section inherits Card {
+    in property <string> title;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        Text { text: root.title; font-weight: 600; }
+        @children
+    }
+}
+
+component Hint inherits Text {
+    font-size: 12px;
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+export component RevertScreen inherits Rectangle {
+    background: Theme.background;
+
+    VerticalLayout {
+        ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            HorizontalLayout {
+                padding: 28px;
+                spacing: 24px;
+
+                // Texts to restore and results.
+                VerticalLayout {
+                    horizontal-stretch: 3;
+                    min-width: 420px;
+                    spacing: 16px;
+                    alignment: start;
+                    Text { text: @tr("In which texts do you want to put the original data back?"); font-size: 22px; font-weight: 600; }
+                    Text {
+                        text: @tr("Texts with codes such as [PERSON_01], for example the answer of the AI saved as .md or .txt. Nemo puts the original data back in a copy; the texts themselves are not changed.");
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle {
+                        background: Theme.surface;
+                        border-radius: Theme.radius;
+                        border-width: 2px;
+                        border-color: #B9C3D3;
+                        VerticalLayout {
+                            padding: 28px;
+                            spacing: 10px;
+                            alignment: center;
+                            Text { text: @tr("Drop files or folders here"); font-weight: 600; horizontal-alignment: center; }
+                            Text {
+                                text: "md, markdown, txt";
+                                color: Theme.muted;
+                                font-size: 13px;
+                                horizontal-alignment: center;
+                            }
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 8px;
+                                NemoButton { text: @tr("Add files…"); enabled: !AppState.revert-busy; clicked => { AppState.revert-add-files(); } }
+                                NemoButton { text: @tr("Add folder…"); enabled: !AppState.revert-busy; clicked => { AppState.revert-add-folder(); } }
+                            }
+                        }
+                    }
+
+                    if AppState.revert-inputs.length > 0: Card {
+                        VerticalLayout {
+                            for input[index] in AppState.revert-inputs: HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 8px;
+                                spacing: 12px;
+                                Text {
+                                    text: input.is-dir ? "▸" : "·";
+                                    color: Theme.muted;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: input.path;
+                                    font-family: "monospace";
+                                    font-size: 13px;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: input.is-dir ? @tr("folder") : input.text ? @tr("text") : @tr("unsupported");
+                                    color: input.text ? Theme.muted : Theme.warn;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    width: 44px;
+                                    height: 44px;
+                                    accessible-role: button;
+                                    accessible-label: @tr("Remove input");
+                                    accessible-action-default => { if !AppState.revert-busy { AppState.revert-remove(index); } }
+                                    Text { text: "×"; font-size: 18px; color: Theme.muted; }
+                                    TouchArea {
+                                        enabled: !AppState.revert-busy;
+                                        mouse-cursor: pointer;
+                                        clicked => { AppState.revert-remove(index); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if AppState.revert-done: Card {
+                        VerticalLayout {
+                            HorizontalLayout {
+                                padding: 14px;
+                                padding-left: 16px;
+                                Text {
+                                    text: @tr("{n} text recovered" | "{n} texts recovered" % AppState.revert-restored)
+                                        + " · " + @tr("{n} file" | "{n} files" % AppState.revert-results.length);
+                                    font-weight: 600;
+                                }
+                            }
+                            Rectangle { height: 1px; background: Theme.border; }
+                            if AppState.revert-results.length == 0: HorizontalLayout {
+                                padding: 14px;
+                                padding-left: 16px;
+                                Text {
+                                    text: @tr("No text files were found in what you added.");
+                                    color: Theme.warn;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            for row[index] in AppState.revert-results: HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 8px;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text {
+                                        text: row.status <= 1 ? row.input + " → " + row.output : row.input;
+                                        font-family: "monospace";
+                                        font-size: 13px;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: row.status == 0 ? @tr("Recovered")
+                                            : row.status == 1 ? @tr("Recovered · {n} code is not in the recovery file and was left as it is" | "Recovered · {n} codes are not in the recovery file and were left as they are" % row.unknown) + ": " + row.unknown-shown
+                                            : row.status == 2 ? @tr("Skipped: the original data can only be put back into .md, .markdown and .txt texts")
+                                            : row.status == 3 ? @tr("Skipped: {} already exists and is never overwritten", row.output)
+                                            : row.status == 4 ? @tr("It cannot be read")
+                                            : @tr("The result cannot be saved");
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                        color: row.status == 0 ? Theme.ok : row.status == 1 || row.status == 2 || row.status == 3 ? Theme.warn : #B42318;
+                                    }
+                                }
+                                if row.status <= 1: NemoButton {
+                                    text: @tr("Open");
+                                    control-height: 34px;
+                                    font-size: 13px;
+                                    clicked => { AppState.revert-open(index); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Options.
+                VerticalLayout {
+                    horizontal-stretch: 2;
+                    min-width: 340px;
+                    spacing: 16px;
+                    alignment: start;
+
+                    Section {
+                        title: @tr("Recovery file");
+                        HorizontalLayout {
+                            spacing: 8px;
+                            LineEdit {
+                                text <=> AppState.revert-map-path;
+                                enabled: !AppState.revert-busy;
+                                placeholder-text: @tr("Choose the recovery file");
+                                edited => { AppState.revert-changed(); }
+                            }
+                            NemoButton { text: @tr("Choose…"); enabled: !AppState.revert-busy; clicked => { AppState.revert-choose-map(); } }
+                        }
+                        Text { text: @tr("Recovery file password"); font-size: 13px; font-weight: 500; }
+                        LineEdit {
+                            input-type: password;
+                            text <=> AppState.revert-password;
+                            enabled: !AppState.revert-busy;
+                            edited => { AppState.revert-changed(); }
+                        }
+                        Hint { text: @tr("The same file and password you used when you protected the documents."); }
+                    }
+
+                    Section {
+                        title: @tr("Where to save the results");
+                        HorizontalLayout {
+                            spacing: 8px;
+                            LineEdit {
+                                text <=> AppState.revert-output;
+                                enabled: !AppState.revert-busy;
+                                placeholder-text: @tr("Next to each text");
+                                edited => { AppState.revert-changed(); }
+                            }
+                            NemoButton { text: @tr("Choose…"); enabled: !AppState.revert-busy; clicked => { AppState.revert-choose-output(); } }
+                        }
+                        Hint {
+                            text: AppState.revert-output == ""
+                                ? @tr("Each result is saved next to its text as name.reverted.md. Existing files are never overwritten.")
+                                : @tr("The results are saved in this folder, which must be empty or new.");
+                        }
+                    }
+                }
+            }
+        }
+
+        Footer {
+            HorizontalLayout {
+                padding-left: 28px;
+                padding-right: 28px;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                spacing: 16px;
+                alignment: end;
+                Text {
+                    text: AppState.revert-error != "" ? AppState.problem-text(AppState.revert-error-code, AppState.revert-error)
+                        : AppState.revert-busy ? @tr("Recovering…")
+                        : @tr("Runs locally · the original data is only written to the copies.");
+                    color: AppState.revert-error != "" ? #B42318 : Theme.muted;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    horizontal-alignment: right;
+                }
+                NemoButton {
+                    text: @tr("Recover original data");
+                    primary: true;
+                    enabled: !AppState.revert-busy && AppState.revert-inputs.length > 0
+                        && AppState.revert-map-path != "" && AppState.revert-password != "";
+                    clicked => { AppState.revert-run(); }
+                }
+            }
+        }
+    }
+}

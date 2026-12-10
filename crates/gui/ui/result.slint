@@ -52,7 +52,7 @@ export component ResultScreen inherits Rectangle {
                         }
                         // For example, the report or the folder cannot be opened.
                         if AppState.error != "": Text {
-                            text: AppState.problem-text();
+                            text: AppState.problem-text(AppState.error-code, AppState.error);
                             color: #B42318;
                             wrap: word-wrap;
                         }
