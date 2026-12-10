@@ -130,6 +130,36 @@ export global AppState {
     in property <int> ocr-state;
     in property <string> ocr-version;
     in-out property <bool> use-ocr: true;
+
+    // Installing models. `model-busy` is the model being installed (0 NER,
+    // 1 OCR) or -1. This build can download them when `can-download`.
+    in property <bool> can-download;
+    in property <int> model-busy: -1;
+    // Downloaded and total megabytes; total is 0 when unknown.
+    in property <int> model-downloaded-mb;
+    in property <int> model-total-mb;
+    // The last outcome, for `model-done-kind`: 0 none, 1 installed,
+    // 2 already the newest, 3 cancelled, 4 failed (see model-error).
+    in property <int> model-done;
+    in property <int> model-done-kind: -1;
+    in property <string> model-done-version;
+    in property <string> model-error;
+    // 0 shows model-error as it is; see model-problem-text.
+    in property <int> model-error-code;
+    public pure function model-problem-text() -> string {
+        model-error-code == 1 ? @tr("Nemo could not connect to download the model. Check the internet connection, or download the package and its .minisig file and use Install from file…")
+        : model-error-code == 2 ? @tr("The package did not pass the authenticity check. Nothing was installed.")
+        : model-error-code == 3 ? @tr("The package file must keep its original name: nemo-ner-<N>.tar.xz or nemo-ocr-<N>.tar.xz.")
+        : model-error-code == 4 ? @tr("This package is for the other model.")
+        : model-error-code == 5 ? @tr("The signature file (.minisig) must be next to the package, with the same name.")
+        : model-error-code == 6 ? @tr("Another model is being installed or removed. Try again when it finishes.")
+        : model-error-code == 7 ? @tr("This model needs a newer version of Nemo.")
+        : model-error-code == 8 ? @tr("No model of this kind has been published yet.")
+        : model-error
+    }
+    callback model-install(int);
+    callback model-install-file(int);
+    callback model-cancel();
     in property <bool> can-analyze;
     in property <bool> busy;
     in property <int> progress-index;

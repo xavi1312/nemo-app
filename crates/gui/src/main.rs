@@ -9,6 +9,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod controller;
+mod models;
 mod platform;
 mod problem;
 mod revert;

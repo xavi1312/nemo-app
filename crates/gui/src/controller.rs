@@ -70,14 +70,8 @@ pub fn install(window: &AppWindow) {
 
 fn install_with(window: &AppWindow, session: Shared) {
     let state = window.global::<AppState>();
-    let (ner_state, ner_version) = platform::ner_status();
-    state.set_ner_state(ner_state);
-    state.set_ner_version(ner_version.into());
-    state.set_use_ner(ner_state == 0);
-    let (ocr_state, ocr_version) = platform::ocr_status();
-    state.set_ocr_state(ocr_state);
-    state.set_ocr_version(ocr_version.into());
-    state.set_use_ocr(ocr_state == 0);
+    crate::models::refresh_status(&state);
+    crate::models::install(window);
 
     let weak = window.as_weak();
     let revert = crate::revert::SharedRevert::default();
@@ -297,11 +291,18 @@ pub(crate) fn clear_problem(state: &AppState<'_>) {
 /// message so the window never stays busy. The panic payload is not shown:
 /// it could quote the text being processed.
 pub(crate) fn guarded<T>(work: impl FnOnce() -> Result<T, Problem>) -> Result<T, Problem> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| {
-        Err(Problem::from(
-            "internal error: the operation stopped unexpectedly",
-        ))
-    })
+    guarded_with(
+        || Problem::from("internal error: the operation stopped unexpectedly"),
+        work,
+    )
+}
+
+/// [`guarded`] for any error type: a panic becomes `panicked()`.
+pub(crate) fn guarded_with<T, E>(
+    panicked: impl FnOnce() -> E,
+    work: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| Err(panicked()))
 }
 
 fn with_review(session: &Shared, f: impl FnOnce(&mut ReviewState)) {

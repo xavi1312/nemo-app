@@ -8,9 +8,6 @@ msgstr ""
 msgid "Use"
 msgstr "Usar"
 
-msgid "Runs locally · no network"
-msgstr "Se ejecuta en local · sin red"
-
 msgid "What do you want to anonymize?"
 msgstr "¿Qué quieres anonimizar?"
 
@@ -108,17 +105,11 @@ msgstr "No instalado · los nombres se buscan solo con el diccionario"
 msgid "Not available on this platform"
 msgstr "No disponible en esta plataforma"
 
-msgid "Damaged or incompatible · reinstall it with “nemo model install”"
-msgstr "Dañado o incompatible · reinstálalo con «nemo model install»"
-
 msgid "Scanned pages and images (OCR)"
 msgstr "Páginas escaneadas e imágenes (OCR)"
 
 msgid "Not installed · scanned PDFs will be left pending and images skipped"
 msgstr "No instalado · los PDF escaneados quedarán pendientes y las imágenes se omitirán"
-
-msgid "Install models with “nemo model install” (in-app install comes in a later version)."
-msgstr "Instala los modelos con «nemo model install» (la instalación desde la aplicación llegará en una versión posterior)."
 
 msgid "Analyzing {} of {} · {}"
 msgstr "Analizando {} de {} · {}"
@@ -504,3 +495,66 @@ msgstr "El modelo de páginas escaneadas e imágenes está dañado. Vuelve a ins
 
 msgid "The model for names, organizations and places is damaged. Install it again under Local models, or untick it."
 msgstr "El modelo de nombres, organizaciones y lugares está dañado. Vuelve a instalarlo en Modelos locales o desmárcalo."
+
+msgid "Nemo could not connect to download the model. Check the internet connection, or download the package and its .minisig file and use Install from file…"
+msgstr "Nemo no ha podido conectarse para descargar el modelo. Comprueba la conexión a internet, o descarga el paquete y su fichero .minisig y usa Instalar desde archivo…"
+
+msgid "The package did not pass the authenticity check. Nothing was installed."
+msgstr "El paquete no ha superado la comprobación de autenticidad. No se ha instalado nada."
+
+msgid "The package file must keep its original name: nemo-ner-<N>.tar.xz or nemo-ocr-<N>.tar.xz."
+msgstr "El paquete debe conservar su nombre original: nemo-ner-<N>.tar.xz o nemo-ocr-<N>.tar.xz."
+
+msgid "This package is for the other model."
+msgstr "Este paquete es del otro modelo."
+
+msgid "The signature file (.minisig) must be next to the package, with the same name."
+msgstr "El fichero de firma (.minisig) tiene que estar junto al paquete, con el mismo nombre."
+
+msgid "Another model is being installed or removed. Try again when it finishes."
+msgstr "Se está instalando o quitando otro modelo. Vuelve a intentarlo cuando termine."
+
+msgid "This model needs a newer version of Nemo."
+msgstr "Este modelo necesita una versión más nueva de Nemo."
+
+msgid "No model of this kind has been published yet."
+msgstr "Todavía no se ha publicado ningún modelo de este tipo."
+
+msgid "Downloading and checking · {} of {} MB"
+msgstr "Descargando y comprobando · {} de {} MB"
+
+msgid "Downloading and checking · {} MB"
+msgstr "Descargando y comprobando · {} MB"
+
+msgid "Installing…"
+msgstr "Instalando…"
+
+msgid "Install"
+msgstr "Instalar"
+
+msgid "Update"
+msgstr "Actualizar"
+
+msgid "Install from file…"
+msgstr "Instalar desde archivo…"
+
+msgid "Model {} installed."
+msgstr "Modelo {} instalado."
+
+msgid "You already have the newest model ({})."
+msgstr "Ya tienes el modelo más reciente ({})."
+
+msgid "Cancelled. Nothing changed."
+msgstr "Cancelado. No ha cambiado nada."
+
+msgid "Your documents never leave this computer"
+msgstr "Tus documentos nunca salen de este ordenador"
+
+msgid "Damaged or incompatible · install it again"
+msgstr "Dañado o incompatible · vuelve a instalarlo"
+
+msgid "Install downloads the model from the Nemo releases on GitHub and checks it is authentic. Your documents are never sent. Without internet, download the package and its .minisig file on another computer and use Install from file…"
+msgstr "Instalar descarga el modelo de las publicaciones de Nemo en GitHub y comprueba que es auténtico. Tus documentos nunca se envían. Sin internet, descarga el paquete y su fichero .minisig en otro ordenador y usa Instalar desde archivo…"
+
+msgid "This version does not download: get the package and its .minisig file from the Nemo releases on GitHub and use Install from file…"
+msgstr "Esta versión no descarga nada: consigue el paquete y su fichero .minisig en las publicaciones de Nemo en GitHub y usa Instalar desde archivo…"

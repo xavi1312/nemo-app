@@ -23,7 +23,7 @@ export component AppWindow inherits Window {
         TopBar {
             tab <=> AppState.tab;
             // Nothing switches while a task runs.
-            locked: AppState.busy || AppState.revert-busy;
+            locked: AppState.busy || AppState.revert-busy || AppState.model-busy >= 0;
             first: @tr("Protect documents");
             second: @tr("Recover original data");
         }

@@ -29,10 +29,14 @@ slint = { version = "=1.19.1", features = ["unstable-winit-030"] }
 slint-build = "=1.19.1"
 
 [features]
-default = ["ner", "ocr"]
+default = ["ner", "ocr", "updater"]
 # Named-entity recognition with the locally installed model. Never opens
 # network connections.
 ner = ["nemo-core/ner", "nemo-host/ner"]
 # Reads scanned PDF pages and images with the locally installed OCR model.
 # Never opens network connections.
 ocr = ["nemo-core/ocr", "nemo-host/ocr"]
+# Downloads the models from GitHub Releases when the user asks for it
+# (nemo_host::net). The only network code of the GUI; left out, installing
+# from a package file still works.
+updater = ["nemo-host/updater"]
