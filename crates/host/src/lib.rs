@@ -2,8 +2,9 @@
 //! PDF extraction in an isolated process, the Markdown report, the NER and OCR
 //! model location and loading, the map lock and the clock.
 //!
-//! This crate never opens network connections and never prints detected
-//! values. `nemo-core` stays free of environment variables, process spawning
+//! This crate never opens network connections, except the `net` module and the
+//! model downloads of `models`, which exist only with the `updater` feature, and
+//! it never prints detected values. `nemo-core` stays free of environment variables, process spawning
 //! and terminal I/O; whatever needs them lives here.
 //!
 //! Every binary that uses [`worker::extract`] must dispatch the hidden
@@ -13,8 +14,12 @@
 pub mod clock;
 pub mod map;
 pub mod model_dir;
+pub mod models;
 pub mod ner;
+#[cfg(feature = "updater")]
+pub mod net;
 pub mod ocr;
+pub mod package;
 pub mod report;
 pub mod worker;
 

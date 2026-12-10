@@ -1,8 +1,8 @@
-//! Checks shared by `nemo update` and `nemo model install` for signed
-//! release packages: minisign signatures and bounded decompression.
+//! Checks shared by `nemo update` and the model installs for signed release
+//! packages: minisign signatures and bounded decompression.
 //!
-//! Nothing here opens a network connection, so `nemo model install --from`
-//! can use it in builds without the `updater` feature.
+//! Nothing here opens a network connection, so installing a package from a
+//! file works in builds without the `updater` feature.
 
 use std::io::{Read, Write};
 
@@ -29,8 +29,6 @@ pub enum SignatureError {
 ///
 /// The trusted comment binds a signature to one release and one file, so a
 /// validly signed older package cannot be passed off as another one.
-// Only `nemo update`, which needs the `updater` feature, checks bytes in memory.
-#[cfg_attr(not(feature = "updater"), allow(dead_code))]
 pub fn verify_signature(
     data: &[u8],
     signature: &str,
@@ -93,8 +91,6 @@ impl<W> LimitedWriter<W> {
     }
 
     /// Whether a write was refused because it would pass the limit.
-    // Only `nemo model install` asks, and it needs the `ner` feature.
-    #[cfg_attr(not(feature = "ner"), allow(dead_code))]
     pub fn exceeded(&self) -> bool {
         self.exceeded
     }

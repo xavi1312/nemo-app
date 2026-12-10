@@ -4,8 +4,6 @@
 mod model;
 mod ner;
 mod ocr;
-#[cfg(any(feature = "ner", feature = "ocr", feature = "updater"))]
-mod package;
 mod password;
 mod process;
 mod report;

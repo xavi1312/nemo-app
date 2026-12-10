@@ -69,9 +69,15 @@ jobs:
       - name: Lint without the updater
         if: runner.os == 'Linux'
         run: cargo clippy -p nemo-cli --no-default-features --all-targets -- -D warnings
+      - name: Lint the host library with and without the updater
+        if: runner.os == 'Linux'
+        run: |
+          cargo clippy -p nemo-host --all-targets -- -D warnings
+          cargo clippy -p nemo-host --all-targets --features ner,ocr -- -D warnings
+          cargo clippy -p nemo-host --all-targets --features updater,ner,ocr -- -D warnings
       - name: Network isolation
-        # Only the `updater` feature of the CLI may pull in network crates; the
-        # GUI never does.
+        # Only the `updater` feature of the CLI and of the host library may pull
+        # in network crates; the GUI never does.
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -90,6 +96,7 @@ jobs:
           check -p nemo-host
           check -p nemo-host --features ner
           check -p nemo-host --features ocr
+          check -p nemo-host --features ner,ocr
           check -p nemo-cli --no-default-features
           check -p nemo-gui
       - name: Inference engines per target
