@@ -98,6 +98,14 @@ export component SaveScreen inherits Rectangle {
                 }
             }
 
+            if AppState.save-terms-added > 0: Text {
+                text: @tr("{n} term will be added to your terms list." | "{n} terms will be added to your terms list." % AppState.save-terms-added);
+                font-size: 14px;
+                color: Theme.text-soft;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
             if AppState.save-notices.length > 0: Rectangle {
                 background: Theme.warn-head;
                 border-width: 1px;

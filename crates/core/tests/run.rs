@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nemo_core::{
     CancellationToken, Category, Detector, FileStatus, NoProgress, ProgressEvent, ProgressSink,
-    Report, RunError, TokenMap, extract_file, plan, run,
+    Report, RunError, TermList, TermStats, TokenMap, extract_file, plan, run,
 };
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -66,7 +66,15 @@ fn process_with(
     let plan = plan(inputs, &s.path("anon"), &s.0, force).expect("plans");
     let detector = Detector::new().expect("detector");
     let mut map = TokenMap::new();
-    run(&plan, &detector, &mut map, &extract_file, cancel, sink)
+    run(
+        &plan,
+        &detector,
+        None,
+        &mut map,
+        &extract_file,
+        cancel,
+        sink,
+    )
 }
 
 fn process_dir(s: &Sandbox) -> Report {
@@ -79,6 +87,56 @@ fn file<'a>(report: &'a Report, input: &str) -> &'a nemo_core::FileReport {
         .iter()
         .find(|f| f.input.to_string_lossy().replace('\\', "/") == input)
         .expect("file in report")
+}
+
+#[test]
+fn the_terms_list_protects_and_keeps_terms_in_every_file() {
+    let s = Sandbox::new();
+    s.write(
+        "docs/a.txt",
+        "Proyecto Zafiro con Laura García en Camino Real.".as_bytes(),
+    );
+    s.write("docs/b.txt", "Informe del PROYECTO ZAFIRO.".as_bytes());
+    let terms = TermList::parse(
+        "organization: Proyecto Zafiro\nperson: Quílez Inexistente\nkeep: Camino Real\n",
+    )
+    .expect("valid list");
+    let plan = plan(&[s.path("docs")], &s.path("anon"), &s.0, false).expect("plans");
+    let detector = Detector::new().expect("detector");
+    let report = run(
+        &plan,
+        &detector,
+        Some(&terms),
+        &mut TokenMap::new(),
+        &extract_file,
+        &CancellationToken::new(),
+        &NoProgress,
+    )
+    .expect("runs");
+
+    assert_eq!(
+        s.read("anon/a.md"),
+        "[ORG_01] con [PERSON_01] en Camino Real.\n"
+    );
+    assert_eq!(s.read("anon/b.md"), "Informe del [ORG_01].\n");
+    assert_eq!(
+        report.terms,
+        Some(TermStats {
+            terms: 2,
+            found: 1,
+            replaced: 2,
+            kept: 1
+        })
+    );
+    // A detection kept by the list is not uncertain: it is not listed.
+    assert!(file(&report, "docs/a.txt").uncertain.is_empty());
+}
+
+#[test]
+fn a_run_without_terms_list_has_no_terms_stats() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Sin datos.");
+    assert_eq!(process_dir(&s).terms, None);
 }
 
 #[test]
@@ -230,6 +288,7 @@ fn a_file_read_with_ocr_has_status_ocr_and_counts_as_processed() {
     let report = run(
         &plan,
         &detector,
+        None,
         &mut map,
         &extractor,
         &CancellationToken::new(),

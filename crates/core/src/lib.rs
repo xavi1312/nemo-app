@@ -14,6 +14,7 @@ pub mod progress;
 pub mod review;
 pub mod run;
 pub mod substitute;
+pub mod terms;
 pub mod text;
 pub mod validate;
 
@@ -53,4 +54,8 @@ pub use run::{
 pub use substitute::{
     Analysis, MapEntry, Output, Reverted, SubstituteError, TokenMap, analyze_text, apply, revert,
     token_kind,
+};
+pub use terms::{
+    KEEP_REASON, MAX_TERMS, MAX_TERMS_BYTES, TERMS_RULE, TermEntry, TermList, TermListError,
+    TermStats, add_entries, is_kept,
 };

@@ -26,6 +26,7 @@ Incluido:
 - NER local (personas, organizaciones y lugares) con un modelo opcional que se instala aparte (`nemo model install`).
 - Sustitución por tokens coherentes entre ficheros.
 - Modo anonimizar (por defecto) y modo seudonimizar (`--pseudonymize`), con la tabla de equivalencias cifrada.
+- Lista de términos del usuario: valores que se sustituyen siempre y valores que nunca se sustituyen (`--terms`).
 - Comando para revertir.
 - Informe de resultados.
 
@@ -34,7 +35,7 @@ Fuera de esta fase: ver «Ideas para el futuro» al final del documento.
 ## Comandos
 
 ```
-nemo process --input <FILE|DIR>... --output <DIR|FILE.md> [--pseudonymize --map <FILE>] [--no-ner] [--no-ocr] [--force] [--verbose]
+nemo process --input <FILE|DIR>... --output <DIR|FILE.md> [--pseudonymize --map <FILE>] [--terms <FILE>] [--no-ner] [--no-ocr] [--force] [--verbose]
 nemo revert  --map <FILE> --input <FILE|DIR>... [--output <DIR|FILE>]
 nemo update  [--check]
 nemo model install [ner|ocr] [--from <FILE>]
@@ -309,6 +310,76 @@ Reglas generales:
 - El decodificador de JBIG2 de `hayro` todavía está en desarrollo.
 - `hayro` puede hacer *panic* o agotar la memoria con ficheros mal formados, así que los PDF se siguen leyendo en el proceso hijo (ver «Decisiones de la CLI»).
 
+## Lista de términos
+
+### Objetivo y alcance
+
+Ningún detector conoce los datos propios de cada usuario: nombres de clientes, de proyectos, códigos internos o productos que no están en el diccionario del INE ni los reconoce el NER. Tampoco sabe qué detecciones son falsos positivos en su caso (el nombre de la propia empresa, o topónimos como «Camino Real» que se sustituyen como persona, ver «Detección»).
+
+La **lista de términos** es un fichero de texto del usuario con dos tipos de entradas:
+- **Proteger**: valores que se sustituyen siempre, con la categoría que diga el usuario.
+- **Conservar**: valores que nunca se sustituyen por una detección automática.
+
+Nemo la lee en cada ejecución, así que lo que se añade una vez sirve para todas las siguientes. Funciona igual en los dos modos (anonimizar y seudonimizar).
+
+### Formato
+
+Un fichero de texto UTF-8 (con o sin BOM), una entrada por línea:
+
+```
+# Nemo terms
+person: Ana Zorbaldo
+organization: Proyecto Zafiro
+secret: ZX-ALPHA-7
+keep: Camino Real
+keep: Zorbaldo Consulting
+```
+
+- `<categoría>: <valor>` es un término a proteger. La categoría es uno de los identificadores de la tabla de «Detección» (`identity`, `contact`, `financial`, `person`, `organization`, `location`, `health`, `legal`, `secret`, `technical`), sin distinguir mayúsculas.
+- `keep: <valor>` es un término a conservar.
+- Las líneas vacías y las que empiezan por `#` se ignoran. Se quitan los espacios del principio y del final del valor. El valor puede contener `:`; solo cuenta el primero.
+- Se eligió este formato y no TOML porque es el más fácil de escribir a mano y no añade dependencias.
+- **Errores**: una línea sin `:`, con una categoría desconocida, con un valor sin letras ni dígitos o repetida con categorías distintas detiene la ejecución con código `1`. El mensaje indica el número de línea y el motivo, **nunca el valor**. Una línea repetida con la misma categoría se ignora.
+- Un mismo valor (con la normalización de la sustitución) no puede estar a la vez en proteger y en conservar: es un error con los números de las dos líneas.
+- **Límites**: como máximo 1 MiB y 5.000 términos. Si se superan, es un error.
+- Un fichero vacío, o solo con comentarios, es válido y no cambia nada.
+
+### Funcionamiento
+
+Los términos se aplican después de `analyze` y antes de revisar y de `apply`, sobre todos los análisis de la ejecución a la vez:
+
+- **Proteger**: cada término se busca igual que un dato añadido a mano (ver «API del núcleo»): todas sus apariciones en todos los ficheros, solo palabras completas y con la normalización de la sustitución (los secretos, tal cual). Cada aparición se añade como `Hit` con `rule_id: "terms"`, la categoría del término y `confidence: High`. Su tipo de token sale de la categoría, igual que en las manuales (`[PERSON_01]`, `[ORG_01]`, `[ID_01]`…), y comparte token con las detecciones automáticas del mismo valor.
+- **Conservar**: se descarta cada detección automática cuyo tramo quede **entero** dentro de una aparición de un término a conservar (palabras completas, misma normalización). Una detección más larga que lo contiene no se descarta: con `keep: Camino Real`, la persona «Camino Real» se descarta, pero la dirección «Calle Camino Real 5» se sigue sustituyendo.
+- **Ante la duda, se sustituye**: conservar nunca descarta una detección de la lista ni una añadida a mano. Si un término a proteger aparece dentro de uno a conservar (`organization: Zafiro` y `keep: Proyecto Zafiro`), «Zafiro» se sustituye igualmente.
+- Los solapamientos se resuelven después con las reglas de siempre (ver «Detección»): una dudosa (`Low`) nunca tapa una detección de la lista.
+- Un término a proteger que no aparece en ningún fichero no es un error; solo cuenta en el informe.
+
+### API del núcleo
+
+- `TermList::parse(&str) -> Result<TermList, TermListError>` valida el texto. `core` no lee el fichero: lo lee `host`, que es quien comprueba el tamaño y la ruta.
+- `TermList::apply_to(&mut [Analysis]) -> TermStats` añade las detecciones de proteger y descarta las de conservar. `TermStats` solo tiene recuentos: términos encontrados y no encontrados, apariciones sustituidas y detecciones conservadas.
+- `TermListError` indica la línea y el motivo, nunca el valor.
+- Las detecciones descartadas por conservar no desaparecen del `Analysis`: quedan marcadas con el motivo `in keep list`, para que la interfaz gráfica pueda mostrarlas y deshacerlas.
+
+### CLI
+
+- `nemo process … --terms <FILE>`. Es opcional y no se puede repetir.
+- La lista se carga y se valida **antes** de procesar nada, igual que el mapa, para que un error falle en el acto (código `1`).
+- **Ubicación**: no puede estar dentro de `--output` ni coincidir con una entrada, una salida, el informe o el mapa. Si está dentro de un directorio de entrada, se omite al recorrerlo, para que no acabe procesada como un documento más.
+- Nemo nunca escribe la lista desde la CLI: la edita el usuario.
+
+### Informe
+
+- En la cabecera, la línea `Terms list: used`, **sin su ruta**, igual que el mapa.
+- En el resumen, una tabla `Terms list` solo con recuentos: términos de la lista encontrados y no encontrados, apariciones sustituidas por la lista y detecciones conservadas por la lista. Nunca los valores. La terminal muestra los mismos recuentos en una línea.
+- En el detalle por fichero, las detecciones de la lista cuentan en su categoría, como las demás.
+
+### Privacidad
+
+- La lista contiene valores en claro, así que es la única excepción a la regla de no guardar valores en disco. Por eso Nemo nunca la crea ni la escribe por su cuenta: la ruta la elige el usuario y, desde la interfaz gráfica, solo se escribe cuando el usuario lo pide (ver «Revisión»).
+- Nunca se cifra: tiene que poder editarse a mano. Si el usuario necesita protegerla, la guarda donde guarde el resto de los documentos sensibles.
+- Ni los logs, ni los errores, ni el informe muestran sus valores.
+
 ## Sustitución
 
 - **Tokens numerados por tipo**, en inglés: `[PERSON_01]`, `[ORG_01]`, `[EMAIL_03]`, `[PHONE_02]`, `[ADDRESS_01]`… Los identificadores españoles conservan su sigla, porque es su nombre propio: `[DNI_01]`, `[NIE_01]`, `[NSS_01]`, `[IBAN_01]`.
@@ -391,12 +462,13 @@ El informe sirve para que el usuario sepa qué se ha hecho, qué tiene que revis
    - versión de la herramienta, fecha y hora;
    - modo (`anonymize` o `pseudonymize`) y opciones usadas;
    - entradas, con rutas relativas al directorio desde donde se ejecuta y sin el nombre de usuario;
-   - si hay mapa, se indica que se ha usado, **pero no su ruta**.
+   - si hay mapa, se indica que se ha usado, **pero no su ruta**. Lo mismo con la lista de términos.
 2. **Resumen**:
    - ficheros procesados, omitidos, fallidos y pendientes de OCR;
    - si el OCR está activo, ficheros leídos con OCR;
    - detecciones por categoría;
-   - número de entidades distintas (por ejemplo, «14 personas distintas en 9 ficheros»).
+   - número de entidades distintas (por ejemplo, «14 personas distintas en 9 ficheros»);
+   - si hay lista de términos, sus recuentos (ver «Lista de términos»).
 3. **Revisar** (va arriba, porque es lo importante):
    - **Detecciones dudosas no sustituidas**. Para cada una: fichero, línea y columna **en el texto extraído**, categoría, motivo (por ejemplo, `low score: 2/4, no title or label` o `checksum failed: dni`) y un fragmento de contexto en el que el valor dudoso aparece como `«?»`. La ubicación permite al usuario abrir el original y decidir.
    - **Avisos de categorías especiales**: si se han detectado datos de salud, se avisa de que son una categoría especial del art. 9 RGPD y conviene revisar el texto libre del documento.
@@ -511,6 +583,7 @@ Es un crate `gui` (Slint) que usa la misma API de `core` que la CLI y nunca depe
 - **v1**: el flujo principal (elegir entradas → opciones → analizar → revisar → aplicar → resultado) y el estado de los modelos NER y OCR, solo de lectura.
 - **v2**: `revert` y la instalación de los modelos desde la interfaz.
 - **v3**: el rediseño de este apartado (dirección C): un asistente de cuatro pasos, la carpeta de salida elegida justo antes de escribir, pantallas propias para Modelos y Recuperar, y la interfaz en castellano y catalán con el idioma guardado.
+- **v4**: la lista de términos (ver «Lista de términos»): elegirla al proteger y ampliarla desde la revisión.
 - **Fuera**: `update`. La interfaz se actualiza con el instalador o el gestor de paquetes, igual que la CLI.
 - La instalación de modelos sigue la regla de siempre: el código de red vive solo en el módulo de red (`nemo_host::net`), detrás de la feature `updater`, que la interfaz activa por defecto. Sin ella, la interfaz no contiene código de red y solo instala desde un paquete descargado a mano.
 
@@ -540,9 +613,10 @@ El flujo es secuencial y tiene un punto de no retorno (guardar escribe en disco)
    - **«Remove for good»** (anonimizar): no se guarda ninguna clave.
    - **«Replace with codes I can undo»** (seudonimizar): pide el archivo de recuperación y su contraseña. Si el archivo **no existe**, se crea y hay que repetir la contraseña. Si existe, se abre con su contraseña y se reutilizan sus códigos. Se avisa de que sin el archivo o la contraseña no se pueden recuperar los datos.
    - Los modelos instalados se usan por defecto. Aquí solo se muestra, en una línea, qué modelos se usarán, con un enlace a Models para cambiarlo.
+   - **«Your terms list»** (opcional): una línea para elegir un fichero de lista existente o uno nuevo (que todavía no se crea), con un enlace que explica el formato. Un fichero con errores se muestra aquí, con el número de línea y el motivo, sin el valor. La ruta elegida se mantiene al volver a Documents con «Protect more documents», igual que el archivo de recuperación, pero no se guarda en las preferencias.
    - El pie ofrece «Back» y **«Analyse N files»**. Al analizar se muestra el progreso con los eventos de `ProgressSink` y se puede cancelar con el `CancellationToken`. Una contraseña incorrecta o un archivo de recuperación inválido se muestran aquí.
 3. **Review**: ver «Revisión». El pie ofrece «Back» y «Continue», con el aviso de cuántas dudosas quedan sin decidir.
-4. **Save**: aquí se elige la **carpeta de salida**, o un fichero `.md` si solo hay una entrada, con las mismas reglas que `process` (carpeta vacía o nueva). La pantalla resume qué se va a escribir (copias, valores sustituidos, archivo de recuperación creado o actualizado) y una lista **«Worth a look first»** con lo que conviene revisar antes (dudosas sin decidir, datos de salud, ficheros que no se escribirán). Ofrece «Back to review» y **«Save N copies»**.
+4. **Save**: aquí se elige la **carpeta de salida**, o un fichero `.md` si solo hay una entrada, con las mismas reglas que `process` (carpeta vacía o nueva). La pantalla resume qué se va a escribir (copias, valores sustituidos, archivo de recuperación creado o actualizado y, si hay altas, cuántos términos se añadirán a la lista) y una lista **«Worth a look first»** con lo que conviene revisar antes (dudosas sin decidir, datos de salud, ficheros que no se escribirán). Ofrece «Back to review» y **«Save N copies»**.
    - El análisis se hace con un plan provisional. Al guardar, la ruta de salida se valida y se vuelve a planificar con ella. Se comprueba también que el archivo de recuperación no quede dentro de la salida. Si algo falla, el error se muestra en esta pantalla y la revisión sigue intacta.
    - Si falla la escritura, se vuelve a Documents con el error, como en la v2.
 5. **Done**: cabecera de éxito con el destino y «Open report» y «Open folder». Siguientes pasos: **«When the AI answers, put the names back»** (abre Recover data) y **«Protect more documents»**, con el subtítulo «Start again with other files or folders» (vuelve a Documents vacío; si se seudonimizaba, el archivo de recuperación sigue elegido para mantener los mismos códigos). Debajo va la tabla de ficheros con su estado y número de sustituciones, y un pie que recuerda que Nemo reduce el riesgo pero no garantiza la anonimización. Esta pantalla ya no muestra ningún valor.
@@ -593,12 +667,18 @@ El flujo es secuencial y tiene un punto de no retorno (guardar escribe en disco)
   - **Normalización**: el código sale de la categoría, así que solo los secretos se comparan tal cual. Un nombre de usuario o un email añadidos a mano usan la normalización por defecto (sin distinguir mayúsculas, acentos, espacios ni guiones), no la comparación de su propia regla. Se aceptó así para mantener la API simple.
   - Una selección vacía, o sin letras ni dígitos, devuelve `EmptyValue`, de modo que la interfaz no ofrece la acción «Añadir».
   - Si una dudosa (`Low`) se solapa con una detección añadida a mano, se descarta, para que nunca la tape.
+- **Lista de términos** (solo si se ha elegido una en el paso 2):
+  - Las detecciones de la lista aparecen en «Will be replaced» con el motivo «from your terms list», y las conservadas por la lista en «Left as is» con el motivo «in your keep list». Las dos se pueden cambiar como cualquier otra, solo para esta ejecución.
+  - El diálogo de «Añadir a mano» tiene la casilla **«Also add to my terms list»**, y «Leave as is» ofrece **«Always leave as is»**, que añade el valor a conservar.
+  - Estas altas no se escriben al momento: se escriben en el paso 4, al guardar, añadiendo líneas al final del fichero (o creándolo), de forma atómica. Si una línea ya existe, no se repite. Si un valor va a proteger y ya está en conservar, o al revés, se cambia de sección en vez de duplicarlo.
+  - Deshacer una detección de la lista no la quita del fichero. Para quitarla, se edita el fichero.
 
 ### Vocabulario y privacidad
 
 - **Vocabulario para el usuario**: la interfaz no habla de «mapa» ni de «tokens». El mapa es el **«Archivo de recuperación»** y su contraseña, la **«Contraseña del archivo de recuperación»**; los tokens son **códigos**. Los errores del mapa se muestran con ese vocabulario y traducidos. La CLI y el informe no cambian.
 - Para revisar hay que ver los valores detectados, así que la vista de revisión **sí los muestra**. Es la única excepción a la regla de no mostrar valores, y no se extiende a logs, errores, panics ni al informe.
-- Los valores **solo están en memoria**: no se guardan en disco (ni caché, ni sesión guardada, ni recientes) y se descartan al guardar o al cerrar la ventana. La pantalla Done ya no muestra ninguno.
+- Los valores **solo están en memoria**: no se guardan en disco (ni caché, ni sesión guardada, ni recientes) y se descartan al guardar o al cerrar la ventana. La pantalla Done ya no muestra ninguno. La única excepción es la lista de términos, y solo con los valores que el usuario ha pedido añadir (ver «Lista de términos»).
+- La lista de términos se llama **«Your terms list»**, y sus dos partes, **«Always protect»** y **«Always leave as is»**.
 
 ### Idioma de la interfaz
 
@@ -619,7 +699,7 @@ Es el logo de la cabecera (cuadrado oscuro con una «N» blanca). Se dibuja con 
 
 - Multiplataforma: Windows, macOS y Linux. Se compila un ejecutable para cada uno.
 - Rutas: compatibles con Windows (separador `\`, tildes y espacios, más de 260 caracteres) y con sistemas de ficheros que no distinguen mayúsculas. Si dos ficheros de salida coinciden sin tener en cuenta las mayúsculas, se añade un sufijo.
-- Sin telemetría. Sin red, salvo `update`, `model install`, `model status --check` y la instalación de modelos desde la interfaz gráfica. Nunca se escribe fuera de `--output` y `--map`, salvo en el directorio del modelo, y solo con `nemo model install`, `nemo model remove` o la instalación desde la interfaz gráfica; y en el fichero de preferencias de la interfaz gráfica (`gui-preferences.json`), que solo guarda el idioma (ver «Idioma de la interfaz»).
+- Sin telemetría. Sin red, salvo `update`, `model install`, `model status --check` y la instalación de modelos desde la interfaz gráfica. Nunca se escribe fuera de `--output` y `--map`, salvo en el directorio del modelo, y solo con `nemo model install`, `nemo model remove` o la instalación desde la interfaz gráfica; en el fichero de preferencias de la interfaz gráfica (`gui-preferences.json`), que solo guarda el idioma (ver «Idioma de la interfaz»); y en la lista de términos, solo desde la interfaz gráfica y solo cuando el usuario lo pide (ver «Lista de términos»).
 - Ni los logs (`--verbose`) ni el informe muestran **nunca** valores detectados, solo tipos, recuentos y ubicaciones.
 
 ## Tests
@@ -637,6 +717,12 @@ Es el logo de la cabecera (cuadrado oscuro con una «N» blanca). Se dibuja con 
   - rechazo de rutas anidadas y de una salida `.md` con varias entradas.
 - Test del informe: ningún valor de las fixtures (DNI, nombres, emails…) puede aparecer en `report.md`.
 - Test de cancelación: si se cancela a mitad de un directorio, no debe quedar ningún fichero de salida escrito a medias.
+- Tests de la lista de términos:
+  - cada error de formato da su número de línea y su mensaje no contiene el valor;
+  - un término a proteger se sustituye en todos los ficheros, solo como palabra completa, y comparte token con la detección automática del mismo valor;
+  - un término a conservar descarta una detección que queda dentro, pero no una más larga que lo contiene, ni una de la lista ni una añadida a mano;
+  - ningún valor de la lista aparece en `report.md`;
+  - una lista dentro de un directorio de entrada se omite al recorrerlo.
 - Test de red: comprobar que `process` y `revert` no abren ninguna conexión. Basta con que el código de red solo exista en el módulo de red (`update` y `model`) y que una feature de Cargo permita compilar sin él.
 - Test de actualización: un binario con una firma inválida debe rechazarse.
 - CI en GitHub Actions con una matriz `ubuntu-latest`, `macos-latest` y `windows-latest`: `cargo fmt --check`, `cargo clippy -D warnings` y `cargo test`.

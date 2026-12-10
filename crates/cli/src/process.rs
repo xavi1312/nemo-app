@@ -15,7 +15,7 @@ use nemo_core::{
 use crate::password::{self, Purpose};
 use crate::report;
 use crate::{EXIT_CANCELLED, EXIT_PROBLEMS, ProcessArgs, ner, ocr};
-use nemo_host::{Header, MapTarget, display_input, prepare_map, worker};
+use nemo_host::{Header, MapTarget, display_input, prepare_map, prepare_terms, worker};
 
 pub fn run(args: &ProcessArgs) -> ExitCode {
     match execute(args) {
@@ -29,8 +29,14 @@ pub fn run(args: &ProcessArgs) -> ExitCode {
 
 fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     let cwd = std::env::current_dir().context("cannot read the working directory")?;
-    let plan = plan(&args.inputs, &args.output, &cwd, args.force)
+    let mut plan = plan(&args.inputs, &args.output, &cwd, args.force)
         .map_err(|err| anyhow!(plan_message(err)))?;
+    // Before anything else: a bad terms list must stop the run at once.
+    let terms = args
+        .terms
+        .as_deref()
+        .map(|path| prepare_terms(path, &cwd, &args.inputs, args.map.as_deref(), &mut plan))
+        .transpose()?;
     let mut detector = Detector::new()?;
     // Before the map: a damaged model must stop the run before any prompt.
     // OCR first: the NER model is needed for images only if OCR reads them.
@@ -72,7 +78,15 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     let extractor = |path: &Path, cancel: &CancellationToken, progress: &dyn ProgressSink| {
         worker::extract(path, cancel, progress, ocr_runtime.as_ref())
     };
-    let result = run_plan(&plan, &detector, &mut map, &extractor, &cancel, &progress);
+    let result = run_plan(
+        &plan,
+        &detector,
+        terms.as_ref(),
+        &mut map,
+        &extractor,
+        &cancel,
+        &progress,
+    );
     progress.finish();
     // Saved even when cancelled: the outputs already written use its tokens.
     if let Some(target) = &target {

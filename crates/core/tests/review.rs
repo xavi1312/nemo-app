@@ -129,6 +129,7 @@ fn analyze_then_apply_matches_run() {
     let expected = run(
         &plan,
         &detector,
+        None,
         &mut TokenMap::new(),
         &extract_file,
         &cancel,

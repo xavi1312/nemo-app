@@ -5,14 +5,16 @@
 //! Detected values live only here, in memory. The state is dropped when the
 //! run is applied or the window closes (SPEC «Privacidad de los valores»).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 
 use nemo_core::review::{
     Decision, ReviewValue, ValueId, commit_decisions, default_decision, preview_tokens,
     review_values,
 };
-use nemo_core::{Analysis, Category, Confidence, ManualHitError, Occurrences, TokenMap};
+use nemo_core::{
+    Analysis, Category, Confidence, ManualHitError, Occurrences, TERMS_RULE, TokenMap, is_kept,
+};
 
 /// Every category, in the order the UI numbers them (`AppState.category-names`).
 pub const CATEGORIES: [Category; 10] = [
@@ -245,6 +247,25 @@ fn level(confidence: Confidence) -> usize {
     }
 }
 
+/// Where a value comes from when the user's terms list has a say in it. The
+/// UI words each one with `@tr()` (`ValueRow.origin`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// Detected, or added by hand.
+    None,
+    /// Found because of a term to protect: «from your terms list».
+    Terms,
+    /// Detected, but inside a term to keep: «in your keep list».
+    Keep,
+}
+
+impl Origin {
+    /// The number `ValueRow.origin` uses.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
 /// The tab of the review a value is listed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -308,6 +329,7 @@ pub struct RowView {
     pub files: usize,
     pub reason: String,
     pub level: usize,
+    pub origin: Origin,
     pub replaced: bool,
     pub selected: bool,
 }
@@ -342,6 +364,8 @@ pub struct Preview {
 pub struct ReviewState {
     analyses: Vec<Analysis>,
     values: Vec<ReviewValue>,
+    /// Parallel to `values`: what the terms list did to each.
+    origins: Vec<Origin>,
     decisions: BTreeMap<ValueId, Decision>,
     tokens: BTreeMap<ValueId, String>,
     map: TokenMap,
@@ -356,6 +380,7 @@ impl ReviewState {
         let mut state = Self {
             analyses,
             values: Vec::new(),
+            origins: Vec::new(),
             decisions: BTreeMap::new(),
             tokens: BTreeMap::new(),
             map,
@@ -376,6 +401,7 @@ impl ReviewState {
             .and_then(|v| v.occurrences.get(self.occurrence))
             .map(|o| (o.analysis, o.start));
         self.values = review_values(&self.analyses);
+        self.origins = origins(&self.analyses, &self.values);
         self.selected = selected.and_then(|id| self.values.iter().position(|v| v.id == id));
         self.occurrence = self
             .selected_value()
@@ -398,6 +424,22 @@ impl ReviewState {
 
     pub fn file_count(&self) -> usize {
         self.analyses.len()
+    }
+
+    /// Whether the terms list left the value at `index` as is: it needs no
+    /// decision, unlike an uncertain one.
+    fn is_kept(&self, index: usize) -> bool {
+        self.origins.get(index) == Some(&Origin::Keep)
+    }
+
+    /// What the list did to the value at `index`, as the row shows it: a
+    /// detection kept by the list that the user replaced is just replaced.
+    pub fn origin(&self, index: usize) -> Origin {
+        match self.origins.get(index) {
+            Some(Origin::Keep) if self.is_replaced(index) => Origin::None,
+            Some(origin) => *origin,
+            None => Origin::None,
+        }
     }
 
     fn selected_value(&self) -> Option<&ReviewValue> {
@@ -428,8 +470,9 @@ impl ReviewState {
         let Some(value) = self.values.get(index) else {
             return Tab::Left;
         };
-        let undecided =
-            value.confidence == Confidence::Low && !self.decisions.contains_key(&value.id);
+        let undecided = value.confidence == Confidence::Low
+            && !self.decisions.contains_key(&value.id)
+            && !self.is_kept(index);
         if undecided {
             Tab::ToDecide
         } else if self.decision_for(value) == Decision::Replace {
@@ -451,13 +494,11 @@ impl ReviewState {
     /// Uncertain values the user replaced or left, and all the uncertain
     /// ones: «X of N decided».
     pub fn decided(&self) -> (usize, usize) {
-        let uncertain = self
-            .values
-            .iter()
-            .filter(|v| v.confidence == Confidence::Low);
+        let uncertain = (0..self.values.len())
+            .filter(|&i| self.values[i].confidence == Confidence::Low && !self.is_kept(i));
         let total = uncertain.clone().count();
         let decided = uncertain
-            .filter(|v| self.decisions.contains_key(&v.id))
+            .filter(|&i| self.decisions.contains_key(&self.values[i].id))
             .count();
         (decided, total)
     }
@@ -572,7 +613,11 @@ impl ReviewState {
     /// Uncertain values that will stay in the text.
     pub fn pending(&self) -> usize {
         (0..self.values.len())
-            .filter(|&i| self.values[i].confidence == Confidence::Low && !self.is_replaced(i))
+            .filter(|&i| {
+                self.values[i].confidence == Confidence::Low
+                    && !self.is_kept(i)
+                    && !self.is_replaced(i)
+            })
             .count()
     }
 
@@ -612,6 +657,7 @@ impl ReviewState {
             {
                 continue;
             }
+            let origin = self.origin(i);
             groups[cat].rows.push(RowView {
                 id: i,
                 value: value.value.clone(),
@@ -619,8 +665,14 @@ impl ReviewState {
                 token: self.tokens.get(&value.id).cloned().unwrap_or_default(),
                 occurrences: value.occurrence_count(),
                 files: value.file_count(),
-                reason: value.reason.clone().unwrap_or_default(),
+                // The list has its own wording, in the interface.
+                reason: if origin == Origin::None {
+                    value.reason.clone().unwrap_or_default()
+                } else {
+                    String::new()
+                },
                 level: level(value.confidence),
+                origin,
                 replaced: self.is_replaced(i),
                 selected: self.selected == Some(i),
             });
@@ -679,9 +731,10 @@ impl ReviewState {
             // Uncertain values that will stay in the text are underlined;
             // the selected one is bold (Markdown: styled text has no `<b>`).
             let uncertain = shown.confidence == Confidence::Low
-                && self.decision_for(shown) != Decision::Replace;
+                && self.decision_for(shown) != Decision::Replace
+                && !self.is_kept(i);
             let (mark, close) = if current { ("**", "**") } else { ("", "") };
-            let _ = write!(result, "<font color=\"{}\">", self.color(shown));
+            let _ = write!(result, "<font color=\"{}\">", self.color(i, shown));
             if uncertain {
                 result.push_str("<u>");
             }
@@ -723,9 +776,11 @@ impl ReviewState {
 
     /// Replaced values take their category colour; uncertain ones stay in
     /// the warning colour, and discarded ones fade.
-    fn color(&self, value: &ReviewValue) -> &'static str {
+    fn color(&self, index: usize, value: &ReviewValue) -> &'static str {
         match self.decision_for(value) {
             Decision::Replace => CATEGORY_INFO[category_index(value.category)].color,
+            // Kept by the list: nothing to decide, so no warning colour.
+            Decision::Leave if self.is_kept(index) => "#8A929C",
             Decision::Leave => "#C47A1A",
             Decision::Discard => "#8A929C",
         }
@@ -803,6 +858,47 @@ impl ReviewState {
         commit_decisions(&mut analyses, &|id| decision_of(&decisions, &values, id));
         analyses
     }
+}
+
+/// What the terms list did to each of `values` (parallel to it). A value is
+/// from the list when any of its occurrences is a hit of the list; it is
+/// kept by the list only when every occurrence is a detection the list left
+/// as is, because anything else still needs a decision.
+fn origins(analyses: &[Analysis], values: &[ReviewValue]) -> Vec<Origin> {
+    // (start, end) → (from the list, kept by the list), for each analysis.
+    let spans: Vec<HashMap<(usize, usize), (bool, bool)>> = analyses
+        .iter()
+        .map(|analysis| {
+            let mut spans: HashMap<(usize, usize), (bool, bool)> = HashMap::new();
+            for hit in &analysis.hits {
+                let entry = spans.entry((hit.start, hit.end)).or_default();
+                entry.0 |= hit.rule_id == TERMS_RULE && hit.confidence > Confidence::Low;
+                entry.1 |= is_kept(hit);
+            }
+            spans
+        })
+        .collect();
+    values
+        .iter()
+        .map(|value| {
+            let flags = |o: &nemo_core::review::Location| {
+                spans
+                    .get(o.analysis)
+                    .and_then(|s| s.get(&(o.start, o.end)))
+                    .copied()
+                    .unwrap_or_default()
+            };
+            if value.occurrences.iter().any(|o| flags(o).0) {
+                Origin::Terms
+            } else if value.confidence == Confidence::Low
+                && value.occurrences.iter().all(|o| flags(o).1)
+            {
+                Origin::Keep
+            } else {
+                Origin::None
+            }
+        })
+        .collect()
 }
 
 /// Analysis and start of the first hit of the occurrences found.
@@ -1458,5 +1554,101 @@ mod tests {
         assert_eq!(state.selection(&preview, 3, 3), None);
         assert_eq!(state.selection(&preview, 9, 10), None);
         assert_eq!(state.selection(&preview, 10, 15).as_deref(), Some("Laura"));
+    }
+
+    /// "Camino Real" is detected as a place (uncertain) and the list keeps
+    /// it; "Zafiro Labs" is only known to the list.
+    fn with_terms() -> ReviewState {
+        let text = "Camino Real, near Zafiro Labs. Phone 612 345 678.".to_owned();
+        let mut analyses = vec![Analysis {
+            hits: vec![
+                hit(
+                    &text,
+                    "Camino Real",
+                    "ner_location",
+                    Category::Location,
+                    Confidence::Low,
+                ),
+                hit(
+                    &text,
+                    "612 345 678",
+                    "phone_es",
+                    Category::Contact,
+                    Confidence::Medium,
+                ),
+            ],
+            text,
+        }];
+        let list =
+            nemo_core::TermList::parse("organization: Zafiro Labs\nkeep: Camino Real\n").unwrap();
+        list.apply_to(&mut analyses);
+        ReviewState::new(analyses, TokenMap::new())
+    }
+
+    fn origin_of(state: &ReviewState, tab: Tab, value: &str) -> Option<Origin> {
+        state
+            .groups(&View {
+                tab,
+                category: None,
+                search: "",
+            })
+            .into_iter()
+            .flat_map(|g| g.rows)
+            .find(|r| r.value == value)
+            .map(|r| r.origin)
+    }
+
+    #[test]
+    fn a_term_of_the_list_is_replaced_with_its_origin() {
+        let state = with_terms();
+        assert_eq!(
+            origin_of(&state, Tab::Replaced, "Zafiro Labs"),
+            Some(Origin::Terms)
+        );
+        // Other detections have no origin.
+        assert_eq!(
+            origin_of(&state, Tab::Replaced, "612 345 678"),
+            Some(Origin::None)
+        );
+    }
+
+    #[test]
+    fn a_detection_kept_by_the_list_is_left_as_is_and_needs_no_decision() {
+        let state = with_terms();
+        assert_eq!(names(&state, Tab::ToDecide), Vec::<String>::new());
+        assert_eq!(names(&state, Tab::Left), ["Camino Real"]);
+        assert_eq!(
+            origin_of(&state, Tab::Left, "Camino Real"),
+            Some(Origin::Keep)
+        );
+        // Not an uncertain value: nothing pending, nothing to decide.
+        assert_eq!(state.pending(), 0);
+        assert_eq!(state.decided(), (0, 0));
+        assert_eq!(state.tab_counts(), [0, 2, 1]);
+    }
+
+    #[test]
+    fn list_values_change_like_any_other_for_this_run_only() {
+        let mut state = with_terms();
+        let kept = index_of(&state, "Camino Real");
+        state.act(kept, Action::Replace);
+        assert_eq!(state.tab_of(kept), Tab::Replaced);
+        // Replaced by the user, it no longer says it is in the keep list.
+        assert_eq!(
+            origin_of(&state, Tab::Replaced, "Camino Real"),
+            Some(Origin::None)
+        );
+        state.act(kept, Action::Undo);
+        assert_eq!(state.tab_of(kept), Tab::Left);
+
+        let term = index_of(&state, "Zafiro Labs");
+        state.act(term, Action::Undo);
+        assert_eq!(state.tab_of(term), Tab::Left);
+        assert_eq!(
+            origin_of(&state, Tab::Left, "Zafiro Labs"),
+            Some(Origin::Terms)
+        );
+        state.act(term, Action::Replace);
+        assert_eq!(state.tab_of(term), Tab::Replaced);
     }
 }

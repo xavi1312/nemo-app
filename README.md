@@ -153,6 +153,37 @@ nemo revert --map ~/secret.map --input answer.md      # writes answer.reverted.m
 - The same value keeps its token across runs that share a map.
 - The map can never be inside `--output`.
 
+### Your terms list
+
+No detector knows your own clients, projects or internal codes, nor which
+detections are false alarms for you. Keep them in a plain text file, one per
+line, and pass it with `--terms`:
+
+```text
+# my terms
+person: Ana Zorbaldo
+organization: Proyecto Zafiro
+secret: ZX-ALPHA-7
+keep: Camino Real
+```
+
+```sh
+nemo process --input ./docs --output ./anon --terms ~/nemo-terms.txt
+```
+
+- `<category>: <value>` is always replaced, with the token of its category.
+  Categories: `identity`, `contact`, `financial`, `person`, `organization`,
+  `location`, `health`, `legal`, `secret`, `technical`.
+- `keep: <value>` is never replaced by an automatic detection. A longer
+  detection that contains it (an address around a street name) still is.
+- Matches are whole words, ignoring case, accents, spaces and hyphens
+  (secrets are compared exactly). Lines starting with `#` are comments.
+- A wrong line stops the run with exit code 1, naming the line, never the
+  value. At most 1 MiB and 5,000 terms.
+- The list holds values in clear text: keep it out of `--output`, where it is
+  refused. Inside an input folder it is skipped, not processed. The report
+  only shows counts.
+
 ### Exit codes
 
 | Code | Meaning |

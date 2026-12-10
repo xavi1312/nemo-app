@@ -1068,3 +1068,73 @@ msgstr "Idioma de la interfície: {}"
 #: theme.slint
 msgid "Interface language"
 msgstr "Idioma de la interfície"
+
+#: terms list
+msgid "The terms list cannot be inside the output folder: everything there may end up shared."
+msgstr "La llista de termes no pot estar dins de la carpeta de sortida: tot el que hi ha pot acabar compartit."
+
+#: terms list
+msgid "The terms list cannot be one of the documents, an output, the report or the recovery file."
+msgstr "La llista de termes no pot ser un dels documents, una sortida, l'informe ni l'arxiu de recuperació."
+
+#: terms list
+msgid "The terms list cannot be read. Check that the file exists and that you can open it."
+msgstr "No es pot llegir la llista de termes. Comprova que el fitxer existeix i que el pots obrir."
+
+#: terms list
+msgid "The terms list is not a UTF-8 text file."
+msgstr "La llista de termes no és un fitxer de text UTF-8."
+
+#: terms list
+msgid "The documents were written, but the terms list could not be updated. Check that you can write in its folder."
+msgstr "Els documents s'han escrit, però no s'ha pogut actualitzar la llista de termes. Comprova que pots escriure a la seva carpeta."
+
+#: terms list
+msgid "Your terms list"
+msgstr "La teva llista de termes"
+
+#: terms list
+msgid "optional"
+msgstr "opcional"
+
+#: terms list
+msgid "A text file, one value per line."
+msgstr "Un fitxer de text, un valor per línia."
+
+#: terms list
+msgid "Always protect"
+msgstr "Protegeix sempre"
+
+#: terms list
+msgid "Always leave as is"
+msgstr "Deixa-ho sempre com està"
+
+#: terms list
+msgid "Choose a file or type where to create it"
+msgstr "Tria un fitxer o escriu on crear-lo"
+
+#: terms list
+msgid "Nemo reads this list in every run. It is only changed if you add terms while reviewing."
+msgstr "Nemo llegeix aquesta llista a cada execució. Només canvia si afegeixes termes durant la revisió."
+
+#: terms list
+msgid "This list does not exist yet: it is created at the end, only if you add terms while reviewing."
+msgstr "Aquesta llista encara no existeix: es crea al final, només si afegeixes termes durant la revisió."
+
+#: terms list
+msgid "from your terms list"
+msgstr "de la teva llista de termes"
+
+#: terms list
+msgid "in your keep list"
+msgstr "a la teva llista de conservar"
+
+#: terms list
+msgid "Also add to my terms list"
+msgstr "Afegeix també a la meva llista de termes"
+
+#: save.slint
+msgid "{n} term will be added to your terms list."
+msgid_plural "{n} terms will be added to your terms list."
+msgstr[0] "S'afegirà {n} terme a la teva llista de termes."
+msgstr[1] "S'afegiran {n} termes a la teva llista de termes."

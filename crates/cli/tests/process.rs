@@ -400,6 +400,148 @@ fn a_report_that_would_replace_an_input_is_explained() {
     assert_eq!(s.read("out.report.md"), "original document");
 }
 
+// --- Terms list -------------------------------------------------------------
+
+#[test]
+fn the_terms_list_protects_and_keeps_terms_and_reports_only_counts() {
+    let s = Sandbox::new();
+    s.write(
+        "docs/a.txt",
+        "Proyecto Zafiro con Laura García en Camino Real.".as_bytes(),
+    );
+    s.write(
+        "terms.txt",
+        "# invented\norganization: Proyecto Zafiro\nperson: Quílez Inexistente\nkeep: Camino Real\n"
+            .as_bytes(),
+    );
+    let out = s.nemo(&[
+        "process",
+        "--input",
+        "docs",
+        "--output",
+        "anon",
+        "--terms",
+        "terms.txt",
+    ]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    assert_eq!(
+        s.read("anon/a.md"),
+        "[ORG_01] con [PERSON_01] en Camino Real.\n"
+    );
+    let report = s.read("anon/report.md");
+    assert!(report.contains("- Terms list: used\n"), "{report}");
+    for row in [
+        "| Terms found | 1 |",
+        "| Terms not found | 1 |",
+        "| Replaced by the list | 1 |",
+        "| Left as is by the list | 1 |",
+    ] {
+        assert!(report.contains(row), "missing {row:?} in {report}");
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("Terms list: 1 found, 1 not found, 1 replaced, 1 left as is."),
+        "{stdout}"
+    );
+    let shown = format!("{report}{stdout}{}", stderr(&out));
+    for value in ["Zafiro", "Quílez", "terms.txt"] {
+        assert!(!shown.contains(value), "leaks {value:?}");
+    }
+}
+
+#[test]
+fn without_terms_list_the_report_does_not_mention_it() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Sin datos.");
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    assert!(!s.read("anon/report.md").contains("Terms list"));
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("Terms list"));
+}
+
+#[test]
+fn an_invalid_terms_list_stops_before_writing_and_hides_the_value() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Texto.");
+    s.write(
+        "terms.txt",
+        "person: Ana Zorbaldo\nZorbaldo Quílez\n".as_bytes(),
+    );
+    let out = s.nemo(&[
+        "process",
+        "--input",
+        "docs",
+        "--output",
+        "anon",
+        "--terms",
+        "terms.txt",
+    ]);
+    assert_eq!(code(&out), 1);
+    let err = stderr(&out);
+    assert!(err.contains("line 2"), "{err}");
+    assert!(!err.contains("Zorbaldo"), "{err}");
+    assert!(!s.path("anon").exists());
+}
+
+#[test]
+fn a_terms_list_cannot_be_inside_the_output_or_an_input() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"Texto.");
+    s.write("anon/terms.txt", b"keep: x1\n");
+    let inside = s.nemo(&[
+        "process",
+        "--input",
+        "docs",
+        "--output",
+        "anon",
+        "--force",
+        "--terms",
+        "anon/terms.txt",
+    ]);
+    assert_eq!(code(&inside), 1);
+    assert!(
+        stderr(&inside).contains("inside --output"),
+        "{}",
+        stderr(&inside)
+    );
+    s.write("terms.txt", b"keep: x1\n");
+    let as_input = s.nemo(&[
+        "process",
+        "--input",
+        "terms.txt",
+        "--output",
+        "out",
+        "--terms",
+        "terms.txt",
+    ]);
+    assert_eq!(code(&as_input), 1);
+    assert!(
+        stderr(&as_input).contains("cannot be an input"),
+        "{}",
+        stderr(&as_input)
+    );
+}
+
+#[test]
+fn a_terms_list_inside_an_input_directory_is_not_processed() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", "Ver Proyecto Zafiro.".as_bytes());
+    s.write("docs/terms.txt", b"organization: Proyecto Zafiro\n");
+    let out = s.nemo(&[
+        "process",
+        "--input",
+        "docs",
+        "--output",
+        "anon",
+        "--terms",
+        "docs/terms.txt",
+    ]);
+    assert_eq!(code(&out), 0, "stderr: {}", stderr(&out));
+    assert_eq!(s.read("anon/a.md"), "Ver [ORG_01].\n");
+    assert!(!s.path("anon/terms.md").exists());
+    assert!(!s.read("anon/report.md").contains("terms.txt"));
+}
+
 // --- NER activation ---------------------------------------------------------
 
 /// Writes an installed model with a valid manifest whose files are not a

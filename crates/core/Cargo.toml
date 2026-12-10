@@ -19,6 +19,9 @@ ner = ["dep:ort", "dep:tokenizers", "dep:tract-onnx"]
 ocr = ["dep:tract-onnx", "dep:image", "dep:tiff", "dep:hayro"]
 
 [dependencies]
+# Matches the thousands of terms of a terms list in one pass. Pure Rust, and
+# already a dependency of `regex`.
+aho-corasick = "1.1.5"
 age = "0.12.1"
 calamine = "0.38.0"
 csv = "1.4.0"

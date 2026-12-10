@@ -362,6 +362,7 @@ fn a_cancel_during_detection_stops_the_run_and_writes_nothing() {
     let result = run(
         &plan,
         &d,
+        None,
         &mut TokenMap::new(),
         &extract_file,
         &CancellationToken::new(),
@@ -381,6 +382,7 @@ fn an_inference_failure_fails_only_that_file() {
     let report = run(
         &plan,
         &d,
+        None,
         &mut TokenMap::new(),
         &extract_file,
         &CancellationToken::new(),

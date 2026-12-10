@@ -16,6 +16,7 @@ use crate::extract::{ExtractError, Extracted, Format, IMAGE_EXTENSIONS, IMAGE_WI
 use crate::plan::{Plan, PlannedFile};
 use crate::progress::{CancellationToken, ProgressEvent, ProgressSink};
 use crate::substitute::{Analysis, TokenMap, analyze_text, apply, token_kind};
+use crate::terms::{TermList, TermStats, TermTally, is_kept};
 
 /// Characters of context shown on each side of an uncertain hit.
 const CONTEXT_CHARS: usize = 30;
@@ -39,6 +40,8 @@ pub struct Report {
     pub files: Vec<FileReport>,
     /// Distinct entities replaced in this run, per category.
     pub distinct: BTreeMap<Category, usize>,
+    /// What the terms list did, when one was used.
+    pub terms: Option<TermStats>,
 }
 
 impl Report {
@@ -85,7 +88,8 @@ pub struct FileReport {
     pub status: FileStatus,
     /// Replacements per category.
     pub counts: BTreeMap<Category, usize>,
-    /// Detections left in the text for the user to review.
+    /// Detections left in the text for the user to review. Detections left
+    /// as is because of the terms list are not listed.
     pub uncertain: Vec<UncertainItem>,
     /// Output path this file would have had without a name collision.
     pub renamed_from: Option<PathBuf>,
@@ -258,10 +262,12 @@ pub fn set_ready_analyses(
 }
 
 /// Processes every file of `plan` in order, sharing `map` so tokens stay
-/// coherent across files.
+/// coherent across files. `terms`, when given, is applied to each file
+/// between detection and replacement (see [`TermList`]).
 pub fn run(
     plan: &Plan,
     detector: &Detector,
+    terms: Option<&TermList>,
     map: &mut TokenMap,
     extractor: &Extractor<'_>,
     cancel: &CancellationToken,
@@ -270,6 +276,7 @@ pub fn run(
     let total = plan.files.len();
     let mut files = Vec::with_capacity(total);
     let mut used_tokens: BTreeSet<String> = BTreeSet::new();
+    let mut tally = terms.map(TermList::empty_tally);
     for (index, planned) in plan.files.iter().enumerate() {
         if cancel.is_cancelled() {
             return Err(RunError::Cancelled);
@@ -279,12 +286,19 @@ pub fn run(
             total,
             path: planned.relative_input.clone(),
         });
-        let analysis = analyze_file(index, planned, detector, extractor, cancel, progress)?;
+        let mut analysis = analyze_file(index, planned, detector, extractor, cancel, progress)?;
+        if let (Some(list), Some(tally), Analyzed::Ready { analysis, .. }) =
+            (terms, tally.as_mut(), &mut analysis.outcome)
+        {
+            tally.merge(list.apply_one(analysis));
+        }
         let file = apply_file(planned, analysis, map, &mut used_tokens);
         emit_finished(progress, planned, &file);
         files.push(file);
     }
-    Ok(finish_report(files, &used_tokens, map))
+    let mut report = finish_report(files, &used_tokens, map);
+    report.terms = tally.map(|t: TermTally| t.stats());
+    Ok(report)
 }
 
 /// First phase of a run: extracts and analyzes every planned file without
@@ -328,7 +342,7 @@ pub fn analyze_plan(
                 let hits = resolve_overlaps(&analysis.text, analysis.hits.clone());
                 let uncertain = hits
                     .iter()
-                    .filter(|h| h.confidence == Confidence::Low)
+                    .filter(|h| h.confidence == Confidence::Low && !is_kept(h))
                     .count();
                 progress.event(ProgressEvent::FileFinished {
                     path: planned.relative_input.clone(),
@@ -406,6 +420,7 @@ fn finish_report(files: Vec<FileReport>, used_tokens: &BTreeSet<String>, map: &T
         version: env!("CARGO_PKG_VERSION"),
         files,
         distinct,
+        terms: None,
     }
 }
 
@@ -587,7 +602,7 @@ fn uncertain_items(analysis: &Analysis, map: &mut TokenMap) -> Vec<UncertainItem
     let text = analysis.text.as_str();
     let hits = resolve_overlaps(text, analysis.hits.clone());
     hits.iter()
-        .filter(|h| h.confidence == Confidence::Low)
+        .filter(|h| h.confidence == Confidence::Low && !is_kept(h))
         .map(|hit| {
             let (line, column) = line_column(text, hit.start);
             UncertainItem {
