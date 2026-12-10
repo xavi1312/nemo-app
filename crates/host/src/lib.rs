@@ -1,6 +1,6 @@
 //! OS-facing helpers shared by the Nemo binaries (the CLI and the GUI):
 //! PDF extraction in an isolated process, the Markdown report, the NER and OCR
-//! model location and loading, the map lock and the clock.
+//! model location and loading, the map lock, reverting and the clock.
 //!
 //! This crate never opens network connections, except the `net` module and the
 //! model downloads of `models`, which exist only with the `updater` feature, and
@@ -21,6 +21,7 @@ pub mod net;
 pub mod ocr;
 pub mod package;
 pub mod report;
+pub mod revert;
 pub mod worker;
 
 pub use clock::utc_now;
