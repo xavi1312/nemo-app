@@ -219,14 +219,26 @@ export component PrepareScreen inherits Rectangle {
                             }
                         }
                         if !AppState.pseudonymize: Text {
-                            text: @tr("Tokens live only in memory and are discarded at the end. The text cannot be reverted.");
+                            text: @tr("The codes are not kept anywhere: the original data cannot be recovered afterwards.");
                             font-size: 13px;
                             color: Theme.muted;
                             wrap: word-wrap;
                         }
                         if AppState.pseudonymize: VerticalLayout {
                             spacing: 8px;
-                            Text { text: @tr("Encrypted map"); font-size: 13px; font-weight: 500; }
+                            Text {
+                                text: @tr("Each piece of data gets a code. Later you can put the original data back, for example into the answer of the AI.");
+                                font-size: 13px;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                            Text { text: @tr("Recovery file"); font-size: 13px; font-weight: 500; }
+                            Text {
+                                text: @tr("It keeps which code stands for each original piece of data, protected with a password.");
+                                font-size: 12px;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
                             HorizontalLayout {
                                 spacing: 8px;
                                 LineEdit {
@@ -236,7 +248,7 @@ export component PrepareScreen inherits Rectangle {
                                 }
                                 NemoButton { text: @tr("Choose…"); enabled: !AppState.busy; clicked => { AppState.choose-map(); } }
                             }
-                            Text { text: @tr("Map password"); font-size: 13px; font-weight: 500; }
+                            Text { text: @tr("Recovery file password"); font-size: 13px; font-weight: 500; }
                             LineEdit {
                                 input-type: password;
                                 text <=> AppState.map-password;
@@ -244,9 +256,9 @@ export component PrepareScreen inherits Rectangle {
                                 edited => { AppState.options-changed(); }
                             }
                             Text {
-                                text: AppState.map-path == "" ? @tr("Keep the map outside the output folder.")
-                                    : AppState.map-exists ? @tr("Existing map: it is unlocked before analyzing and extended.")
-                                    : @tr("New map: it is created with this password. Without it the outputs cannot be reverted.");
+                                text: AppState.map-path == "" ? @tr("Keep it outside the output folder. You will need it, with its password, to recover the original data. If you lose either, the data cannot be recovered.")
+                                    : AppState.map-exists ? @tr("This recovery file already exists: Nemo opens it with its password and adds the new data, so the same person keeps the same code.")
+                                    : @tr("A new recovery file is created with this password. Write the password down: without it the original data cannot be recovered.");
                                 font-size: 12px;
                                 color: Theme.muted;
                                 wrap: word-wrap;
@@ -297,7 +309,7 @@ export component PrepareScreen inherits Rectangle {
                     progress: AppState.progress-total == 0 ? 0 : AppState.progress-index / AppState.progress-total;
                 }
                 Text {
-                    text: AppState.error != "" ? AppState.error
+                    text: AppState.error != "" ? AppState.problem-text()
                         : AppState.busy ? @tr("Analyzing {} of {} · {}", AppState.progress-index, AppState.progress-total, AppState.progress-path)
                         : @tr("Nothing is written until you apply.");
                     color: AppState.error != "" ? #B42318 : Theme.muted;

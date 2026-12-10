@@ -19,6 +19,7 @@ use nemo_host::{Header, MapTarget, NerState};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::platform;
+use crate::problem::{Problem, code};
 use crate::review::{CATEGORIES, ReviewState};
 use crate::{AppState, AppWindow, CategoryChip, FileRow, InputRow, Notice, ValueGroup, ValueRow};
 
@@ -209,7 +210,7 @@ fn install_with(window: &AppWindow, session: Shared) {
         drop(session);
         reset_manual(&ui, s);
         let state = ui.global::<AppState>();
-        state.set_error(SharedString::new());
+        clear_problem(&state);
         state.set_step(0);
     });
     on!(on_apply, |ui, s| {
@@ -233,7 +234,7 @@ fn install_with(window: &AppWindow, session: Shared) {
         *lock(s) = Session::default();
         let state = ui.global::<AppState>();
         state.set_map_password(SharedString::new());
-        state.set_error(SharedString::new());
+        clear_problem(&state);
         state.set_step(0);
         refresh_inputs(&ui, s);
     });
@@ -266,17 +267,34 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 fn open_path(ui: &AppWindow, path: &Path) {
     let state = ui.global::<AppState>();
     match platform::open(path) {
-        Ok(()) => state.set_error(SharedString::new()),
-        Err(err) => state.set_error(format!("cannot open {}: {err}", display(path)).into()),
+        Ok(()) => clear_problem(&state),
+        Err(err) => show_problem(
+            &state,
+            &format!("cannot open {}: {err}", display(path)).into(),
+        ),
     }
+}
+
+/// Shows `problem` wherever the current screen shows errors.
+pub(crate) fn show_problem(state: &AppState<'_>, problem: &Problem) {
+    state.set_error_code(problem.code);
+    state.set_error(problem.detail.clone().into());
+}
+
+pub(crate) fn clear_problem(state: &AppState<'_>) {
+    state.set_error_code(code::OTHER);
+    state.set_error(SharedString::new());
 }
 
 /// Runs `work` on a worker thread's behalf, turning a panic into an error
 /// message so the window never stays busy. The panic payload is not shown:
 /// it could quote the text being processed.
-fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
-        .unwrap_or_else(|_| Err("internal error: the operation stopped unexpectedly".to_owned()))
+pub(crate) fn guarded<T>(work: impl FnOnce() -> Result<T, Problem>) -> Result<T, Problem> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| {
+        Err(Problem::from(
+            "internal error: the operation stopped unexpectedly",
+        ))
+    })
 }
 
 fn with_review(session: &Shared, f: impl FnOnce(&mut ReviewState)) {
@@ -415,7 +433,7 @@ fn refresh_options(ui: &AppWindow, session: &Shared) {
         && (!state.get_pseudonymize()
             || (!map.trim().is_empty() && !state.get_map_password().is_empty()));
     state.set_can_analyze(ready);
-    state.set_error(SharedString::new());
+    clear_problem(&state);
 }
 
 /// Forwards progress to the UI: relative paths and counts only.
@@ -459,7 +477,7 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
     };
     guard.cancel = Some(cancel.clone());
     drop(guard);
-    state.set_error(SharedString::new());
+    clear_problem(&state);
     state.set_progress_index(0);
     state.set_progress_total(0);
     state.set_progress_path(SharedString::new());
@@ -489,7 +507,7 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
                     refresh_review(&ui, &session);
                     state.set_step(1);
                 }
-                Err(message) => state.set_error(message.into()),
+                Err(problem) => show_problem(&state, &problem),
             }
         });
     });
@@ -501,17 +519,18 @@ fn analyze(
     request: AnalyzeRequest,
     cancel: &CancellationToken,
     progress: &dyn ProgressSink,
-) -> Result<Analyzed, String> {
+) -> Result<Analyzed, Problem> {
     let base = platform::common_base(&request.inputs)
-        .ok_or_else(|| "the inputs have no common folder".to_owned())?;
+        .ok_or_else(|| Problem::from("the inputs have no common folder"))?;
     let plan = plan(&request.inputs, &request.output, &base, false).map_err(plan_message)?;
     let mut detector = Detector::new().map_err(|e| e.to_string())?;
     let ner = nemo_host::attach(&mut detector, !request.use_ner, &plan, false)
         .map_err(|e| e.to_string())?;
     let (map_target, map) = match request.map {
         Some((path, password)) => {
-            let pending = nemo_host::prepare_map(&path, &base, &plan).map_err(|e| e.to_string())?;
-            let (target, map) = pending.open(password).map_err(|e| e.to_string())?;
+            let pending =
+                nemo_host::prepare_map(&path, &base, &plan).map_err(|e| Problem::from(&e))?;
+            let (target, map) = pending.open(password).map_err(|e| Problem::from(&e))?;
             (Some(target), map)
         }
         None => (None, TokenMap::new()),
@@ -524,8 +543,8 @@ fn analyze(
         progress,
     ) {
         Ok(files) => files,
-        Err(RunError::Cancelled) => return Err("cancelled".to_owned()),
-        Err(err) => return Err(err.to_string()),
+        Err(RunError::Cancelled) => return Err("cancelled".into()),
+        Err(err) => return Err(err.to_string().into()),
     };
     Ok(Analyzed {
         inputs: request.inputs,
@@ -702,7 +721,7 @@ fn start_apply(ui: &AppWindow, session: &Shared) {
     drop(guard);
     reset_manual(ui, session);
     let state = ui.global::<AppState>();
-    state.set_error(SharedString::new());
+    clear_problem(&state);
     state.set_busy(true);
     // The review leaves memory here: only the analyses with the decisions
     // applied go on, and they are dropped once written.
@@ -721,8 +740,8 @@ fn start_apply(ui: &AppWindow, session: &Shared) {
                     state.set_map_password(SharedString::new());
                     state.set_step(2);
                 }
-                Err(message) => {
-                    state.set_error(message.into());
+                Err(problem) => {
+                    show_problem(&state, &problem);
                     state.set_step(0);
                 }
             }
@@ -735,7 +754,7 @@ fn write(
     analyzed: Analyzed,
     analyses: Vec<nemo_core::Analysis>,
     progress: &dyn ProgressSink,
-) -> Result<(Report, Written), String> {
+) -> Result<(Report, Written), Problem> {
     let Analyzed {
         inputs,
         plan,
@@ -814,15 +833,17 @@ fn output_may_be_dirty(plan: &Plan) -> bool {
 fn written_or_error<T>(
     applied: Result<T, String>,
     saved: Result<(), impl std::fmt::Display>,
-) -> Result<T, String> {
+) -> Result<T, Problem> {
     match (applied, saved) {
         (Ok(report), Ok(())) => Ok(report),
-        (Ok(_), Err(err)) => Err(format!(
-            "the outputs were written but the map could not be saved: {err}"
+        (Ok(_), Err(err)) => Err(Problem::new(
+            code::RECOVERY_NOT_SAVED,
+            format!("the outputs were written but the map could not be saved: {err}"),
         )),
-        (Err(message), Ok(())) => Err(message),
-        (Err(message), Err(err)) => Err(format!(
-            "{message}; the map could not be saved either: {err}"
+        (Err(message), Ok(())) => Err(message.into()),
+        (Err(message), Err(err)) => Err(Problem::new(
+            code::RECOVERY_NOT_SAVED,
+            format!("{message}; the map could not be saved either: {err}"),
         )),
     }
 }
@@ -985,15 +1006,21 @@ mod tests {
         assert_eq!(written_or_error(Ok(1), ok), Ok(1));
         assert_eq!(
             written_or_error(Ok(1), Err("disk full")),
-            Err("the outputs were written but the map could not be saved: disk full".to_owned())
+            Err(Problem::new(
+                code::RECOVERY_NOT_SAVED,
+                "the outputs were written but the map could not be saved: disk full"
+            ))
         );
         assert_eq!(
             written_or_error::<i32>(Err("write failed".to_owned()), ok),
-            Err("write failed".to_owned())
+            Err(Problem::from("write failed"))
         );
         assert_eq!(
             written_or_error::<i32>(Err("write failed".to_owned()), Err("disk full")),
-            Err("write failed; the map could not be saved either: disk full".to_owned())
+            Err(Problem::new(
+                code::RECOVERY_NOT_SAVED,
+                "write failed; the map could not be saved either: disk full"
+            ))
         );
     }
 
@@ -1031,7 +1058,7 @@ mod tests {
             .err()
             .unwrap();
         std::fs::remove_dir_all(&output).unwrap();
-        assert!(err.contains("empty or new folder"), "{err}");
+        assert!(err.detail.contains("empty or new folder"), "{err:?}");
     }
 }
 

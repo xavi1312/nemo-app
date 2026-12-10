@@ -64,6 +64,22 @@ export global AppState {
     in-out property <int> step;
     // An error to show; English text from the core, never a detected value.
     in property <string> error;
+    // A known problem worded by problem-text(); 0 shows `error` as it is.
+    // Keep in step with crates/gui/src/problem.rs.
+    in property <int> error-code;
+    public pure function problem-text() -> string {
+        error-code == 1 ? @tr("The recovery file cannot be inside the output folder: everything there may end up shared.")
+        : error-code == 2 ? @tr("The recovery file cannot be one of the documents, an output or the report.")
+        : error-code == 3 ? @tr("The recovery file is being used by another Nemo window or command. If none is open, delete the file ending in .lock next to it.")
+        : error-code == 4 ? @tr("The recovery file was created or deleted by another program meanwhile. Try again.")
+        : error-code == 5 ? @tr("The password does not match this recovery file.")
+        : error-code == 6 ? @tr("The recovery file was not found.")
+        : error-code == 7 ? @tr("This file is damaged or is not a Nemo recovery file.")
+        : error-code == 8 ? @tr("This recovery file was made with a newer version of Nemo. Update Nemo to use it.")
+        : error-code == 9 ? @tr("The recovery file cannot be read or saved. Check that you can write in its folder.")
+        : error-code == 10 ? @tr("The documents were written, but the recovery file could not be saved. Without it the original data cannot be recovered.")
+        : error
+    }
 
     // Category names, in the order the Rust side numbers them.
     out property <[string]> category-names: [

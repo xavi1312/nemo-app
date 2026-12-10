@@ -9,6 +9,7 @@
 
 mod controller;
 mod platform;
+mod problem;
 mod review;
 
 use std::path::Path;
