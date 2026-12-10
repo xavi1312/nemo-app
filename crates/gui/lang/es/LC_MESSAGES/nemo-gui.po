@@ -558,26 +558,10 @@ msgid "Clear search"
 msgstr "Borrar búsqueda"
 
 #: review.slint
-msgid "All categories"
-msgstr "Todas las categorías"
-
-#: review.slint
-msgid "Original"
-msgstr "Original"
-
-#: review.slint
 msgid "in {n} file"
 msgid_plural "in {n} files"
 msgstr[0] "en {n} fichero"
 msgstr[1] "en {n} ficheros"
-
-#: review.slint
-msgid "Replaced as"
-msgstr "Sustituido por"
-
-#: review.slint
-msgid "Replace"
-msgstr "Sustituir"
 
 #: review.slint
 msgid "Leave as is"
@@ -586,18 +570,6 @@ msgstr "Dejar como está"
 #: review.slint
 msgid "Undo"
 msgstr "Deshacer"
-
-#: review.slint
-msgid "Replace all"
-msgstr "Sustituir todos"
-
-#: review.slint
-msgid "Leave all"
-msgstr "Dejar todos como están"
-
-#: review.slint
-msgid "Undo all"
-msgstr "Deshacer todo"
 
 #: review.slint
 msgid "Search: name or example (DNI, IBAN…)"
@@ -658,114 +630,196 @@ msgid "Add as {}"
 msgstr "Añadir como {}"
 
 #: review.slint
-msgid "Nemo is sure about everything"
-msgstr "Nemo está seguro de todo"
-
-#: review.slint
-msgid "Nemo is unsure about {n} value"
-msgid_plural "Nemo is unsure about {n} values"
-msgstr[0] "Nemo tiene dudas sobre {n} valor"
-msgstr[1] "Nemo tiene dudas sobre {n} valores"
-
-#: review.slint
-msgid "Check what will be replaced in the next tab."
-msgstr "Revisa qué se sustituirá en la siguiente pestaña."
-
-#: review.slint
-msgid "Decide those first. The other {} are already replaced; you can check them in the next tab."
-msgstr "Decide primero esos. Los otros {} ya están sustituidos; puedes revisarlos en la siguiente pestaña."
-
-#: review.slint
-msgid "{} of {} decided"
-msgstr "{} de {} decididos"
-
-#: review.slint
-msgid "To decide"
-msgstr "Por decidir"
-
-#: review.slint
-msgid "Will be replaced"
-msgstr "Se sustituirán"
-
-#: review.slint
-msgid "Left as is"
-msgstr "Se quedan como están"
-
-#: review.slint
-msgid "Search values"
-msgstr "Buscar valores"
-
-#: review.slint
-msgid "No values match the filter."
-msgstr "Ningún valor coincide con el filtro."
-
-#: review.slint
-msgid "Nothing left to decide."
-msgstr "No queda nada por decidir."
-
-#: review.slint
-msgid "No value will be replaced."
-msgstr "Ningún valor se sustituirá."
-
-#: review.slint
-msgid "No value is left as it is."
-msgstr "Ningún valor se queda como está."
-
-#: review.slint
-msgid "↑ ↓ move"
-msgstr "↑ ↓ moverse"
-
-#: review.slint
-msgid "R replace"
-msgstr "R sustituir"
-
-#: review.slint
-msgid "L leave"
-msgstr "L dejar"
-
-#: review.slint
-msgid "/ search"
-msgstr "/ buscar"
-
-#: review.slint
-msgid "{} of {}"
-msgstr "{} de {}"
-
-#: review.slint
-msgid "Previous occurrence"
-msgstr "Aparición anterior"
-
-#: review.slint
-msgid "Next occurrence"
-msgstr "Aparición siguiente"
-
-#: review.slint
 msgid "Word, Excel, PDF and images are not text: this is the text Nemo read from the file, without changes."
 msgstr "Word, Excel, PDF e imágenes no son texto: este es el texto que Nemo ha leído del fichero, sin cambios."
-
-#: review.slint
-msgid "Underlined: uncertain, not replaced"
-msgstr "Subrayado: dudoso, no se sustituye"
-
-#: review.slint
-msgid "Add a value by hand…"
-msgstr "Añadir un valor a mano…"
-
-#: review.slint
-msgid "Select the text to add in the preview."
-msgstr "Selecciona en la vista previa el texto que quieres añadir."
-
-#: review.slint
-msgid "{n} uncertain value left as it is"
-msgid_plural "{n} uncertain values left as they are"
-msgstr[0] "{n} dudosa se queda como está"
-msgstr[1] "{n} dudosas se quedan como están"
 
 #: review.slint
 msgid "{n} discarded"
 msgid_plural "{n} discarded"
 msgstr[0] "{n} descartada"
 msgstr[1] "{n} descartadas"
+
+#: review.slint
+msgid "Always hide it (add to my terms list)"
+msgstr "Ocultarlo siempre (añadir a mi lista de términos)"
+
+#: review.slint
+msgid "Click any value to see what it covers or to stop hiding it. Select text in “Your document” to hide something Nemo missed."
+msgstr "Haz clic en cualquier dato para ver qué cubre o para dejar de ocultarlo. Selecciona texto en «Tu documento» para ocultar algo que Nemo no haya detectado."
+
+#: review.slint
+msgid "Document reviewed"
+msgstr "Documento revisado"
+
+#: review.slint
+msgid "Doubt {} of {} in this document: “{}”"
+msgstr "Duda {} de {} en este documento: «{}»"
+
+#: review.slint
+msgid "Doubt · {}"
+msgstr "Duda · {}"
+
+#: review.slint
+msgid "Doubts come to you one by one. If you see something Nemo missed, select it in “Your document” and choose what it is."
+msgstr "Las dudas te llegan una a una. Si ves algo que Nemo no ha detectado, selecciónalo en «Tu documento» y elige de qué se trata."
+
+#: review.slint
+msgid "Every document is reviewed."
+msgstr "Se han revisado todos los documentos."
+
+#: review.slint
+msgid "Go to next →"
+msgstr "Ir al siguiente →"
+
+#: review.slint
+msgid "Hide"
+msgstr "Ocultar"
+
+#: review.slint
+msgid "Hide “{}”?"
+msgstr "¿Ocultar «{}»?"
+
+#: review.slint
+msgid "It will also be added to your terms list."
+msgstr "También se añadirá a tu lista de términos."
+
+#: review.slint
+msgid "Leave"
+msgstr "Dejar"
+
+#: review.slint
+msgid "Next: {}"
+msgstr "Siguiente: {}"
+
+#: review.slint
+msgid "No doubts in this document"
+msgstr "No hay dudas en este documento"
+
+#: review.slint
+msgid "Nothing to decide here."
+msgstr "Aquí no hay nada que decidir."
+
+#: review.slint
+msgid "Skip"
+msgstr "Saltar"
+
+#: review.slint
+msgid "This document has no doubts."
+msgstr "Este documento no tiene dudas."
+
+#: review.slint
+msgid "This document is ready."
+msgstr "Este documento está listo."
+
+#: review.slint
+msgid "WHAT THE AI WILL SEE"
+msgstr "LO QUE VERÁ LA IA"
+
+#: review.slint
+msgid "YOUR DOCUMENT"
+msgstr "TU DOCUMENTO"
+
+#: review.slint
+msgid "You hid “{}”"
+msgstr "Has ocultado «{}»"
+
+#: review.slint
+msgid "Your review"
+msgstr "Tu revisión"
+
+#: review.slint
+msgid "added by you"
+msgstr "añadido por ti"
+
+#: review.slint
+msgid "as"
+msgstr "como"
+
+#: review.slint
+msgid "hide"
+msgstr "ocultar"
+
+#: review.slint
+msgid "in {n} document"
+msgid_plural "in {n} documents"
+msgstr[0] "de {n} documento"
+msgstr[1] "de {n} documentos"
+
+#: review.slint
+msgid "in {n} other document"
+msgid_plural "in {n} other documents"
+msgstr[0] "en {n} otro documento"
+msgstr[1] "en {n} otros documentos"
+
+#: review.slint
+msgid "in {n} place"
+msgid_plural "in {n} places"
+msgstr[0] "en {n} sitio"
+msgstr[1] "en {n} sitios"
+
+#: review.slint
+msgid "leave"
+msgstr "dejar"
+
+#: review.slint
+msgid "skip"
+msgstr "saltar"
+
+#: review.slint
+msgid "then, {n} more"
+msgid_plural "then, {n} more"
+msgstr[0] "después, {n} más"
+msgstr[1] "después, {n} más"
+
+#: review.slint
+msgid "with {n} doubt"
+msgid_plural "with {n} doubts"
+msgstr[0] "con {n} duda"
+msgstr[1] "con {n} dudas"
+
+#: review.slint
+msgid "{n} doubt"
+msgid_plural "{n} doubts"
+msgstr[0] "{n} duda"
+msgstr[1] "{n} dudas"
+
+#: review.slint
+msgid "{n} doubt undecided · it will stay as it is"
+msgid_plural "{n} doubts undecided · they will stay as they are"
+msgstr[0] "{n} duda sin decidir · se quedará como está"
+msgstr[1] "{n} dudas sin decidir · se quedarán como están"
+
+#: review.slint
+msgid "{n} left"
+msgid_plural "{n} left"
+msgstr[0] "{n} queda"
+msgstr[1] "{n} quedan"
+
+#: review.slint
+msgid "{n} value is already hidden without you doing anything."
+msgid_plural "{n} values are already hidden without you doing anything."
+msgstr[0] "{n} dato ya se oculta sin que hagas nada."
+msgstr[1] "{n} datos ya se ocultan sin que hagas nada."
+
+#: review.slint
+msgid "{} of {} doubts"
+msgstr "{} de {} dudas"
+
+#: review.slint
+msgid "“{}” is hidden"
+msgstr "«{}» está oculto"
+
+#: review.slint
+msgid "“{}” stays as it is"
+msgstr "«{}» se queda como está"
+
+#: review.slint
+msgid "✓ no doubts"
+msgstr "✓ sin dudas"
+
+#: review.slint
+msgid "✓ reviewed"
+msgstr "✓ revisado"
 
 #: save.slint
 msgid "Where should Nemo save the copies?"
@@ -1032,22 +1086,6 @@ msgid "No model of this kind has been published yet."
 msgstr "Todavía no se ha publicado ningún modelo de este tipo."
 
 #: theme.slint
-msgid "1 · Documents"
-msgstr "1 · Documentos"
-
-#: theme.slint
-msgid "2 · How to protect"
-msgstr "2 · Cómo proteger"
-
-#: theme.slint
-msgid "3 · Review"
-msgstr "3 · Revisar"
-
-#: theme.slint
-msgid "4 · Save"
-msgstr "4 · Guardar"
-
-#: theme.slint
 msgid "Back to protecting documents"
 msgstr "Volver a proteger documentos"
 
@@ -1056,16 +1094,28 @@ msgid "Recover data"
 msgstr "Recuperar datos"
 
 #: theme.slint
-msgid "Models"
-msgstr "Modelos"
-
-#: theme.slint
 msgid "Interface language: {}"
 msgstr "Idioma de la interfaz: {}"
 
 #: theme.slint
 msgid "Interface language"
 msgstr "Idioma de la interfaz"
+
+#: theme.slint
+msgid "Documents"
+msgstr "Documentos"
+
+#: theme.slint
+msgid "How to protect"
+msgstr "Cómo proteger"
+
+#: theme.slint
+msgid "Preferences"
+msgstr "Preferencias"
+
+#: theme.slint
+msgid "Review"
+msgstr "Revisión"
 
 #: terms list
 msgid "The terms list cannot be inside the output folder: everything there may end up shared."
@@ -1126,10 +1176,6 @@ msgstr "de tu lista de términos"
 #: terms list
 msgid "in your keep list"
 msgstr "en tu lista de conservar"
-
-#: terms list
-msgid "Also add to my terms list"
-msgstr "Añadir también a mi lista de términos"
 
 #: save.slint
 msgid "{n} term will be added to your terms list."

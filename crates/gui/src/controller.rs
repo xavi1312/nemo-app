@@ -24,10 +24,13 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use crate::platform;
 use crate::problem::{Problem, code};
 use crate::review::{
-    Action, CATEGORIES, CATEGORY_INFO, ReviewState, Tab, View, is_suggested, original_excerpt,
+    Action, CATEGORIES, CATEGORY_INFO, DoubtState, ReviewState, Word, is_suggested,
     search_categories,
 };
-use crate::{AppState, AppWindow, CategoryChip, FileRow, InputRow, Notice, ValueGroup, ValueRow};
+use crate::{
+    AppState, AppWindow, Datum, DocParagraph, DocWord, DoubtRow, FileRow, InputRow, Notice,
+    ReviewFile,
+};
 
 /// An analyzed run, waiting for review and apply.
 struct Analyzed {
@@ -71,9 +74,23 @@ struct Session {
     /// (SPEC «Revisión»). They live in memory, nowhere else.
     additions: Vec<TermEntry>,
     written: Option<Written>,
-    /// The input file the Original view last read, as it is on disk (`None`
-    /// when it could not be read), so it is read once per file.
-    original: Option<(PathBuf, Option<String>)>,
+    /// The last value added by hand, for the toast and its «Undo».
+    toast: Option<Toast>,
+}
+
+/// What the toast tells about the last value added by hand, and what undoing
+/// it takes back.
+struct Toast {
+    value: String,
+    places: usize,
+    files: usize,
+    code: String,
+    /// The value was also added to the terms list.
+    terms: bool,
+    /// Index of the value in the review.
+    index: usize,
+    /// The terms to add before this one, to restore them on undo.
+    additions: Vec<TermEntry>,
 }
 
 type Shared = Arc<Mutex<Session>>;
@@ -178,56 +195,63 @@ fn install_with(window: &AppWindow, session: Shared) {
     });
 
     // Review.
-    on!(on_filter_changed, |ui, s| {
-        refresh_review(&ui, s);
-    });
-    on!(on_select_value, |ui, s, id| {
-        with_review(s, |review| review.select(index(id)));
-        refresh_review(&ui, s);
-    });
     on!(on_decide, |ui, s, id, action| {
+        // The popover that follows is on «What the AI will see».
+        ui.global::<AppState>().set_datum_pane(1);
         if let Some(action) = Action::from_index(index(action)) {
-            // Acting on a value shows it, and moves on to the next one.
-            with_view(&ui, s, |review, view| {
-                review.select(index(id));
-                review.act_on_selected(view, action);
-            });
+            with_review(s, |review| review.decide(index(id), action));
         }
+        lock(s).toast = None;
         refresh_review(&ui, s);
     });
-    on!(on_decide_selected, |ui, s, action| {
-        if let Some(action) = Action::from_index(index(action)) {
-            with_view(&ui, s, |review, view| review.act_on_selected(view, action));
-        }
+    on!(on_skip, |ui, s| {
+        // The popover that follows is on «What the AI will see».
+        ui.global::<AppState>().set_datum_pane(1);
+        with_review(s, ReviewState::skip);
+        lock(s).toast = None;
         refresh_review(&ui, s);
     });
-    on!(on_move_selection, |ui, s, delta| {
-        with_view(&ui, s, |review, view| {
-            review.move_selection(view, delta as isize)
-        });
+    on!(on_open_file, |ui, s, file| {
+        // The popover that follows is on «What the AI will see».
+        ui.global::<AppState>().set_datum_pane(1);
+        with_review(s, |review| review.open_file(index(file)));
+        lock(s).toast = None;
+        reset_manual(&ui, s);
         refresh_review(&ui, s);
     });
-    on!(on_bulk, |ui, s, category, action| {
-        if let Some(action) = Action::from_index(index(action)) {
-            with_view(&ui, s, |review, view| {
-                review.bulk(view, index(category), action)
-            });
-        }
+    on!(on_next_file_clicked, |ui, s| {
+        // The popover that follows is on «What the AI will see».
+        ui.global::<AppState>().set_datum_pane(1);
+        with_review(s, ReviewState::next_file);
+        lock(s).toast = None;
+        reset_manual(&ui, s);
         refresh_review(&ui, s);
     });
-    on!(on_previous_occurrence, |ui, s| {
-        with_review(s, |review| review.step_occurrence(-1));
+    on!(on_focus_doubt, |ui, s, id| {
+        // The popover that follows is on «What the AI will see».
+        ui.global::<AppState>().set_datum_pane(1);
+        with_review(s, |review| review.open_datum(index(id), 0));
+        reset_manual(&ui, s);
         refresh_review(&ui, s);
     });
-    on!(on_next_occurrence, |ui, s| {
-        with_review(s, |review| review.step_occurrence(1));
+    on!(on_open_datum, |ui, s, id, start| {
+        with_review(s, |review| review.open_datum(index(id), index(start)));
+        reset_manual(&ui, s);
         refresh_review(&ui, s);
     });
-    on!(on_selection_changed, |ui, s, anchor, cursor| {
+    on!(on_close_popover, |ui, s| {
+        with_review(s, ReviewState::close_popover);
+        reset_manual(&ui, s);
+        refresh_review(&ui, s);
+    });
+    on!(on_selection_changed, |ui, s, from, to| {
         let mut session = lock(s);
-        let selection = session.review.as_ref().and_then(|review| {
-            let preview = review.preview()?;
-            review.selection(&preview, index(anchor), index(cursor))
+        let selection = session.review.as_mut().and_then(|review| {
+            let document = review.document()?;
+            let selected = review.selection(&document, index(from), index(to))?;
+            // A selection replaces the popover of a value.
+            review.close_popover();
+            Some(selected)
         });
         let state = ui.global::<AppState>();
         state.set_add_selection(selection.clone().unwrap_or_default().into());
@@ -239,6 +263,7 @@ fn install_with(window: &AppWindow, session: Shared) {
         if selection.is_some() {
             find_manual(&ui, s, index(state.get_add_category()));
         }
+        refresh_review(&ui, s);
     });
     on!(on_prepare_add, |ui, s, category| {
         ui.global::<AppState>().set_add_category(category);
@@ -257,12 +282,17 @@ fn install_with(window: &AppWindow, session: Shared) {
         reset_manual(&ui, s);
         refresh_review(&ui, s);
     });
+    on!(on_undo_add, |ui, s| {
+        undo_manual(s);
+        refresh_review(&ui, s);
+    });
     // Back from the review to «How to protect»: the analysis is dropped.
     on!(on_back, |ui, s| {
         let mut session = lock(s);
         session.review = None;
         session.analyzed = None;
         session.additions.clear();
+        session.toast = None;
         drop(session);
         reset_manual(&ui, s);
         let state = ui.global::<AppState>();
@@ -364,21 +394,6 @@ pub(crate) fn guarded_with<T, E>(
     work: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, E> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| Err(panicked()))
-}
-
-/// Runs `f` on the review with what the list shows now: the tab, the
-/// category filter and the search.
-fn with_view(ui: &AppWindow, session: &Shared, f: impl FnOnce(&mut ReviewState, &View<'_>)) {
-    let state = ui.global::<AppState>();
-    let search = state.get_search();
-    let view = View {
-        tab: Tab::from_index(index(state.get_tab())),
-        category: usize::try_from(state.get_category_filter()).ok(),
-        search: search.as_str(),
-    };
-    if let Some(review) = lock(session).review.as_mut() {
-        f(review, &view);
-    }
 }
 
 fn with_review(session: &Shared, f: impl FnOnce(&mut ReviewState)) {
@@ -658,16 +673,8 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
                 Ok((analyzed, review)) => {
                     guard.analyzed = Some(analyzed);
                     guard.review = Some(review);
-                    guard.original = None;
+                    guard.toast = None;
                     drop(guard);
-                    state.set_category_filter(-1);
-                    state.set_search(SharedString::new());
-                    // Start with what needs a decision, if anything.
-                    let uncertain = lock(&session)
-                        .review
-                        .as_ref()
-                        .is_some_and(|r| r.tab_counts()[0] > 0);
-                    state.set_tab(if uncertain { 0 } else { 1 });
                     reset_manual(&ui, &session);
                     refresh_review(&ui, &session);
                     state.set_step(2);
@@ -879,147 +886,169 @@ fn plan_message(err: PlanError) -> String {
     }
 }
 
+/// A word of a pane for the interface.
+fn doc_word(word: Word) -> DocWord {
+    DocWord {
+        text: word.text.into(),
+        kind: count(word.kind.index()),
+        category: count(word.category),
+        value: word.value.map_or(-1, count),
+        start: count(word.start),
+        end: count(word.end),
+        span_start: count(word.span_start),
+        index: count(word.index),
+        space: word.space,
+        current: word.current,
+        anchor: word.anchor,
+        code: word.code,
+    }
+}
+
+fn doc_paragraphs(paragraphs: Vec<Vec<Word>>) -> ModelRc<DocParagraph> {
+    model(
+        paragraphs
+            .into_iter()
+            .map(|words| DocParagraph {
+                words: model(words.into_iter().map(doc_word).collect()),
+            })
+            .collect(),
+    )
+}
+
+/// Fills the review screen from the state of the review: the files with
+/// their doubts, the guide, the two texts, the popover and the toast.
 fn refresh_review(ui: &AppWindow, session: &Shared) {
     let state = ui.global::<AppState>();
-    let mut guard = lock(session);
-    let Some(review) = guard.review.as_mut() else {
+    let guard = lock(session);
+    let (Some(review), Some(analyzed)) = (guard.review.as_ref(), guard.analyzed.as_ref()) else {
         return;
     };
-    let tab = Tab::from_index(index(state.get_tab()));
-    // The category filter only offers categories with values in the tab.
-    let in_tab = review.category_counts(tab);
-    let mut filter = usize::try_from(state.get_category_filter()).ok();
-    if filter.is_some_and(|c| !in_tab.iter().any(|(id, _)| *id == c)) {
-        filter = None;
-        state.set_category_filter(-1);
-    }
-    let search = state.get_search();
-    let view = View {
-        tab,
-        category: filter,
-        search: search.as_str(),
-    };
-    review.sync_selection(&view);
-    let Some(review) = guard.review.as_ref() else {
-        return;
-    };
-    let groups: Vec<ValueGroup> = review
-        .groups(&view)
+    let ready = nemo_core::ready_indices(&analyzed.files);
+    let files: Vec<ReviewFile> = review
+        .files()
         .into_iter()
-        .map(|group| ValueGroup {
-            category: count(group.category),
-            count: count(group.rows.len()),
-            values: model(
-                group
-                    .rows
+        .map(|file| ReviewFile {
+            analysis: count(file.analysis),
+            name: ready
+                .get(file.analysis)
+                .and_then(|&i| analyzed.files.get(i))
+                .map(|f| slashed(&f.input))
+                .unwrap_or_default()
+                .into(),
+            pending: count(file.pending),
+            total: count(file.total),
+            active: file.active,
+            rows: model(
+                file.rows
                     .into_iter()
-                    .map(|row| ValueRow {
-                        id: count(row.id),
-                        value: row.value.into(),
+                    .map(|row| DoubtRow {
+                        value: count(row.value),
+                        text: row.text.into(),
                         category: count(row.category),
-                        token: row.token.into(),
-                        occurrences: count(row.occurrences),
-                        files: count(row.files),
-                        reason: row.reason.into(),
-                        level: count(row.level),
-                        origin: count(row.origin.index()),
-                        replaced: row.replaced,
-                        selected: row.selected,
+                        state: count(row.state.index()),
+                        current: row.current,
+                        manual: row.manual,
                     })
                     .collect(),
             ),
         })
         .collect();
-    let mut chips = vec![CategoryChip {
-        id: -1,
-        count: count(in_tab.iter().map(|(_, n)| n).sum()),
-    }];
-    chips.extend(in_tab.into_iter().map(|(id, n)| CategoryChip {
-        id: count(id),
-        count: count(n),
-    }));
-    state.set_groups(model(groups));
-    state.set_categories(model(chips));
-    let [decide, replaced, left] = review.tab_counts();
-    state.set_count_decide(count(decide));
-    state.set_count_replaced(count(replaced));
-    state.set_count_left(count(left));
+    state.set_review_files(model(files));
     let (decided, uncertain) = review.decided();
     state.set_uncertain_decided(count(decided));
     state.set_uncertain_total(count(uncertain));
-    state.set_analyzed_files(count(review.file_count()));
-    state.set_distinct_values(count(review.values().len()));
-    state.set_pending(count(review.pending()));
     state.set_discarded(count(review.discarded()));
+    state.set_hidden_automatically(count(review.hidden_automatically()));
 
-    let preview = review.preview();
-    let file = preview.as_ref().and_then(|p| {
-        let analyzed = guard.analyzed.as_ref()?;
-        let index = nemo_core::ready_indices(&analyzed.files)
-            .get(p.analysis)
-            .copied()?;
-        let file = analyzed.files.get(index)?;
-        let path = analyzed.plan.files.get(file.index)?.input.clone();
-        Some((slashed(&file.input), file.format, path))
-    });
-    state.set_has_preview(preview.is_some());
-    state.set_preview_file(
-        file.as_ref()
-            .map(|(shown, _, _)| shown.clone())
-            .unwrap_or_default()
-            .into(),
-    );
-    match preview {
-        Some(p) => {
-            // Text files as they are on disk; for the rest only the text
-            // Nemo read can be shown.
-            let source = file
-                .filter(|(_, format, _)| shows_as_is(*format))
-                .and_then(|(_, _, path)| original_source(&mut guard.original, &path));
-            state.set_preview_original_extracted(source.is_none());
-            let original = match source {
-                Some(source) => original_excerpt(&source, &p.value, p.nth_in_file),
-                None => p.plain.clone(),
-            };
-            state.set_preview_original(original.into());
-            // A markdown error message could quote the text: never shown.
-            let result = slint::StyledText::from_markdown(&p.result)
-                .unwrap_or_else(|_| slint::StyledText::from_plain_text(&p.plain));
-            state.set_preview_result(result);
-            state.set_preview_plain(p.plain.into());
-            state.set_preview_value(p.value.into());
-            state.set_preview_index(count(p.index));
-            state.set_preview_total(count(p.total));
+    let guide = review.guide();
+    state.set_guide_position(count(guide.position));
+    state.set_guide_total(count(guide.total));
+    state.set_guide_value(guide.value.into());
+    state.set_guide_segments(model(
+        guide
+            .segments
+            .iter()
+            .map(|segment| match (segment.current, segment.state) {
+                (true, _) => 2,
+                (false, DoubtState::Pending) => 0,
+                (false, _) => 1,
+            })
+            .collect(),
+    ));
+    state.set_guide_more(count(guide.more));
+    state.set_guide_more_files(count(guide.more_files));
+    state.set_current_value(review.current().map_or(-1, count));
+    match guide.next {
+        Some(next) => {
+            let name = ready
+                .get(next.analysis)
+                .and_then(|&i| analyzed.files.get(i))
+                .map(|f| slashed(&f.input))
+                .unwrap_or_default();
+            state.set_next_file(name.into());
+            state.set_next_file_doubts(count(next.pending));
         }
         None => {
-            state.set_preview_original(SharedString::new());
-            state.set_preview_result(slint::StyledText::from_plain_text(""));
-            state.set_preview_plain(SharedString::new());
-            state.set_preview_value(SharedString::new());
+            state.set_next_file(SharedString::new());
+            state.set_next_file_doubts(0);
         }
+    }
+
+    match review.document() {
+        Some(document) => {
+            let format = ready
+                .get(document.analysis)
+                .and_then(|&i| analyzed.files.get(i))
+                .and_then(|f| f.format);
+            state.set_doc_extracted(!shows_as_is(format));
+            state.set_doc_left(doc_paragraphs(document.left));
+            state.set_doc_ai(doc_paragraphs(document.ai));
+            state.set_has_doc(true);
+        }
+        None => {
+            state.set_has_doc(false);
+            state.set_doc_left(model(Vec::new()));
+            state.set_doc_ai(model(Vec::new()));
+        }
+    }
+    state.set_doc_serial(i32::try_from(review.serial()).unwrap_or(i32::MAX));
+    match review.datum() {
+        Some(datum) => {
+            state.set_datum(Datum {
+                value: count(datum.value),
+                text: datum.text.into(),
+                category: count(datum.category),
+                state: count(datum.state),
+                token: datum.token.into(),
+                reason: datum.reason.into(),
+                occurrences: count(datum.occurrences),
+                files: count(datum.files),
+                origin: count(datum.origin.index()),
+            });
+            state.set_datum_open(true);
+        }
+        None => state.set_datum_open(false),
+    }
+    match &guard.toast {
+        Some(toast) => {
+            state.set_toast_value(toast.value.clone().into());
+            state.set_toast_places(count(toast.places));
+            state.set_toast_files(count(toast.files));
+            state.set_toast_code(toast.code.clone().into());
+            state.set_toast_terms(toast.terms);
+        }
+        None => state.set_toast_value(SharedString::new()),
     }
     drop(guard);
     refresh_matches(&state);
 }
 
-/// Formats whose files are text, shown as they are in the Original view.
+/// Formats whose files are text: their words are what is on disk.
 fn shows_as_is(format: Option<Format>) -> bool {
     matches!(
         format,
         Some(Format::Txt | Format::Markdown | Format::Csv | Format::Tsv | Format::Json)
     )
-}
-
-/// The input file as it is on disk, decoded the way the extractors decode
-/// it, read once and kept in `cache`.
-fn original_source(cache: &mut Option<(PathBuf, Option<String>)>, path: &Path) -> Option<String> {
-    if cache.as_ref().is_none_or(|(cached, _)| cached != path) {
-        let text = std::fs::read(path)
-            .ok()
-            .map(|bytes| nemo_core::decode_text(&bytes));
-        *cache = Some((path.to_path_buf(), text));
-    }
-    cache.as_ref().and_then(|(_, text)| text.clone())
 }
 
 /// The category selector of the manual add: the categories the query finds,
@@ -1043,7 +1072,8 @@ fn reset_manual(ui: &AppWindow, session: &Shared) {
     guard.selection = None;
     guard.found = None;
     let state = ui.global::<AppState>();
-    state.set_select_mode(false);
+    state.set_selection_from(-1);
+    state.set_selection_to(-1);
     state.set_add_selection(SharedString::new());
     state.set_add_occurrences(-1);
     state.set_add_file_count(0);
@@ -1086,21 +1116,44 @@ fn find_manual(ui: &AppWindow, session: &Shared, category: usize) {
     }
 }
 
-/// Step 2: add the occurrences. If the analyses changed since the search,
-/// search again and ask again (SPEC «Añadir a mano»).
-fn confirm_manual(ui: &AppWindow, session: &Shared) {
+/// What confirming a manual add came to.
+#[derive(Debug, PartialEq, Eq)]
+enum Added {
+    /// Added; the toast tells about it.
+    Done,
+    /// The analyses changed since the search: ask again for this value,
+    /// in this category.
+    Stale(String, usize),
+    /// Nothing to add.
+    Nothing,
+}
+
+/// Step 2: add the occurrences found. `to_list` is «Always hide it (add to
+/// my terms list)»: the term is written when saving, with the others, and
+/// only if there is a list. Leaves what the toast and its undo need.
+fn add_manual(session: &Shared, to_list: bool) -> Added {
     let mut guard = lock(session);
     let Some((value, category, occurrences)) = guard.found.take() else {
-        return;
+        return Added::Nothing;
     };
-    let added = guard.review.as_mut().map(|r| r.add(occurrences));
-    // «Also add to my terms list»: written when saving, with the others.
-    let to_list = ui.global::<AppState>().get_add_to_terms()
-        && guard.analyzed.as_ref().is_some_and(|a| a.terms.is_some());
-    if to_list
-        && !matches!(added, Some(Err(_)))
-        && let Some(&kind) = CATEGORIES.get(category)
-    {
+    let places = occurrences.occurrences();
+    let files = occurrences.files();
+    let before = guard.additions.clone();
+    let code = guard
+        .review
+        .as_ref()
+        .and_then(|r| r.manual_code(&value, category))
+        .unwrap_or_else(|| prefix_code(category));
+    let Some(added) = guard.review.as_mut().map(|r| r.add(occurrences)) else {
+        return Added::Nothing;
+    };
+    let index = match added {
+        Ok(index) => index,
+        Err(ManualHitError::StaleOccurrences) => return Added::Stale(value, category),
+        Err(_) => return Added::Nothing,
+    };
+    let to_list = to_list && guard.analyzed.as_ref().is_some_and(|a| a.terms.is_some());
+    if to_list && let Some(&kind) = CATEGORIES.get(category) {
         remember(
             &mut guard.additions,
             TermEntry {
@@ -1109,9 +1162,22 @@ fn confirm_manual(ui: &AppWindow, session: &Shared) {
             },
         );
     }
-    drop(guard);
-    match added {
-        Some(Err(ManualHitError::StaleOccurrences)) => {
+    guard.toast = index.map(|index| Toast {
+        value,
+        places,
+        files,
+        code,
+        terms: to_list,
+        index,
+        additions: before,
+    });
+    Added::Done
+}
+
+fn confirm_manual(ui: &AppWindow, session: &Shared) {
+    let to_list = ui.global::<AppState>().get_add_to_terms();
+    match add_manual(session, to_list) {
+        Added::Stale(value, category) => {
             lock(session).selection = Some(value);
             find_manual(ui, session, category);
         }
@@ -1122,34 +1188,47 @@ fn confirm_manual(ui: &AppWindow, session: &Shared) {
     }
 }
 
+/// «Undo» of the toast: the value added by hand is taken back, and so is
+/// its addition to the terms list, if it had one.
+fn undo_manual(session: &Shared) {
+    let mut guard = lock(session);
+    let Some(toast) = guard.toast.take() else {
+        return;
+    };
+    if let Some(review) = guard.review.as_mut() {
+        review.undo_manual(toast.index);
+    }
+    guard.additions = toast.additions;
+}
+
 /// «Always leave as is»: the value is left as it is, in this run and in the
 /// terms list, where it is written when saving.
 fn keep_always(ui: &AppWindow, session: &Shared, id: usize) {
-    let value = {
-        let guard = lock(session);
+    {
+        let mut guard = lock(session);
         if guard.analyzed.as_ref().is_none_or(|a| a.terms.is_none()) {
             return;
         }
-        guard
+        let Some(value) = guard
             .review
             .as_ref()
             .and_then(|r| r.values().get(id))
             .map(|v| v.value.clone())
-    };
-    let Some(value) = value else {
-        return;
-    };
-    with_view(ui, session, |review, view| {
-        review.select(id);
-        review.act_on_selected(view, Action::Leave);
-    });
-    remember(
-        &mut lock(session).additions,
-        TermEntry {
-            category: None,
-            value,
-        },
-    );
+        else {
+            return;
+        };
+        if let Some(review) = guard.review.as_mut() {
+            review.decide(id, Action::Leave);
+        }
+        guard.toast = None;
+        remember(
+            &mut guard.additions,
+            TermEntry {
+                category: None,
+                value,
+            },
+        );
+    }
     refresh_review(ui, session);
 }
 
@@ -1773,18 +1852,12 @@ mod tests {
         .unwrap();
         assert!(analyzed.plan.files.iter().all(|f| f.input != terms));
         let review = review_of(&analyzed);
-        let rows: Vec<_> = review
-            .groups(&View {
-                tab: Tab::Replaced,
-                category: None,
-                search: "Zafiro",
-            })
-            .into_iter()
-            .flat_map(|g| g.rows)
+        let rows: Vec<usize> = (0..review.values().len())
+            .filter(|&i| review.values()[i].value.contains("Zafiro"))
             .collect();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].origin, crate::review::Origin::Terms);
+        assert_eq!(review.origin(rows[0]), crate::review::Origin::Terms);
     }
 
     #[test]
@@ -1950,6 +2023,86 @@ mod tests {
         assert_eq!(additions.len(), 2);
     }
 
+    /// A session with the analysis of the terms fixture and its review.
+    fn terms_session(name: &str) -> Shared {
+        let (dir, terms) = terms_input(name, LIST_TEXT);
+        let analyzed = analyze(
+            terms_request(&dir, &terms),
+            &CancellationToken::new(),
+            &NoProgress,
+        )
+        .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let session = Shared::default();
+        {
+            let mut guard = lock(&session);
+            guard.review = Some(review_of(&analyzed));
+            guard.analyzed = Some(analyzed);
+        }
+        session
+    }
+
+    /// Searches `value` as a person, as the add popover does.
+    fn found(session: &Shared, value: &str) {
+        let mut guard = lock(session);
+        let category = crate::review::category_index(nemo_core::Category::Person);
+        let occurrences = guard
+            .review
+            .as_ref()
+            .unwrap()
+            .find(value, nemo_core::Category::Person)
+            .unwrap();
+        guard.found = Some((value.to_owned(), category, occurrences));
+    }
+
+    #[test]
+    fn a_value_added_by_hand_with_the_terms_tick_is_undone_with_its_term() {
+        let session = terms_session("manual-undo");
+        found(&session, "works");
+        assert_eq!(add_manual(&session, true), Added::Done);
+        {
+            let guard = lock(&session);
+            let toast = guard.toast.as_ref().unwrap();
+            assert_eq!(
+                (toast.value.as_str(), toast.places, toast.files, toast.terms),
+                ("works", 1, 1, true)
+            );
+            assert!(toast.code.starts_with("[PERSON_"), "{}", toast.code);
+            assert_eq!(guard.additions.len(), 1);
+            assert!(guard.review.as_ref().unwrap().is_replaced(toast.index));
+        }
+        undo_manual(&session);
+        let guard = lock(&session);
+        assert!(guard.toast.is_none());
+        assert!(guard.additions.is_empty(), "the term is not written");
+        let review = guard.review.as_ref().unwrap();
+        let index = review.values().iter().position(|v| v.value == "works");
+        assert!(!index.is_some_and(|i| review.is_replaced(i)));
+    }
+
+    #[test]
+    fn a_value_added_by_hand_without_the_tick_adds_no_term_and_undo_keeps_the_others() {
+        let session = terms_session("manual-undo-plain");
+        lock(&session).additions.push(TermEntry {
+            category: None,
+            value: "Earlier".to_owned(),
+        });
+        found(&session, "works");
+        assert_eq!(add_manual(&session, false), Added::Done);
+        assert_eq!(lock(&session).additions.len(), 1);
+        undo_manual(&session);
+        let guard = lock(&session);
+        assert_eq!(guard.additions.len(), 1);
+        assert_eq!(guard.additions[0].value, "Earlier");
+    }
+
+    #[test]
+    fn confirming_with_nothing_found_adds_nothing() {
+        let session = terms_session("manual-nothing");
+        assert_eq!(add_manual(&session, true), Added::Nothing);
+        assert!(lock(&session).toast.is_none());
+    }
+
     #[test]
     fn the_save_summary_counts_the_terms_that_will_be_added() {
         let (dir, terms) = terms_input("terms-summary", LIST_TEXT);
@@ -2009,13 +2162,11 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
-    use slint::LogicalPosition;
+    use slint::Model;
     use slint::platform::software_renderer::{
         MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType, TargetPixel,
     };
-    use slint::platform::{
-        EventLoopProxy, Platform, PointerEventButton, WindowAdapter, WindowEvent,
-    };
+    use slint::platform::{EventLoopProxy, Platform, WindowAdapter, WindowEvent};
     use std::rc::Rc;
     use std::time::{Duration, Instant};
 
@@ -2123,40 +2274,6 @@ mod ui_tests {
             self.event(WindowEvent::KeyPressed { text: text.clone() });
             self.event(WindowEvent::KeyReleased { text });
         }
-
-        fn press(&self, x: f32, y: f32) {
-            let position = LogicalPosition::new(x, y);
-            self.event(WindowEvent::PointerMoved { position });
-            self.event(WindowEvent::PointerPressed {
-                position,
-                button: PointerEventButton::Left,
-            });
-        }
-
-        fn release(&self, x: f32, y: f32) {
-            self.event(WindowEvent::PointerReleased {
-                position: LogicalPosition::new(x, y),
-                button: PointerEventButton::Left,
-            });
-        }
-
-        fn click(&self, x: f32, y: f32) {
-            self.press(x, y);
-            self.release(x, y);
-        }
-
-        fn drag(&self, from: (f32, f32), to: (f32, f32)) {
-            self.press(from.0, from.1);
-            for step in 1..=8 {
-                let t = step as f32 / 8.0;
-                let position = LogicalPosition::new(
-                    from.0 + (to.0 - from.0) * t,
-                    from.1 + (to.1 - from.1) * t,
-                );
-                self.event(WindowEvent::PointerMoved { position });
-            }
-            self.release(to.0, to.1);
-        }
     }
 
     #[test]
@@ -2186,76 +2303,59 @@ mod ui_tests {
 
         ui.state().invoke_analyze();
         ui.pump("analyzing", |ui| ui.state().get_step() == 2);
-        let before = ui.state().get_distinct_values();
+        assert!(ui.state().get_has_doc(), "a document is on screen");
+        assert!(ui.state().get_doc_left().row_count() > 0);
 
-        // The keyboard: ↓ moves the selection, L leaves and R replaces the
-        // selected value, and / goes to the search, which then takes the
-        // letters until Escape gives the list its keys back.
-        let first = ui.state().get_preview_value().to_string();
-        ui.key(slint::platform::Key::DownArrow);
-        assert_ne!(ui.state().get_preview_value().to_string(), first);
-        let replaced = ui.state().get_count_replaced();
-        assert!(replaced >= 2, "the fixture has replaced values");
-        assert_eq!(ui.state().get_count_left(), 0);
-        ui.key("l");
-        assert_eq!(ui.state().get_count_left(), 1);
-        assert_eq!(ui.state().get_count_replaced(), replaced - 1);
-        ui.state().set_tab(2);
-        ui.state().invoke_filter_changed();
-        ui.key("r");
-        assert_eq!(ui.state().get_count_left(), 0);
-        assert_eq!(ui.state().get_count_replaced(), replaced);
-        ui.state().set_tab(1);
-        ui.state().invoke_filter_changed();
-        ui.key("/");
-        ui.key("z");
-        assert_eq!(ui.state().get_search().as_str(), "z");
-        ui.key(slint::platform::Key::Escape);
-        ui.key("z");
-        assert_eq!(
-            ui.state().get_search().as_str(),
-            "z",
-            "Escape leaves the search"
-        );
-        ui.state().set_search(SharedString::new());
-        ui.state().invoke_filter_changed();
+        // The keys: O hides and D leaves the doubt on screen, if there is
+        // one, and Escape closes the popover of a value.
+        if ui.state().get_guide_position() > 0 {
+            let decided = ui.state().get_uncertain_decided();
+            ui.key("o");
+            assert_eq!(ui.state().get_uncertain_decided(), decided + 1);
+            if ui.state().get_guide_position() > 0 {
+                ui.key("d");
+                assert_eq!(ui.state().get_uncertain_decided(), decided + 2);
+            }
+        }
+        let value = ui.state().get_current_value();
+        if value >= 0 {
+            ui.state().invoke_focus_doubt(value);
+            assert!(ui.state().get_datum_open());
+            ui.key(slint::platform::Key::Escape);
+            assert!(!ui.state().get_datum_open());
+        }
 
-        ui.state().set_select_mode(true);
-        ui.pump("select mode", |_| true);
-        // A short drag in the middle of the line "Reunidos en Barcelona, de
-        // una parte…", which cuts words. Which words it covers depends on the
-        // fonts of the system, so the test only checks they are whole.
-        ui.drag((660.0, 306.0), (690.0, 306.0));
+        // Selecting a word of «Your document» opens the add popover, which
+        // finds the value everywhere. The word is one that nothing hides.
+        let word = (0..ui.state().get_doc_left().row_count())
+            .filter_map(|p| ui.state().get_doc_left().row_data(p))
+            .flat_map(|paragraph| paragraph.words.iter().collect::<Vec<_>>())
+            .find(|w| w.kind == 0 && w.text.chars().filter(|c| c.is_alphabetic()).count() >= 5)
+            .expect("the fixture has plain words");
+        ui.state().invoke_selection_changed(word.start, word.end);
         let selected = ui.state().get_add_selection().to_string();
-        assert!(
-            !selected.is_empty(),
-            "dragging over the preview selects nothing"
-        );
-        let plain = ui.state().get_preview_plain().to_string();
-        let whole = plain.match_indices(selected.as_str()).any(|(at, _)| {
-            let before = plain[..at].chars().next_back();
-            let after = plain[at + selected.len()..].chars().next();
-            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
-        });
-        assert!(whole, "the selection grows to whole words: {selected:?}");
-
-        let found = ui.state().get_add_occurrences();
-        assert!(found > 0, "no occurrences found for {selected:?}");
-
-        // «Add as Person» in the popover.
-        ui.click(1125.0, 422.0);
-        ui.pump("adding", |ui| !ui.state().get_select_mode());
+        assert!(!selected.is_empty(), "the word is selected");
+        assert!(selected.chars().all(char::is_alphanumeric), "{selected:?}");
+        assert!(ui.state().get_add_occurrences() > 0, "no occurrences found");
+        // «Add as …»: the toast tells about it, and the sidebar lists it.
+        ui.state().invoke_confirm_add();
+        ui.pump("adding", |ui| ui.state().get_add_selection().is_empty());
+        assert_eq!(ui.state().get_toast_value().as_str(), selected);
+        assert!(ui.state().get_toast_places() >= 1);
+        assert!(!ui.state().get_toast_code().is_empty());
+        let listed = |ui: &Ui| {
+            ui.state()
+                .get_review_files()
+                .iter()
+                .flat_map(|f| f.rows.iter().collect::<Vec<_>>())
+                .any(|r| r.manual && r.text.as_str() == selected)
+        };
+        assert!(listed(&ui), "listed as added by you");
+        // Undo takes it back.
+        ui.state().invoke_undo_add();
+        assert!(ui.state().get_toast_value().is_empty());
+        assert!(!listed(&ui));
         let _ = std::fs::remove_dir_all(&output);
-        assert!(
-            ui.state().get_distinct_values() >= before,
-            "values went down"
-        );
-        let preview = ui.state().get_preview_value().to_string();
-        assert_eq!(
-            preview.trim(),
-            selected.trim(),
-            "the added value is selected"
-        );
 
         // Save: the first output is not empty, so it is refused on this
         // screen and the review is still there.

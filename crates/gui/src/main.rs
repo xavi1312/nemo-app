@@ -30,8 +30,8 @@ mod ui {
     slint::include_modules!();
 }
 use ui::{
-    AppState, AppWindow, CategoryChip, FileRow, InputRow, Notice, RevertInput, RevertRow,
-    ValueGroup, ValueRow,
+    AppState, AppWindow, Datum, DocParagraph, DocWord, DoubtRow, FileRow, InputRow, Notice,
+    RevertInput, RevertRow, ReviewFile,
 };
 
 /// Runs the hidden `extract-worker <path> [--ocr-model <dir>]` command the
