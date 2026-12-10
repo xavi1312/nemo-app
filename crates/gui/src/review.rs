@@ -28,6 +28,207 @@ pub const CATEGORIES: [Category; 10] = [
     Category::Location,
 ];
 
+/// What the interface knows about a category, in the order of [`CATEGORIES`].
+pub struct CategoryInfo {
+    /// English name, as in `AppState.category-names`.
+    pub name: &'static str,
+    /// Prefix of the code a value added by hand gets (`[PERSON_01]`); it is
+    /// the one the core assigns to a manual hit of the category.
+    pub code: &'static str,
+    /// The category colour, the same as the `cat-*` token in `theme.slint`
+    /// (a test keeps them in step); the preview needs it as text.
+    pub color: &'static str,
+    /// Examples the category selector searches, in English.
+    keywords: &'static [&'static str],
+    /// Words of the documents' languages (Spanish and Catalan) that find
+    /// the category too; only used for matching, never shown.
+    aliases: &'static [&'static str],
+}
+
+pub const CATEGORY_INFO: [CategoryInfo; 10] = [
+    CategoryInfo {
+        name: "Identity",
+        code: "ID",
+        color: "#1D63D8",
+        keywords: &["DNI", "NIE", "CIF", "NSS", "passport", "number plate"],
+        aliases: &[
+            "identidad",
+            "identitat",
+            "pasaporte",
+            "passaport",
+            "matricula",
+            "documento",
+            "document",
+        ],
+    },
+    CategoryInfo {
+        name: "Contact",
+        code: "CONTACT",
+        color: "#0B7A55",
+        keywords: &["email", "phone", "postal address", "GPS"],
+        aliases: &[
+            "contacto",
+            "contacte",
+            "telefono",
+            "telefon",
+            "correo",
+            "correu",
+            "direccion",
+            "adreca",
+        ],
+    },
+    CategoryInfo {
+        name: "Financial",
+        code: "FINANCIAL",
+        color: "#7A6A00",
+        keywords: &["IBAN", "card number", "BIC", "bank"],
+        aliases: &[
+            "financiero",
+            "financer",
+            "tarjeta",
+            "targeta",
+            "banco",
+            "banc",
+            "cuenta",
+            "compte",
+        ],
+    },
+    CategoryInfo {
+        name: "Person",
+        code: "PERSON",
+        color: "#6B4EE6",
+        keywords: &["first name", "surname", "full name"],
+        aliases: &["persona", "nombre", "nom", "apellido", "cognom"],
+    },
+    CategoryInfo {
+        name: "Organization",
+        code: "ORG",
+        color: "#4B5563",
+        keywords: &["company", "clinic", "school"],
+        aliases: &[
+            "organizacion",
+            "organitzacio",
+            "empresa",
+            "clinica",
+            "escuela",
+            "escola",
+        ],
+    },
+    CategoryInfo {
+        name: "Health",
+        code: "HEALTH",
+        color: "#C0265E",
+        keywords: &[
+            "health card",
+            "CIP",
+            "medical record",
+            "diagnosis",
+            "ICD-10",
+        ],
+        aliases: &[
+            "salud",
+            "salut",
+            "historia clinica",
+            "historial",
+            "diagnostico",
+            "diagnostic",
+        ],
+    },
+    CategoryInfo {
+        name: "Legal",
+        code: "LEGAL",
+        color: "#3F5B8C",
+        keywords: &["case number", "NIG", "date of birth", "birth date"],
+        aliases: &[
+            "juridico",
+            "judicial",
+            "expediente",
+            "expedient",
+            "fecha de nacimiento",
+            "data de naixement",
+        ],
+    },
+    CategoryInfo {
+        name: "Secret",
+        code: "SECRET",
+        color: "#8C3A3A",
+        keywords: &["API key", "password", "token", "private key"],
+        aliases: &["secreto", "contrasena", "contrasenya", "clave", "clau"],
+    },
+    CategoryInfo {
+        name: "Technical",
+        code: "TECHNICAL",
+        color: "#2F6F77",
+        keywords: &["IP address", "user path", "folder"],
+        aliases: &["tecnico", "tecnic", "ruta", "direccion ip"],
+    },
+    CategoryInfo {
+        name: "Location",
+        code: "LOCATION",
+        color: "#A85A00",
+        keywords: &["place", "region", "city"],
+        aliases: &[
+            "ubicacion",
+            "ubicacio",
+            "lugar",
+            "lloc",
+            "ciudad",
+            "ciutat",
+            "regio",
+        ],
+    },
+];
+
+/// Indices of the categories offered first when choosing one by hand:
+/// person, location and organization.
+const SUGGESTED: [usize; 3] = [3, 9, 4];
+
+pub fn is_suggested(category: usize) -> bool {
+    SUGGESTED.contains(&category)
+}
+
+/// Lowercase without accents, so a search ignores both.
+fn fold(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
+}
+
+/// The categories a query finds, as indices of [`CATEGORIES`]: by name and
+/// by example, ignoring case and accents. The suggested ones (person,
+/// location, organization) come first, then the others alphabetically; an
+/// empty query finds every category.
+pub fn search_categories(query: &str) -> Vec<usize> {
+    let query = fold(query.trim());
+    let mut found: Vec<usize> = (0..CATEGORY_INFO.len())
+        .filter(|&i| {
+            let info = &CATEGORY_INFO[i];
+            query.is_empty()
+                || fold(info.name).contains(&query)
+                || info
+                    .keywords
+                    .iter()
+                    .chain(info.aliases)
+                    .any(|word| fold(word).contains(&query))
+        })
+        .collect();
+    found.sort_by_key(|&i| match SUGGESTED.iter().position(|&s| s == i) {
+        Some(at) => (0, at, ""),
+        None => (1, 0, CATEGORY_INFO[i].name),
+    });
+    found
+}
+
 /// Lines of text shown around the current occurrence in the preview.
 const PREVIEW_LINES: usize = 40;
 
@@ -42,6 +243,58 @@ fn level(confidence: Confidence) -> usize {
         Confidence::Medium => 1,
         Confidence::High => 2,
     }
+}
+
+/// The tab of the review a value is listed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    /// Uncertain values nobody decided yet.
+    ToDecide,
+    /// Values that will be replaced.
+    Replaced,
+    /// Values the user left as they are, or undid.
+    Left,
+}
+
+impl Tab {
+    /// From the index the interface uses (0, 1 or 2).
+    pub fn from_index(index: usize) -> Self {
+        match index {
+            1 => Self::Replaced,
+            2 => Self::Left,
+            _ => Self::ToDecide,
+        }
+    }
+}
+
+/// What the user does to a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Replace,
+    Leave,
+    /// Takes back a decision: an uncertain value goes back to be decided,
+    /// any other is left as it is.
+    Undo,
+}
+
+impl Action {
+    /// From the index the interface uses (0 replace, 1 leave, 2 undo).
+    pub fn from_index(index: usize) -> Option<Self> {
+        match index {
+            0 => Some(Self::Replace),
+            1 => Some(Self::Leave),
+            2 => Some(Self::Undo),
+            _ => None,
+        }
+    }
+}
+
+/// What the value list shows: one tab, an optional category and a search.
+#[derive(Debug, Clone, Copy)]
+pub struct View<'a> {
+    pub tab: Tab,
+    pub category: Option<usize>,
+    pub search: &'a str,
 }
 
 /// One row of the value list.
@@ -59,15 +312,10 @@ pub struct RowView {
     pub selected: bool,
 }
 
-/// A group of the value list: uncertain, medium or high.
+/// The values of one category in the current tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupView {
-    pub level: usize,
-    /// Values in the group; for the uncertain group, those still undecided.
-    pub count: usize,
-    pub collapsed: bool,
-    /// Category the bulk action accepts, with how many values it accepts.
-    pub bulk: Option<(usize, usize)>,
+    pub category: usize,
     pub rows: Vec<RowView>,
 }
 
@@ -79,8 +327,6 @@ pub struct Preview {
     /// Byte offset in the analysis text where `plain` starts.
     pub offset: usize,
     pub plain: String,
-    /// `plain` as Markdown, with every detection colored.
-    pub markdown: String,
     /// `plain` as it will be written: every replaced value shows its token,
     /// colored the same way; values left as they are keep their text.
     pub result: String,
@@ -88,6 +334,9 @@ pub struct Preview {
     /// 1-based position of the occurrence among the value's occurrences.
     pub index: usize,
     pub total: usize,
+    /// How many occurrences of the value come before this one in the same
+    /// file: the Original view finds the same one in the file as it is.
+    pub nth_in_file: usize,
 }
 
 pub struct ReviewState {
@@ -96,7 +345,6 @@ pub struct ReviewState {
     decisions: BTreeMap<ValueId, Decision>,
     tokens: BTreeMap<ValueId, String>,
     map: TokenMap,
-    collapsed: [bool; 3],
     selected: Option<usize>,
     occurrence: usize,
 }
@@ -111,8 +359,6 @@ impl ReviewState {
             decisions: BTreeMap::new(),
             tokens: BTreeMap::new(),
             map,
-            // High values are folded by default (SPEC «Revisión»).
-            collapsed: [false, false, true],
             selected: None,
             occurrence: 0,
         };
@@ -175,45 +421,152 @@ impl ReviewState {
         self.decision(index) == Some(Decision::Replace)
     }
 
-    /// Accepts or leaves an uncertain value; discards or restores any other.
-    pub fn toggle(&mut self, index: usize) {
+    /// The tab a value is listed in. An uncertain value is in «To decide»
+    /// until the user replaces or leaves it; every other value starts in
+    /// «Will be replaced».
+    pub fn tab_of(&self, index: usize) -> Tab {
+        let Some(value) = self.values.get(index) else {
+            return Tab::Left;
+        };
+        let undecided =
+            value.confidence == Confidence::Low && !self.decisions.contains_key(&value.id);
+        if undecided {
+            Tab::ToDecide
+        } else if self.decision_for(value) == Decision::Replace {
+            Tab::Replaced
+        } else {
+            Tab::Left
+        }
+    }
+
+    /// Values in «To decide», «Will be replaced» and «Left as is».
+    pub fn tab_counts(&self) -> [usize; 3] {
+        let mut counts = [0; 3];
+        for i in 0..self.values.len() {
+            counts[self.tab_of(i) as usize] += 1;
+        }
+        counts
+    }
+
+    /// Uncertain values the user replaced or left, and all the uncertain
+    /// ones: «X of N decided».
+    pub fn decided(&self) -> (usize, usize) {
+        let uncertain = self
+            .values
+            .iter()
+            .filter(|v| v.confidence == Confidence::Low);
+        let total = uncertain.clone().count();
+        let decided = uncertain
+            .filter(|v| self.decisions.contains_key(&v.id))
+            .count();
+        (decided, total)
+    }
+
+    /// Applies `action` to the value at `index`, without refreshing.
+    fn set(&mut self, index: usize, action: Action) {
         let Some(value) = self.values.get(index) else {
             return;
         };
-        let next = match (value.confidence, self.decision_for(value)) {
-            (Confidence::Low, Decision::Replace) => Decision::Leave,
-            (Confidence::Low, _) => Decision::Replace,
-            (_, Decision::Replace) => Decision::Discard,
-            (_, _) => Decision::Replace,
-        };
-        self.decisions.insert(value.id.clone(), next);
+        let id = value.id.clone();
+        let uncertain = value.confidence == Confidence::Low;
+        match (action, uncertain) {
+            (Action::Replace, _) => {
+                self.decisions.insert(id, Decision::Replace);
+            }
+            (Action::Leave, true) => {
+                self.decisions.insert(id, Decision::Leave);
+            }
+            // A certain value is replaced by default: leaving it is
+            // discarding it, as undoing it is.
+            (Action::Leave | Action::Undo, false) => {
+                self.decisions.insert(id, Decision::Discard);
+            }
+            (Action::Undo, true) => {
+                self.decisions.remove(&id);
+            }
+        }
+    }
+
+    /// Replaces, leaves or undoes one value; every occurrence follows.
+    pub fn act(&mut self, index: usize, action: Action) {
+        self.set(index, action);
         self.refresh();
     }
 
-    /// Accepts every uncertain value of `category` that matches `search`,
-    /// the same values the bulk action counts in [`Self::groups`].
-    pub fn accept_all(&mut self, category: usize, search: &str) {
-        let search = search.trim().to_lowercase();
-        let ids: Vec<ValueId> = self
-            .values
-            .iter()
-            .filter(|v| {
-                v.confidence == Confidence::Low
-                    && category_index(v.category) == category
-                    && matches_search(&v.value, &search)
+    /// Applies `action` to every value of `category` in the tab of `view`
+    /// that its search shows.
+    pub fn bulk(&mut self, view: &View, category: usize, action: Action) {
+        let search = fold(view.search.trim());
+        let targets: Vec<usize> = (0..self.values.len())
+            .filter(|&i| {
+                self.tab_of(i) == view.tab
+                    && category_index(self.values[i].category) == category
+                    && matches_search(&self.values[i].value, &search)
             })
-            .map(|v| v.id.clone())
             .collect();
-        for id in ids {
-            self.decisions.insert(id, Decision::Replace);
+        for i in targets {
+            self.set(i, action);
         }
         self.refresh();
     }
 
-    pub fn toggle_group(&mut self, level: usize) {
-        if let Some(collapsed) = self.collapsed.get_mut(level) {
-            *collapsed = !*collapsed;
+    /// Indices of the values `view` shows, in the order of the list.
+    fn visible(&self, view: &View) -> Vec<usize> {
+        self.groups(view)
+            .into_iter()
+            .flat_map(|g| g.rows)
+            .map(|r| r.id)
+            .collect()
+    }
+
+    /// Applies `action` to the selected value; if it leaves the list, the
+    /// next one (or else the previous one) is selected.
+    pub fn act_on_selected(&mut self, view: &View, action: Action) {
+        let Some(selected) = self.selected else {
+            return;
+        };
+        let before = self.visible(view);
+        self.act(selected, action);
+        let after = self.visible(view);
+        if after.contains(&selected) {
+            return;
         }
+        let at = before.iter().position(|&i| i == selected).unwrap_or(0);
+        let next = before[at.min(before.len())..]
+            .iter()
+            .skip(1)
+            .chain(before[..at].iter().rev())
+            .find(|i| after.contains(i));
+        if let Some(&next) = next {
+            self.select(next);
+        }
+    }
+
+    /// Selects the first value of the list when the selected one is not in it.
+    pub fn sync_selection(&mut self, view: &View) {
+        let visible = self.visible(view);
+        if self.selected.is_none_or(|s| !visible.contains(&s))
+            && let Some(&first) = visible.first()
+        {
+            self.select(first);
+        }
+    }
+
+    /// Moves the selection `delta` values through the list, stopping at both
+    /// ends.
+    pub fn move_selection(&mut self, view: &View, delta: isize) {
+        let visible = self.visible(view);
+        let Some(last) = visible.len().checked_sub(1) else {
+            return;
+        };
+        let at = self
+            .selected
+            .and_then(|s| visible.iter().position(|&i| i == s));
+        let to = match at {
+            Some(at) => at.saturating_add_signed(delta).min(last),
+            None => 0,
+        };
+        self.select(visible[to]);
     }
 
     /// Uncertain values that will stay in the text.
@@ -230,46 +583,36 @@ impl ReviewState {
             .count()
     }
 
-    /// Values per category index.
-    pub fn category_counts(&self) -> Vec<(usize, usize)> {
+    /// Values of `tab` per category index.
+    pub fn category_counts(&self, tab: Tab) -> Vec<(usize, usize)> {
         let mut counts = BTreeMap::new();
-        for value in &self.values {
-            *counts.entry(category_index(value.category)).or_insert(0) += 1;
+        for (i, value) in self.values.iter().enumerate() {
+            if self.tab_of(i) == tab {
+                *counts.entry(category_index(value.category)).or_insert(0) += 1;
+            }
         }
         counts.into_iter().collect()
     }
 
-    /// The value list, filtered by category and by a case-insensitive search.
-    pub fn groups(&self, category: Option<usize>, search: &str) -> Vec<GroupView> {
-        let search = search.trim().to_lowercase();
-        let mut groups: Vec<GroupView> = (0..3)
-            .map(|level| GroupView {
-                level,
-                count: 0,
-                collapsed: self.collapsed[level],
-                bulk: None,
+    /// The values of the tab, grouped by category, filtered by category and
+    /// by a case- and accent-insensitive search.
+    pub fn groups(&self, view: &View) -> Vec<GroupView> {
+        let search = fold(view.search.trim());
+        let mut groups: Vec<GroupView> = (0..CATEGORIES.len())
+            .map(|category| GroupView {
+                category,
                 rows: Vec::new(),
             })
             .collect();
-        let mut bulk: BTreeMap<usize, usize> = BTreeMap::new();
         for (i, value) in self.values.iter().enumerate() {
-            let level = level(value.confidence);
-            let replaced = self.is_replaced(i);
             let cat = category_index(value.category);
-            let found = matches_search(&value.value, &search);
-            if level == 0 && !replaced {
-                groups[0].count += 1;
-                // The bulk action only takes values the search shows.
-                if found {
-                    *bulk.entry(cat).or_insert(0) += 1;
-                }
-            } else if level > 0 {
-                groups[level].count += 1;
-            }
-            if !(found && category.is_none_or(|c| c == cat)) {
+            if self.tab_of(i) != view.tab
+                || !view.category.is_none_or(|c| c == cat)
+                || !matches_search(&value.value, &search)
+            {
                 continue;
             }
-            groups[level].rows.push(RowView {
+            groups[cat].rows.push(RowView {
                 id: i,
                 value: value.value.clone(),
                 category: cat,
@@ -277,20 +620,11 @@ impl ReviewState {
                 occurrences: value.occurrence_count(),
                 files: value.file_count(),
                 reason: value.reason.clone().unwrap_or_default(),
-                level,
-                replaced,
+                level: level(value.confidence),
+                replaced: self.is_replaced(i),
                 selected: self.selected == Some(i),
             });
         }
-        // The bulk action accepts the filtered category, or else the one with
-        // the most undecided values.
-        groups[0].bulk = match category {
-            Some(c) => bulk.get(&c).map(|n| (c, *n)),
-            None => bulk
-                .iter()
-                .max_by_key(|(c, n)| (**n, std::cmp::Reverse(**c)))
-                .map(|(c, n)| (*c, *n)),
-        };
         groups.retain(|g| !g.rows.is_empty());
         groups
     }
@@ -329,14 +663,12 @@ impl ReviewState {
             })
             .collect();
         spans.sort_unstable();
-        let mut markdown = String::new();
         let mut result = String::new();
         let mut cursor = start;
         for (s, e, i) in spans {
             if s < cursor {
                 continue;
             }
-            push_escaped(&mut markdown, &text[cursor..s]);
             push_escaped(&mut result, &text[cursor..s]);
             let shown = &self.values[i];
             let token = self
@@ -344,42 +676,58 @@ impl ReviewState {
                 .get(&shown.id)
                 .filter(|_| self.decision_for(shown) == Decision::Replace);
             let current = Some(i) == self.selected;
-            for (out, piece) in [
-                (&mut markdown, &text[s..e]),
-                (&mut result, token.map_or(&text[s..e], String::as_str)),
-            ] {
-                let _ = write!(out, "<font color=\"{}\">", self.color(shown));
-                if current {
-                    out.push_str("<u>");
-                }
-                push_escaped(out, piece);
-                if current {
-                    out.push_str("</u>");
-                }
-                out.push_str("</font>");
+            // Uncertain values that will stay in the text are underlined;
+            // the selected one is bold (Markdown: styled text has no `<b>`).
+            let uncertain = shown.confidence == Confidence::Low
+                && self.decision_for(shown) != Decision::Replace;
+            let (mark, close) = if current { ("**", "**") } else { ("", "") };
+            let _ = write!(result, "<font color=\"{}\">", self.color(shown));
+            if uncertain {
+                result.push_str("<u>");
             }
+            result.push_str(mark);
+            match token {
+                // A code in monospace, in the colour of its category.
+                Some(token) => {
+                    let _ = write!(result, "`{token}`");
+                }
+                None => push_escaped(&mut result, &text[s..e]),
+            }
+            result.push_str(close);
+            if uncertain {
+                result.push_str("</u>");
+            }
+            result.push_str("</font>");
             cursor = e;
         }
-        push_escaped(&mut markdown, &text[cursor..end]);
         push_escaped(&mut result, &text[cursor..end]);
+        // A hard break with nothing after it shows as a backslash.
+        while let Some(trimmed) = result.strip_suffix("\\\n") {
+            result.truncate(trimmed.len());
+        }
+        let nth_in_file = value.occurrences[..self.occurrence]
+            .iter()
+            .filter(|o| o.analysis == location.analysis)
+            .count();
         Some(Preview {
             analysis: location.analysis,
             offset: start,
             plain: text[start..end].to_owned(),
-            markdown,
             result,
             value: value.value.clone(),
             index: self.occurrence + 1,
             total: value.occurrences.len(),
+            nth_in_file,
         })
     }
 
+    /// Replaced values take their category colour; uncertain ones stay in
+    /// the warning colour, and discarded ones fade.
     fn color(&self, value: &ReviewValue) -> &'static str {
         match self.decision_for(value) {
+            Decision::Replace => CATEGORY_INFO[category_index(value.category)].color,
+            Decision::Leave => "#C47A1A",
             Decision::Discard => "#8A929C",
-            Decision::Leave => "#B45309",
-            Decision::Replace if value.confidence == Confidence::Medium => "#1E4FBF",
-            Decision::Replace => "#2F6B4F",
         }
     }
 
@@ -415,24 +763,32 @@ impl ReviewState {
 
     /// Adds the occurrences found by [`Self::find`] and selects their value.
     pub fn add(&mut self, occurrences: Occurrences) -> Result<(), ManualHitError> {
-        let first = occurrences
-            .hits()
-            .iter()
-            .enumerate()
-            .find_map(|(i, hits)| hits.first().map(|h| (i, h.start)));
+        let first = first_hit(&occurrences);
         occurrences.add_to(&mut self.analyses)?;
         self.refresh();
-        if let Some((analysis, start)) = first {
-            let found = self.values.iter().position(|v| {
-                v.occurrences
-                    .iter()
-                    .any(|o| o.analysis == analysis && o.start <= start && start < o.end)
-            });
-            if let Some(index) = found {
-                self.select(index);
-            }
+        if let Some(index) = first.and_then(|first| locate(&self.values, first)) {
+            self.select(index);
         }
         Ok(())
+    }
+
+    /// The code `value` would get if added by hand as the category at
+    /// `category` (an index of [`CATEGORIES`]), such as `[PERSON_04]`: the
+    /// run is replayed on a copy with the value added, so the number is the
+    /// one the output will have. `None` when nothing would be replaced (no
+    /// occurrence, or a decision already made for that value).
+    pub fn manual_code(&self, value: &str, category: usize) -> Option<String> {
+        let found = self.find(value, *CATEGORIES.get(category)?).ok()?;
+        let first = first_hit(&found)?;
+        let mut analyses = self.analyses.clone();
+        found.add_to(&mut analyses).ok()?;
+        let values = review_values(&analyses);
+        let target = &values[locate(&values, first)?];
+        let decisions = &self.decisions;
+        let tokens = preview_tokens(&analyses, &self.map, &|id| {
+            decision_of(decisions, &values, id)
+        });
+        tokens.get(&target.id).cloned()
     }
 
     /// The analyses with every decision applied, ready for `apply_plan`.
@@ -449,8 +805,27 @@ impl ReviewState {
     }
 }
 
+/// Analysis and start of the first hit of the occurrences found.
+fn first_hit(occurrences: &Occurrences) -> Option<(usize, usize)> {
+    occurrences
+        .hits()
+        .iter()
+        .enumerate()
+        .find_map(|(i, hits)| hits.first().map(|h| (i, h.start)))
+}
+
+/// The value that has a detection covering `at` (analysis, offset).
+fn locate(values: &[ReviewValue], at: (usize, usize)) -> Option<usize> {
+    values.iter().position(|v| {
+        v.occurrences
+            .iter()
+            .any(|o| o.analysis == at.0 && o.start <= at.1 && at.1 < o.end)
+    })
+}
+
+/// `search` is already folded.
 fn matches_search(value: &str, search: &str) -> bool {
-    search.is_empty() || value.to_lowercase().contains(search)
+    search.is_empty() || fold(value).contains(search)
 }
 
 fn decision_of(
@@ -478,6 +853,25 @@ fn line_window(text: &str, offset: usize, lines: usize) -> (usize, usize) {
         .nth(half)
         .map_or(text.len(), |(i, _)| offset + i);
     (start, end)
+}
+
+/// The part of an input file the Original view shows: the file exactly as it
+/// is, around the `nth` place (0-based) where `value` appears. When it does
+/// not appear as it is (the extractor changed it, as in a Word table), the
+/// start of the file; past the last place, the last one.
+pub fn original_excerpt(source: &str, value: &str, nth: usize) -> String {
+    let places: Vec<usize> = if value.is_empty() {
+        Vec::new()
+    } else {
+        source.match_indices(value).map(|(at, _)| at).collect()
+    };
+    let offset = places
+        .get(nth)
+        .or_else(|| places.last())
+        .copied()
+        .unwrap_or(0);
+    let (start, end) = line_window(source, offset, PREVIEW_LINES);
+    source[start..end].to_owned()
 }
 
 /// Appends `text` as literal Markdown: ASCII punctuation is escaped and
@@ -580,22 +974,27 @@ mod tests {
     }
 
     #[test]
-    fn uncertain_values_come_first_and_start_pending() {
+    fn uncertain_values_start_to_decide_and_pending_and_the_rest_replaced() {
         let state = state();
-        let groups = state.groups(None, "");
-        assert_eq!(groups[0].level, 0);
-        assert_eq!(groups[0].count, 2);
+        assert_eq!(names(&state, Tab::ToDecide), ["Sabadell", "Terrassa"]);
         assert_eq!(state.pending(), 2);
-        assert!(groups[0].rows.iter().all(|r| !r.replaced));
-        assert_eq!(groups[1].level, 1);
-        assert!(groups[1].rows.iter().all(|r| r.replaced));
+        let replaced = state.groups(&View {
+            tab: Tab::Replaced,
+            category: None,
+            search: "",
+        });
+        assert!(replaced.iter().flat_map(|g| &g.rows).all(|r| r.replaced));
     }
 
     #[test]
     fn a_value_shared_by_two_files_is_one_row() {
         let state = state();
         let row = state
-            .groups(None, "")
+            .groups(&View {
+                tab: Tab::Replaced,
+                category: None,
+                search: "",
+            })
             .into_iter()
             .flat_map(|g| g.rows)
             .find(|r| r.value == "Laura Gomez")
@@ -605,14 +1004,14 @@ mod tests {
     }
 
     #[test]
-    fn accepting_all_locations_replaces_them_on_commit() {
+    fn replacing_all_locations_replaces_them_on_commit() {
         let mut state = state();
-        let groups = state.groups(None, "");
-        assert_eq!(
-            groups[0].bulk,
-            Some((category_index(Category::Location), 2))
-        );
-        state.accept_all(category_index(Category::Location), "");
+        let view = View {
+            tab: Tab::ToDecide,
+            category: None,
+            search: "",
+        };
+        state.bulk(&view, category_index(Category::Location), Action::Replace);
         assert_eq!(state.pending(), 0);
         let analyses = state.commit();
         let mut map = TokenMap::new();
@@ -624,7 +1023,7 @@ mod tests {
     fn discarding_a_value_keeps_it_in_the_text() {
         let mut state = state();
         let phone = index_of(&state, "612 345 678");
-        state.toggle(phone);
+        state.act(phone, Action::Undo);
         assert_eq!(state.discarded(), 1);
         let analyses = state.commit();
         let out = nemo_core::apply(&analyses[0], &mut TokenMap::new()).unwrap();
@@ -633,44 +1032,94 @@ mod tests {
     }
 
     #[test]
-    fn toggling_twice_restores_the_default() {
+    fn undoing_a_decision_restores_the_default() {
         let mut state = state();
         let place = index_of(&state, "Sabadell");
-        state.toggle(place);
+        state.act(place, Action::Replace);
         assert!(state.is_replaced(place));
-        state.toggle(place);
+        state.act(place, Action::Undo);
         assert!(!state.is_replaced(place));
-    }
-
-    #[test]
-    fn filters_by_category_and_search() {
-        let state = state();
-        let person = category_index(Category::Person);
-        let rows: Vec<_> = state
-            .groups(Some(person), "")
-            .into_iter()
-            .flat_map(|g| g.rows)
-            .collect();
-        assert_eq!(rows.len(), 1);
-        assert!(
-            state
-                .groups(None, "terra")
-                .iter()
-                .all(|g| g.rows.len() == 1)
-        );
-        assert!(state.groups(None, "nothing").is_empty());
+        assert_eq!(state.tab_of(place), Tab::ToDecide);
     }
 
     #[test]
     fn preview_colors_detections_and_escapes_markdown() {
         let mut state = state();
-        state.select(index_of(&state, "612 345 678"));
+        let phone = index_of(&state, "612 345 678");
+        state.select(phone);
+        let token = state.tokens.get(&state.values()[phone].id).unwrap().clone();
         let preview = state.preview().unwrap();
         assert_eq!((preview.index, preview.total), (1, 1));
-        assert!(preview.markdown.contains("<u>612 345 678</u>"));
-        assert!(preview.markdown.contains("Sabadell</font>\\."));
-        assert!(preview.markdown.contains("\\\nPhone"));
+        // The selected value is bold, in the colour of its category.
+        assert!(
+            preview
+                .result
+                .contains(&format!("<font color=\"#0B7A55\">**`{token}`**</font>"))
+        );
+        // An uncertain value that stays in the text is underlined.
+        assert!(
+            preview
+                .result
+                .contains("<font color=\"#C47A1A\"><u>Sabadell</u></font>\\.")
+        );
+        assert!(preview.result.contains("\\\nPhone"));
         assert_eq!(preview.plain, state.analyses[0].text);
+    }
+
+    #[test]
+    fn the_preview_never_ends_with_a_stray_line_break() {
+        let mut state = state();
+        // The window ends at a line break: a hard break there would show as
+        // a backslash.
+        state.analyses[1].text.push('\n');
+        state.select(index_of(&state, "Terrassa"));
+        let preview = state.preview().unwrap();
+        assert!(!preview.result.ends_with('\\'), "{:?}", preview.result);
+        assert!(!preview.result.ends_with("\\\n"), "{:?}", preview.result);
+    }
+
+    #[test]
+    fn the_preview_knows_which_occurrence_of_its_file_it_shows() {
+        let mut state = state();
+        state.select(index_of(&state, "Laura Gomez"));
+        let first = state.preview().unwrap();
+        assert_eq!((first.analysis, first.nth_in_file), (0, 0));
+        state.step_occurrence(1);
+        let second = state.preview().unwrap();
+        // The second occurrence is the first one of the other file.
+        assert_eq!((second.analysis, second.nth_in_file), (1, 0));
+    }
+
+    #[test]
+    fn the_original_view_shows_the_file_as_it_is() {
+        let csv = "nombre;email\nAna Zorbaldo;ana@example.com\n";
+        assert_eq!(
+            original_excerpt(csv, "Ana Zorbaldo", 0),
+            csv,
+            "the whole file, byte for byte"
+        );
+    }
+
+    #[test]
+    fn the_original_view_centres_on_the_shown_occurrence() {
+        let lines: Vec<String> = (0..200)
+            .map(|n| match n {
+                10 | 150 => format!("line {n}: Ana Zorbaldo"),
+                _ => format!("line {n}"),
+            })
+            .collect();
+        let source = lines.join("\n");
+        let first = original_excerpt(&source, "Ana Zorbaldo", 0);
+        assert!(first.contains("line 10: Ana"), "{first}");
+        assert!(!first.contains("line 150"), "{first}");
+        let second = original_excerpt(&source, "Ana Zorbaldo", 1);
+        assert!(second.contains("line 150: Ana"), "{second}");
+        assert!(!second.contains("line 10:"), "{second}");
+        // An occurrence past the last one shows the last one.
+        assert_eq!(original_excerpt(&source, "Ana Zorbaldo", 7), second);
+        // A value the file does not contain as it is (the extractor changed
+        // it) shows the start of the file.
+        assert!(original_excerpt(&source, "Nobody", 0).starts_with("line 0\n"));
     }
 
     #[test]
@@ -681,27 +1130,11 @@ mod tests {
         let token = state.tokens.get(&state.values()[phone].id).unwrap().clone();
         let preview = state.preview().unwrap();
         assert!(!preview.result.contains("612 345 678"));
-        assert!(
-            preview
-                .result
-                .contains(&format!("<u>{}</u>", escaped(&token)))
-        );
+        assert!(preview.result.contains(&format!("**`{token}`**")));
         // The uncertain place is left as it is by default.
-        assert!(preview.result.contains("Sabadell</font>"));
-        state.toggle(phone);
-        assert!(
-            state
-                .preview()
-                .unwrap()
-                .result
-                .contains("<u>612 345 678</u>")
-        );
-    }
-
-    fn escaped(text: &str) -> String {
-        let mut out = String::new();
-        push_escaped(&mut out, text);
-        out
+        assert!(preview.result.contains("<u>Sabadell</u></font>"));
+        state.act(phone, Action::Undo);
+        assert!(state.preview().unwrap().result.contains("**612 345 678**"));
     }
 
     #[test]
@@ -727,20 +1160,16 @@ mod tests {
     }
 
     #[test]
-    fn the_bulk_action_only_takes_values_the_search_shows() {
-        let mut state = state();
-        let location = category_index(Category::Location);
-        assert_eq!(state.groups(None, "terr")[0].bulk, Some((location, 1)));
-        state.accept_all(location, "terr");
-        assert_eq!(state.pending(), 1, "the hidden uncertain value stays");
-    }
-
-    #[test]
     fn the_occurrence_on_screen_survives_a_refresh() {
         let mut state = state();
         state.select(index_of(&state, "Laura Gomez"));
         state.step_occurrence(1);
-        state.accept_all(category_index(Category::Location), "");
+        let view = View {
+            tab: Tab::ToDecide,
+            category: None,
+            search: "",
+        };
+        state.bulk(&view, category_index(Category::Location), Action::Replace);
         let preview = state.preview().unwrap();
         assert_eq!((preview.value.as_str(), preview.index), ("Laura Gomez", 2));
     }
@@ -751,6 +1180,254 @@ mod tests {
         let stale = state.values().len();
         assert_eq!(state.decision(stale), None);
         assert!(!state.is_replaced(stale));
+    }
+
+    fn names(state: &ReviewState, tab: Tab) -> Vec<String> {
+        state
+            .groups(&View {
+                tab,
+                category: None,
+                search: "",
+            })
+            .into_iter()
+            .flat_map(|g| g.rows)
+            .map(|r| r.value)
+            .collect()
+    }
+
+    #[test]
+    fn an_uncertain_value_moves_between_tabs_as_it_is_decided() {
+        let mut state = state();
+        let place = index_of(&state, "Sabadell");
+        assert!(names(&state, Tab::ToDecide).contains(&"Sabadell".to_owned()));
+        assert_eq!(state.tab_counts(), [2, 2, 0]);
+
+        state.act(place, Action::Replace);
+        assert_eq!(state.tab_of(place), Tab::Replaced);
+        assert!(names(&state, Tab::Replaced).contains(&"Sabadell".to_owned()));
+        assert_eq!(state.tab_counts(), [1, 3, 0]);
+
+        state.act(place, Action::Undo);
+        assert_eq!(state.tab_of(place), Tab::ToDecide);
+
+        state.act(place, Action::Leave);
+        assert_eq!(state.tab_of(place), Tab::Left);
+        assert!(names(&state, Tab::Left).contains(&"Sabadell".to_owned()));
+        assert_eq!(state.tab_counts(), [1, 2, 1]);
+        // Left as is is not replaced and still counts as pending.
+        assert!(!state.is_replaced(place));
+        assert_eq!(state.pending(), 2);
+
+        state.act(place, Action::Undo);
+        assert_eq!(state.tab_of(place), Tab::ToDecide);
+    }
+
+    #[test]
+    fn undoing_a_medium_value_leaves_it_as_is_and_replace_brings_it_back() {
+        let mut state = state();
+        let phone = index_of(&state, "612 345 678");
+        assert_eq!(state.tab_of(phone), Tab::Replaced);
+        state.act(phone, Action::Undo);
+        assert_eq!(state.tab_of(phone), Tab::Left);
+        assert!(!state.is_replaced(phone));
+        assert_eq!(state.discarded(), 1);
+        state.act(phone, Action::Replace);
+        assert_eq!(state.tab_of(phone), Tab::Replaced);
+        // Leave on a certain value is the same as undo.
+        state.act(phone, Action::Leave);
+        assert_eq!(state.tab_of(phone), Tab::Left);
+    }
+
+    #[test]
+    fn decided_counts_only_uncertain_values_the_user_replaced_or_left() {
+        let mut state = state();
+        assert_eq!(state.decided(), (0, 2));
+        state.act(index_of(&state, "Sabadell"), Action::Replace);
+        assert_eq!(state.decided(), (1, 2));
+        state.act(index_of(&state, "Terrassa"), Action::Leave);
+        assert_eq!(state.decided(), (2, 2));
+        // A certain value never counts.
+        state.act(index_of(&state, "612 345 678"), Action::Undo);
+        assert_eq!(state.decided(), (2, 2));
+        state.act(index_of(&state, "Terrassa"), Action::Undo);
+        assert_eq!(state.decided(), (1, 2));
+    }
+
+    #[test]
+    fn groups_are_by_category_with_filter_and_search() {
+        let state = state();
+        let groups = state.groups(&View {
+            tab: Tab::Replaced,
+            category: None,
+            search: "",
+        });
+        let cats: Vec<usize> = groups.iter().map(|g| g.category).collect();
+        assert_eq!(
+            cats,
+            [
+                category_index(Category::Contact),
+                category_index(Category::Person)
+            ]
+        );
+        let only = state.groups(&View {
+            tab: Tab::Replaced,
+            category: Some(category_index(Category::Person)),
+            search: "",
+        });
+        assert_eq!(only.len(), 1);
+        assert!(
+            state
+                .groups(&View {
+                    tab: Tab::ToDecide,
+                    category: None,
+                    search: "TERRA"
+                })
+                .iter()
+                .all(|g| g.rows.len() == 1)
+        );
+        assert_eq!(
+            state.category_counts(Tab::Replaced),
+            [
+                (category_index(Category::Contact), 1),
+                (category_index(Category::Person), 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bulk_action_takes_the_values_of_one_category_the_search_shows() {
+        let mut state = state();
+        let location = category_index(Category::Location);
+        let view = View {
+            tab: Tab::ToDecide,
+            category: None,
+            search: "terr",
+        };
+        state.bulk(&view, location, Action::Replace);
+        assert_eq!(state.tab_of(index_of(&state, "Terrassa")), Tab::Replaced);
+        assert_eq!(state.tab_of(index_of(&state, "Sabadell")), Tab::ToDecide);
+        let all = View {
+            tab: Tab::Replaced,
+            category: None,
+            search: "",
+        };
+        state.bulk(&all, location, Action::Undo);
+        assert_eq!(state.tab_of(index_of(&state, "Terrassa")), Tab::ToDecide);
+        // Persons are untouched by a bulk action on locations.
+        assert_eq!(state.tab_of(index_of(&state, "Laura Gomez")), Tab::Replaced);
+    }
+
+    #[test]
+    fn deciding_the_selected_value_moves_on_to_the_next_one_in_the_tab() {
+        let mut state = state();
+        let view = View {
+            tab: Tab::ToDecide,
+            category: None,
+            search: "",
+        };
+        state.select(index_of(&state, "Sabadell"));
+        state.act_on_selected(&view, Action::Replace);
+        assert_eq!(state.tab_of(index_of(&state, "Sabadell")), Tab::Replaced);
+        assert_eq!(state.preview().unwrap().value, "Terrassa");
+    }
+
+    #[test]
+    fn arrows_move_the_selection_through_what_the_view_shows() {
+        let mut state = state();
+        let view = View {
+            tab: Tab::Replaced,
+            category: None,
+            search: "",
+        };
+        state.sync_selection(&view);
+        let first = state.preview().unwrap().value;
+        state.move_selection(&view, 1);
+        let second = state.preview().unwrap().value;
+        assert_ne!(first, second);
+        // At the end it stays on the last one.
+        state.move_selection(&view, 1);
+        assert_eq!(state.preview().unwrap().value, second);
+        state.move_selection(&view, -1);
+        assert_eq!(state.preview().unwrap().value, first);
+        // A selection outside the view moves to its first value.
+        state.select(index_of(&state, "Sabadell"));
+        state.sync_selection(&view);
+        assert_eq!(state.preview().unwrap().value, first);
+    }
+
+    fn found(query: &str) -> Vec<&'static str> {
+        search_categories(query)
+            .into_iter()
+            .map(|c| CATEGORY_INFO[c].name)
+            .collect()
+    }
+
+    #[test]
+    fn the_category_search_matches_names_and_examples_without_accents_or_case() {
+        assert_eq!(found("loc"), ["Location"]);
+        assert_eq!(found("IBAN"), ["Financial"]);
+        assert_eq!(found("dni"), ["Identity"]);
+        assert_eq!(found("  DNI "), ["Identity"]);
+        assert_eq!(found("passport"), ["Identity"]);
+        assert_eq!(found("email"), ["Contact"]);
+        assert_eq!(found("api key"), ["Secret"]);
+        // Words of the documents' languages find the same categories.
+        assert_eq!(found("ubicación"), ["Location"]);
+        assert_eq!(found("UBICACION"), ["Location"]);
+        assert_eq!(found("teléfono"), ["Contact"]);
+        assert!(found("zzz").is_empty());
+    }
+
+    #[test]
+    fn without_a_query_the_suggested_categories_come_first() {
+        let all = found("");
+        assert_eq!(all.len(), 10);
+        assert_eq!(all[..3], ["Person", "Location", "Organization"]);
+        let mut rest = all[3..].to_vec();
+        let mut sorted = rest.clone();
+        sorted.sort_unstable();
+        rest.dedup();
+        assert_eq!(rest, sorted, "the others are alphabetical");
+        assert_eq!(found("   "), all);
+    }
+
+    #[test]
+    fn a_query_keeps_the_suggested_ones_first_among_the_matches() {
+        // "o" is in many names: Person, Location, Organization stay on top.
+        let all = found("o");
+        assert_eq!(all[..3], ["Person", "Location", "Organization"]);
+    }
+
+    #[test]
+    fn the_code_of_a_manual_value_is_the_next_free_one_or_none() {
+        let state = state();
+        let contact = category_index(Category::Contact);
+        let person = category_index(Category::Person);
+        assert_eq!(
+            state.manual_code("Phone", contact).as_deref(),
+            Some("[CONTACT_01]")
+        );
+        // "Laura Gomez" is PERSON_01 and appears first in the text.
+        assert_eq!(
+            state.manual_code("Sabadell", person).as_deref(),
+            Some("[PERSON_02]")
+        );
+        // Nothing found, so there is no honest code.
+        assert_eq!(state.manual_code("Nowhere", person), None);
+        // Prefix of every category as the core assigns it.
+        for (i, info) in CATEGORY_INFO.iter().enumerate() {
+            let code = state.manual_code("Phone", i).unwrap();
+            assert!(code.starts_with(&format!("[{}_", info.code)), "{code}");
+        }
+    }
+
+    #[test]
+    fn category_colors_match_the_theme_tokens() {
+        let theme = include_str!("../ui/theme.slint");
+        for info in CATEGORY_INFO {
+            let token = format!("cat-{}: {};", info.name.to_lowercase(), info.color);
+            assert!(theme.contains(&token), "theme.slint lacks {token}");
+        }
     }
 
     #[test]

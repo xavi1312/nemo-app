@@ -15,6 +15,7 @@ export struct InputRow {
 export struct CategoryChip {
     // Category index (see AppState.category-name), or -1 for every category.
     id: int,
+    // Values of the category in the current tab.
     count: int,
 }
 
@@ -33,14 +34,10 @@ export struct ValueRow {
     selected: bool,
 }
 
+// The values of one category in the current tab.
 export struct ValueGroup {
-    level: int,
-    // Values in the group; for the uncertain group, those still undecided.
+    category: int,
     count: int,
-    collapsed: bool,
-    // Category the bulk action accepts, or -1 when there is none.
-    bulk-category: int,
-    bulk-count: int,
     values: [ValueRow],
 }
 
@@ -78,11 +75,19 @@ export struct RevertRow {
 }
 
 export global AppState {
-    // 0 Protect documents (the wizard), 1 Recover original data.
-    in-out property <int> tab;
+    // The screen shown: 0 the wizard that protects documents, 1 Recover
+    // data, 2 Models. Leaving the wizard keeps its step.
+    in-out property <int> screen;
+    // Nothing switches while a task runs.
+    out property <bool> locked: busy || revert-busy || model-busy >= 0;
 
-    // 0 Prepare, 1 Review, 2 Result.
+    // The wizard's step: 0 Documents, 1 How to protect, 2 Review, 3 Save,
+    // 4 Done.
     in-out property <int> step;
+    // Moves to `step`, clearing any problem shown (handled in Rust, which
+    // also fills the Save screen when it is entered).
+    callback goto-step(int);
+
     // An error to show; English text from the core, never a detected value.
     in property <string> error;
     // A known problem worded by problem-text(); 0 shows `error` as it is.
@@ -99,8 +104,10 @@ export global AppState {
         : error-code == 8 ? @tr("This recovery file was made with a newer version of Nemo. Update Nemo to use it.")
         : error-code == 9 ? @tr("The recovery file cannot be read or saved. Check that you can write in its folder.")
         : error-code == 10 ? @tr("The documents were written, but the recovery file could not be saved. Without it the original data cannot be recovered.")
-        : error-code == 11 ? @tr("The model for scanned pages and images is damaged. Install it again under Local models, or untick it.")
-        : error-code == 12 ? @tr("The model for names, organizations and places is damaged. Install it again under Local models, or untick it.")
+        : error-code == 11 ? @tr("The model for scanned pages and images is damaged. Install it again under Models, or switch it off there.")
+        : error-code == 12 ? @tr("The model for names, organizations and places is damaged. Install it again under Models, or switch it off there.")
+        : error-code == 13 ? @tr("Choose where to save the copies.")
+        : error-code == 14 ? @tr("The documents are not the same as when they were analyzed. Go back and analyze again.")
         : error
     }
 
@@ -112,6 +119,20 @@ export global AppState {
     public pure function category-name(id: int) -> string {
         id < 0 ? @tr("All") : category-names[id]
     }
+    // Examples shown under a category when choosing one by hand. The search
+    // matches English examples kept in crates/gui/src/review.rs.
+    public pure function category-hint(id: int) -> string {
+        id == 0 ? @tr("DNI, NIE, CIF, NSS, passport, number plate")
+        : id == 1 ? @tr("Email, phone, postal address, GPS")
+        : id == 2 ? @tr("IBAN, card number, BIC")
+        : id == 3 ? @tr("First names and surnames")
+        : id == 4 ? @tr("Companies, clinics, schools")
+        : id == 5 ? @tr("Health card (CIP), medical record, diagnosis code")
+        : id == 6 ? @tr("Case number, NIG, date of birth")
+        : id == 7 ? @tr("Passwords, API keys, private keys")
+        : id == 8 ? @tr("IP address, user folder path")
+        : @tr("Places and regions")
+    }
 
     // Prepare.
     in property <[InputRow]> inputs;
@@ -120,6 +141,8 @@ export global AppState {
     in-out property <bool> pseudonymize;
     in-out property <string> map-path;
     in-out property <string> map-password;
+    // Asked only when the recovery file does not exist yet.
+    in-out property <string> map-password-repeat;
     in property <bool> map-exists;
     // NER: 0 installed, 1 not installed, 2 not available on this platform,
     // 3 damaged or incompatible.
@@ -160,6 +183,7 @@ export global AppState {
     callback model-install(int);
     callback model-install-file(int);
     callback model-cancel();
+    // Documents added, and for a new recovery file the passwords match.
     in property <bool> can-analyze;
     in property <bool> busy;
     in property <int> progress-index;
@@ -176,6 +200,15 @@ export global AppState {
     callback cancel();
 
     // Review.
+    // The tab: 0 To decide, 1 Will be replaced, 2 Left as is.
+    in-out property <int> tab;
+    in property <int> count-decide;
+    in property <int> count-replaced;
+    in property <int> count-left;
+    // Uncertain values, and those the user replaced or left.
+    in property <int> uncertain-total;
+    in property <int> uncertain-decided;
+    // The categories of the current tab, for the filter; the first is -1.
     in property <[CategoryChip]> categories;
     in-out property <int> category-filter: -1;
     in-out property <string> search;
@@ -185,7 +218,11 @@ export global AppState {
     in property <int> pending;
     in property <int> discarded;
     in property <string> preview-file;
-    in property <styled-text> preview-text;
+    // The Original view: the input file exactly as it is on disk, around the
+    // shown occurrence. For Word, Excel, PDF and images, which are not text,
+    // the text Nemo read, and `preview-original-extracted` is true.
+    in property <string> preview-original;
+    in property <bool> preview-original-extracted;
     // The same text as it will be written, with the tokens in place.
     in property <styled-text> preview-result;
     // Show the expected result (the default) or the detections.
@@ -200,12 +237,30 @@ export global AppState {
     // Occurrences found for the selection, or -1 before searching.
     in property <int> add-occurrences: -1;
     in property <int> add-file-count;
+    // The category chosen for the value added by hand (an index of
+    // category-names), the search typed in the selector, the categories it
+    // finds (suggested first) with the code each would give, and the code
+    // the chosen one gives, such as [PERSON_04].
+    in-out property <int> add-category: 3;
+    in-out property <string> add-query;
+    in property <[int]> add-matches;
+    in property <[string]> add-codes;
+    in property <string> add-code;
+    // Whether each of add-matches is one of the suggested categories.
+    in property <[bool]> add-suggested;
 
+    // The tab, the search or the category filter changed.
     callback filter-changed();
-    callback toggle-value(int);
+    // Replace (0), leave (1) or undo (2) the value with this id; every
+    // occurrence follows.
+    callback decide(int, int);
+    // The same for the selected value, from the keyboard.
+    callback decide-selected(int);
+    callback move-selection(int);
     callback select-value(int);
-    callback bulk(int);
-    callback toggle-group(int);
+    // Applies an action (0, 1 or 2) to the values of a category in the tab.
+    callback bulk(int, int);
+    callback add-query-changed();
     callback previous-occurrence();
     callback next-occurrence();
     callback selection-changed(int, int);
@@ -215,7 +270,19 @@ export global AppState {
     callback back();
     callback apply();
 
-    // Result.
+    // Save: the output is chosen here, right before writing.
+    // 0 nothing typed, 1 a new folder, 2 an empty folder, 3 a .md file,
+    // 4 something that is not an empty folder.
+    in property <int> output-hint;
+    // Copies that will be written and distinct values that will be replaced.
+    in property <int> save-copies;
+    in property <int> save-values;
+    // Worth a look first. kind: 0 uncertain values left, 1 health data,
+    // 2 scanned PDFs not written, 3 files not written.
+    in property <[Notice]> save-notices;
+    callback output-changed();
+
+    // Done.
     in property <int> processed;
     in property <int> replaced;
     in property <int> distinct-replaced;
@@ -227,10 +294,13 @@ export global AppState {
 
     callback open-report();
     callback open-output();
+    // «Protect more documents»: a new run that keeps the recovery file path.
     callback new-run();
 
     // Recover original data (revert).
     in property <[RevertInput]> revert-inputs;
+    // Inputs that are texts (or folders): the ones a run will look at.
+    in property <int> revert-ready;
     in-out property <string> revert-map-path;
     in-out property <string> revert-password;
     // Empty: each result goes next to its text.
@@ -238,7 +308,7 @@ export global AppState {
     in property <bool> revert-busy;
     in property <string> revert-error;
     in property <int> revert-error-code;
-    // Whether a run finished, and its rows.
+    // Whether a run finished, and its rows. «Recover more texts» clears it.
     in property <bool> revert-done;
     in property <int> revert-restored;
     in property <[RevertRow]> revert-results;
@@ -251,4 +321,6 @@ export global AppState {
     callback revert-changed();
     callback revert-run();
     callback revert-open(int);
+    // Starts over with new texts (the results are dropped).
+    callback revert-more();
 }

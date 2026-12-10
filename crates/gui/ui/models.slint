@@ -1,0 +1,229 @@
+// Models: the optional local models that find more personal data, and
+// whether each one is used when analysing.
+
+import { ProgressIndicator } from "std-widgets.slint";
+import { Theme, NemoButton, Card, Pill, Icon, VCenter, Page } from "theme.slint";
+import { AppState } from "state.slint";
+
+// An on/off switch.
+component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> label;
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: !root.enabled ? Theme.track : root.checked ? Theme.accent : #B4B8BD;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.checked = !root.checked; } }
+    Rectangle {
+        y: 3px;
+        x: root.checked ? 21px : 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.surface;
+        animate x { duration: 120ms; }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.checked = !root.checked; }
+    }
+}
+
+// One local model: its state, whether this run uses it, and installing it.
+component ModelCard inherits Card {
+    // 0 NER, 1 OCR.
+    in property <int> kind;
+    in property <string> title;
+    in property <string> description;
+    // Shown in warning colour, for example what happens without the model.
+    in property <string> caveat;
+    in property <string> shape;
+    in property <color> tint;
+    in property <color> tint-bg;
+    // 0 installed, 1 not installed, 2 not available, 3 damaged.
+    in property <int> state;
+    in property <string> version;
+    // Two-way, so the switch and the state never disagree after a click.
+    in-out property <bool> checked;
+    property <bool> installing: AppState.model-busy == root.kind;
+    property <bool> idle: AppState.model-busy < 0 && !AppState.busy;
+    border-radius: 16px;
+
+    VerticalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 22px;
+        padding-bottom: 22px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            spacing: 16px;
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 12px;
+                background: root.tint-bg;
+                Icon { shape: root.shape; tint: root.tint; size: 22px; }
+            }
+            VerticalLayout {
+                spacing: 4px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Text { text: root.title; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+                    VCenter {
+                        Pill {
+                            kind: root.state == 0 ? 0 : root.state == 3 ? 3 : 2;
+                            text: root.state == 0 ? @tr("Installed · model {}", root.version)
+                                : root.state == 1 ? @tr("Not installed")
+                                : root.state == 2 ? @tr("Not available on this platform")
+                                : @tr("Damaged or incompatible");
+                        }
+                    }
+                }
+                Text { text: root.description; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
+                if root.caveat != "" && root.state != 0: Text { text: root.caveat; font-size: 13px; color: Theme.warn; wrap: word-wrap; }
+            }
+            VCenter {
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    Text { text: @tr("Use when analysing"); font-size: 14px; font-weight: 500; vertical-alignment: center; }
+                    Toggle {
+                        label: @tr("Use when analysing");
+                        checked <=> root.checked;
+                        // Only an installed model can be used.
+                        enabled: root.state == 0 && !AppState.busy && !root.installing;
+                    }
+                }
+            }
+        }
+
+        if root.installing: Rectangle {
+            background: Theme.background;
+            border-radius: 10px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        text: AppState.model-total-mb > 0
+                            ? @tr("Downloading and checking · {} of {} MB", AppState.model-downloaded-mb, AppState.model-total-mb)
+                            : AppState.model-downloaded-mb > 0 ? @tr("Downloading and checking · {} MB", AppState.model-downloaded-mb)
+                            : @tr("Installing…");
+                        font-size: 12px;
+                        color: Theme.text-soft;
+                        horizontal-stretch: 1;
+                    }
+                    NemoButton { text: @tr("Cancel"); quiet: true; control-height: 20px; font-size: 12px; clicked => { AppState.model-cancel(); } }
+                }
+                ProgressIndicator {
+                    height: 6px;
+                    indeterminate: AppState.model-total-mb == 0;
+                    progress: AppState.model-total-mb == 0 ? 0 : AppState.model-downloaded-mb / AppState.model-total-mb;
+                }
+            }
+        }
+
+        if !root.installing && root.state != 2: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            if AppState.can-download && root.state != 0: NemoButton {
+                text: @tr("Install");
+                primary: true;
+                control-height: 36px;
+                font-size: 13px;
+                enabled: root.idle;
+                clicked => { AppState.model-install(root.kind); }
+            }
+            if AppState.can-download && root.state == 0: NemoButton {
+                text: @tr("Update");
+                control-height: 36px;
+                font-size: 13px;
+                enabled: root.idle;
+                clicked => { AppState.model-install(root.kind); }
+            }
+            NemoButton {
+                text: @tr("Install from file…");
+                quiet: true;
+                control-height: 36px;
+                font-size: 13px;
+                enabled: root.idle;
+                clicked => { AppState.model-install-file(root.kind); }
+            }
+        }
+
+        if !root.installing && AppState.model-done-kind == root.kind && AppState.model-done > 0: Text {
+            text: AppState.model-done == 1 ? @tr("Model {} installed.", AppState.model-done-version)
+                : AppState.model-done == 2 ? @tr("You already have the newest model ({}).", AppState.model-done-version)
+                : AppState.model-done == 3 ? @tr("Cancelled. Nothing changed.")
+                : AppState.model-problem-text();
+            font-size: 13px;
+            wrap: word-wrap;
+            color: AppState.model-done == 4 ? Theme.danger : AppState.model-done == 3 ? Theme.muted : Theme.ok;
+        }
+    }
+}
+
+export component ModelsScreen inherits Rectangle {
+    background: Theme.background;
+
+    Page {
+        column: 800px;
+        top: 36px;
+        spacing: 20px;
+
+        VerticalLayout {
+            spacing: 6px;
+            Text { text: @tr("Detection models"); font-size: 28px; font-weight: 700; }
+            Text {
+                text: @tr("Optional extras that find more personal data. They run on this computer: installing downloads the model once and checks its signature. Your documents are never sent.");
+                font-size: 15px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+
+        ModelCard {
+            kind: 0;
+            title: @tr("Names, organizations and places");
+            description: @tr("Finds names the dictionary misses, such as foreign surnames, and organizations and places.");
+            caveat: @tr("Without it, names are found with the dictionary only.");
+            shape: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M16 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0";
+            tint: Theme.cat-person;
+            tint-bg: Theme.cat-person-bg;
+            state: AppState.ner-state;
+            version: AppState.ner-version;
+            checked <=> AppState.use-ner;
+        }
+        ModelCard {
+            kind: 1;
+            title: @tr("Scanned pages and images");
+            description: @tr("Reads text from scanned PDFs and from PNG, JPG and TIFF images.");
+            caveat: @tr("Without it, scanned PDFs are left pending and images are skipped.");
+            shape: "M4 8V5a1 1 0 0 1 1-1h3 M16 4h3a1 1 0 0 1 1 1v3 M20 16v3a1 1 0 0 1-1 1h-3 M8 20H5a1 1 0 0 1-1-1v-3 M4 12h16";
+            tint: Theme.cat-location;
+            tint-bg: Theme.cat-location-bg;
+            state: AppState.ocr-state;
+            version: AppState.ocr-version;
+            checked <=> AppState.use-ocr;
+        }
+
+        Text {
+            text: AppState.can-download
+                ? @tr("Install downloads the model from the Nemo releases on GitHub and checks it is authentic. Your documents are never sent. Without internet, download the package and its .minisig file on another computer and use Install from file…")
+                : @tr("This version does not download: get the package and its .minisig file from the Nemo releases on GitHub and use Install from file…");
+            font-size: 13px;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+    }
+}

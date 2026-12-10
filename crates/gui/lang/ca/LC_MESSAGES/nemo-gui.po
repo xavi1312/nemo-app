@@ -1,0 +1,1070 @@
+# Catalan translation of the Nemo graphical interface.
+msgid ""
+msgstr ""
+"Language: ca\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: documents.slint
+msgid "Which documents do you want to protect?"
+msgstr "Quins documents vols protegir?"
+
+#: documents.slint
+msgid "Add files or whole folders. The same person gets the same code in all of them."
+msgstr "Afegeix fitxers o carpetes senceres. Una mateixa persona rep el mateix codi en tots."
+
+#: documents.slint
+msgid "Drop files or folders here"
+msgstr "Arrossega aquí fitxers o carpetes"
+
+#: documents.slint
+msgid "Add files…"
+msgstr "Afegeix fitxers…"
+
+#: documents.slint
+msgid "Add folder…"
+msgstr "Afegeix una carpeta…"
+
+#: documents.slint
+msgid "Word, Excel, PDF, text, CSV and JSON"
+msgstr "Word, Excel, PDF, text, CSV i JSON"
+
+#: documents.slint
+msgid "Word, Excel, PDF, images, text, CSV and JSON"
+msgstr "Word, Excel, PDF, imatges, text, CSV i JSON"
+
+#: documents.slint
+msgid "counting files…"
+msgstr "comptant fitxers…"
+
+#: documents.slint
+msgid "{n} file"
+msgid_plural "{n} files"
+msgstr[0] "{n} fitxer"
+msgstr[1] "{n} fitxers"
+
+#: documents.slint
+msgid "Unsupported"
+msgstr "No compatible"
+
+#: documents.slint
+msgid "Needs the OCR model"
+msgstr "Cal el model d'OCR"
+
+#: documents.slint
+msgid "Remove input"
+msgstr "Treu l'entrada"
+
+#: documents.slint
+msgid "Nothing added yet"
+msgstr "Encara no has afegit res"
+
+#: documents.slint
+msgid "{n} item"
+msgid_plural "{n} items"
+msgstr[0] "{n} element"
+msgstr[1] "{n} elements"
+
+#: documents.slint
+msgid "nothing is written until step 4"
+msgstr "no s'escriu res fins al pas 4"
+
+#: documents.slint
+msgid "Continue"
+msgstr "Continua"
+
+#: done.slint
+msgid "Cancelled: the remaining files were not written."
+msgstr "Cancel·lat: els fitxers restants no s'han escrit."
+
+#: done.slint
+msgid "{n} protected copy saved"
+msgid_plural "{n} protected copies saved"
+msgstr[0] "{n} còpia protegida desada"
+msgstr[1] "{n} còpies protegides desades"
+
+#: done.slint
+msgid "detected values cleared from memory"
+msgstr "valors detectats esborrats de la memòria"
+
+#: done.slint
+msgid "Open report"
+msgstr "Obre l'informe"
+
+#: done.slint
+msgid "Open folder"
+msgstr "Obre la carpeta"
+
+#: done.slint
+msgid "When the AI answers, put the names back"
+msgstr "Quan la IA respongui, torna a posar els noms"
+
+#: done.slint
+msgid "Recover original data with your recovery file"
+msgstr "Recupera les dades originals amb el teu arxiu de recuperació"
+
+#: done.slint
+msgid "Protect more documents"
+msgstr "Protegeix més documents"
+
+#: done.slint
+msgid "Start again with other files or folders"
+msgstr "Torna a començar amb altres fitxers o carpetes"
+
+#: done.slint
+msgid "Files"
+msgstr "Fitxers"
+
+#: done.slint
+msgid "Showing all {}"
+msgstr "Es mostren tots els {}"
+
+#: done.slint
+msgid "Showing {} of {}"
+msgstr "Es mostren {} de {}"
+
+#: done.slint
+msgid "Show fewer"
+msgstr "Mostra'n menys"
+
+#: done.slint
+msgid "Show all"
+msgstr "Mostra'n tots"
+
+#: done.slint
+msgid "Document"
+msgstr "Document"
+
+#: done.slint
+msgid "Saved as"
+msgstr "Desat com a"
+
+#: done.slint
+msgid "Status"
+msgstr "Estat"
+
+#: done.slint
+msgid "Replaced"
+msgstr "Substituïts"
+
+#: done.slint
+msgid "Saved"
+msgstr "Desat"
+
+#: done.slint
+msgid "Nothing found"
+msgstr "No s'ha trobat res"
+
+#: done.slint
+msgid "Saved, renamed"
+msgstr "Desat, reanomenat"
+
+#: done.slint
+msgid "Needs OCR"
+msgstr "Cal OCR"
+
+#: done.slint
+msgid "Skipped"
+msgstr "Omès"
+
+#: done.slint
+msgid "Failed"
+msgstr "Fallit"
+
+#: done.slint
+msgid "Nemo reduces the risk but does not guarantee anonymization. Review the documents before sharing them."
+msgstr "Nemo redueix el risc, però no garanteix l'anonimització. Revisa els documents abans de compartir-los."
+
+#: models.slint
+msgid "Installed · model {}"
+msgstr "Instal·lat · model {}"
+
+#: models.slint
+msgid "Not installed"
+msgstr "No instal·lat"
+
+#: models.slint
+msgid "Not available on this platform"
+msgstr "No disponible en aquesta plataforma"
+
+#: models.slint
+msgid "Damaged or incompatible"
+msgstr "Malmès o incompatible"
+
+#: models.slint
+msgid "Use when analysing"
+msgstr "Fes-lo servir en analitzar"
+
+#: models.slint
+msgid "Downloading and checking · {} of {} MB"
+msgstr "Baixant i comprovant · {} de {} MB"
+
+#: models.slint
+msgid "Downloading and checking · {} MB"
+msgstr "Baixant i comprovant · {} MB"
+
+#: models.slint
+msgid "Installing…"
+msgstr "Instal·lant…"
+
+#: models.slint
+msgid "Cancel"
+msgstr "Cancel·la"
+
+#: models.slint
+msgid "Install"
+msgstr "Instal·la"
+
+#: models.slint
+msgid "Update"
+msgstr "Actualitza"
+
+#: models.slint
+msgid "Install from file…"
+msgstr "Instal·la des d'un fitxer…"
+
+#: models.slint
+msgid "Model {} installed."
+msgstr "Model {} instal·lat."
+
+#: models.slint
+msgid "You already have the newest model ({})."
+msgstr "Ja tens el model més recent ({})."
+
+#: models.slint
+msgid "Cancelled. Nothing changed."
+msgstr "Cancel·lat. No ha canviat res."
+
+#: models.slint
+msgid "Detection models"
+msgstr "Models de detecció"
+
+#: models.slint
+msgid "Optional extras that find more personal data. They run on this computer: installing downloads the model once and checks its signature. Your documents are never sent."
+msgstr "Complements opcionals que troben més dades personals. S'executen en aquest ordinador: en instal·lar-los, es baixa el model una sola vegada i se'n comprova la signatura. Els teus documents mai no s'envien."
+
+#: models.slint
+msgid "Names, organizations and places"
+msgstr "Noms, organitzacions i llocs"
+
+#: models.slint
+msgid "Finds names the dictionary misses, such as foreign surnames, and organizations and places."
+msgstr "Troba noms que el diccionari no reconeix, com ara cognoms estrangers, i també organitzacions i llocs."
+
+#: models.slint
+msgid "Without it, names are found with the dictionary only."
+msgstr "Sense aquest model, els noms només es busquen amb el diccionari."
+
+#: models.slint
+msgid "Scanned pages and images"
+msgstr "Pàgines escanejades i imatges"
+
+#: models.slint
+msgid "Reads text from scanned PDFs and from PNG, JPG and TIFF images."
+msgstr "Llegeix el text de PDF escanejats i d'imatges PNG, JPG i TIFF."
+
+#: models.slint
+msgid "Without it, scanned PDFs are left pending and images are skipped."
+msgstr "Sense aquest model, els PDF escanejats queden pendents i les imatges s'ometen."
+
+#: models.slint
+msgid "Install downloads the model from the Nemo releases on GitHub and checks it is authentic. Your documents are never sent. Without internet, download the package and its .minisig file on another computer and use Install from file…"
+msgstr "Instal·la baixa el model de les publicacions de Nemo a GitHub i comprova que és autèntic. Els teus documents mai no s'envien. Sense internet, baixa el paquet i el seu fitxer .minisig en un altre ordinador i fes servir Instal·la des d'un fitxer…"
+
+#: models.slint
+msgid "This version does not download: get the package and its .minisig file from the Nemo releases on GitHub and use Install from file…"
+msgstr "Aquesta versió no baixa res: obtín el paquet i el seu fitxer .minisig a les publicacions de Nemo a GitHub i fes servir Instal·la des d'un fitxer…"
+
+#: protection.slint
+msgid "How do you want to protect them?"
+msgstr "Com els vols protegir?"
+
+#: protection.slint
+msgid "names, IDs and contact details become codes such as [PERSON_01]"
+msgstr "els noms, els identificadors i les dades de contacte es converteixen en codis com [PERSON_01]"
+
+#: protection.slint
+msgid "Remove for good"
+msgstr "Elimina-les definitivament"
+
+#: protection.slint
+msgid "No key is kept. Nobody can put the original data back."
+msgstr "No es guarda cap clau. Ningú no podrà tornar a posar les dades originals."
+
+#: protection.slint
+msgid "Replace with codes I can undo"
+msgstr "Substitueix-les per codis que pugui desfer"
+
+#: protection.slint
+msgid "A recovery file remembers which code is which person."
+msgstr "Un arxiu de recuperació recorda quin codi correspon a cada persona."
+
+#: protection.slint
+msgid "Recovery file"
+msgstr "Arxiu de recuperació"
+
+#: protection.slint
+msgid "Choose…"
+msgstr "Tria…"
+
+#: protection.slint
+msgid "Password"
+msgstr "Contrasenya"
+
+#: protection.slint
+msgid "Repeat password"
+msgstr "Repeteix la contrasenya"
+
+#: protection.slint
+msgid "The passwords do not match."
+msgstr "Les contrasenyes no coincideixen."
+
+#: protection.slint
+msgid "Keep it outside the output folder. You will need it, with its password, to recover the original data. If you lose either, the data cannot be recovered."
+msgstr "Guarda'l fora de la carpeta de sortida. El necessitaràs, juntament amb la contrasenya, per recuperar les dades originals. Si perds qualsevol dels dos, les dades no es podran recuperar."
+
+#: protection.slint
+msgid "This recovery file already exists: Nemo opens it with its password and adds the new data, so the same person keeps the same code."
+msgstr "Aquest arxiu de recuperació ja existeix: Nemo l'obre amb la seva contrasenya i hi afegeix les dades noves, de manera que una mateixa persona conserva el mateix codi."
+
+#: protection.slint
+msgid "A new recovery file is created with this password. Write the password down: without it the original data cannot be recovered."
+msgstr "Es crearà un arxiu de recuperació nou amb aquesta contrasenya. Apunta-la: sense ella, les dades originals no es podran recuperar."
+
+#: protection.slint
+msgid "Names and places: {}"
+msgstr "Noms i llocs: {}"
+
+#: protection.slint
+msgid "model"
+msgstr "model"
+
+#: protection.slint
+msgid "dictionary only"
+msgstr "només diccionari"
+
+#: protection.slint
+msgid "Scanned pages and images: {}"
+msgstr "Pàgines escanejades i imatges: {}"
+
+#: protection.slint
+msgid "not read"
+msgstr "no llegides"
+
+#: protection.slint
+msgid "Change in Models"
+msgstr "Canvia-ho a Models"
+
+#: protection.slint
+msgid "Back"
+msgstr "Enrere"
+
+#: protection.slint
+msgid "Analyzing {} of {} · {}"
+msgstr "Analitzant {} de {} · {}"
+
+#: protection.slint
+msgid "Analyse {n} file"
+msgid_plural "Analyse {n} files"
+msgstr[0] "Analitza {n} fitxer"
+msgstr[1] "Analitza {n} fitxers"
+
+#: protection.slint
+msgid "Analyse"
+msgstr "Analitza"
+
+#: revert.slint
+msgid "{n} of {} text recovered"
+msgid_plural "{n} of {} texts recovered"
+msgstr[0] "{n} de {} text recuperat"
+msgstr[1] "{n} de {} textos recuperats"
+
+#: revert.slint
+msgid "Saved next to each text as .reverted.md"
+msgstr "Es desa al costat de cada text com a .reverted.md"
+
+#: revert.slint
+msgid "the password was cleared from the form"
+msgstr "la contrasenya s'ha esborrat del formulari"
+
+#: revert.slint
+msgid "Saved in the folder you chose"
+msgstr "Desat a la carpeta que has triat"
+
+#: revert.slint
+msgid "Recover more texts"
+msgstr "Recupera més textos"
+
+#: revert.slint
+msgid "Text"
+msgstr "Text"
+
+#: revert.slint
+msgid "Result"
+msgstr "Resultat"
+
+#: revert.slint
+msgid "No text files were found in what you added."
+msgstr "No s'ha trobat cap fitxer de text en el que has afegit."
+
+#: revert.slint
+msgid "Recovered"
+msgstr "Recuperat"
+
+#: revert.slint
+msgid "Recovered, {n} code left"
+msgid_plural "Recovered, {n} codes left"
+msgstr[0] "Recuperat, queda {n} codi"
+msgstr[1] "Recuperat, queden {n} codis"
+
+#: revert.slint
+msgid "Not recovered"
+msgstr "No recuperat"
+
+#: revert.slint
+msgid "{n} code is not in the recovery file and was left as it is"
+msgid_plural "{n} codes are not in the recovery file and were left as they are"
+msgstr[0] "{n} codi no és a l'arxiu de recuperació i s'ha deixat tal com està"
+msgstr[1] "{n} codis no són a l'arxiu de recuperació i s'han deixat tal com estan"
+
+#: revert.slint
+msgid "Skipped: the original data can only be put back into .md, .markdown and .txt texts"
+msgstr "Omès: les dades originals només es poden tornar a posar en textos .md, .markdown i .txt"
+
+#: revert.slint
+msgid "Skipped: {} already exists and is never overwritten"
+msgstr "Omès: {} ja existeix i mai no es sobreescriu"
+
+#: revert.slint
+msgid "It cannot be read"
+msgstr "No es pot llegir"
+
+#: revert.slint
+msgid "The result cannot be saved"
+msgstr "No es pot desar el resultat"
+
+#: revert.slint
+msgid "Open"
+msgstr "Obre"
+
+#: revert.slint
+msgid "Recovered copies contain the real data again: keep them on this computer."
+msgstr "Les còpies recuperades tornen a contenir les dades reals: guarda-les en aquest ordinador."
+
+#: revert.slint
+msgid "Put the original data back"
+msgstr "Torna a posar les dades originals"
+
+#: revert.slint
+msgid "Add the AI's answer saved as .md or .txt. Nemo replaces codes such as [PERSON_01] in a copy; your texts are not changed."
+msgstr "Afegeix la resposta de la IA desada com a .md o .txt. Nemo substitueix els codis com [PERSON_01] en una còpia; els teus textos no es canvien."
+
+#: revert.slint
+msgid "1 · Texts with codes"
+msgstr "1 · Textos amb codis"
+
+#: revert.slint
+msgid "Drop texts or folders"
+msgstr "Arrossega aquí textos o carpetes"
+
+#: revert.slint
+msgid "folder"
+msgstr "carpeta"
+
+#: revert.slint
+msgid "text"
+msgstr "text"
+
+#: revert.slint
+msgid "only .md and .txt"
+msgstr "només .md i .txt"
+
+#: revert.slint
+msgid "2 · Recovery file"
+msgstr "2 · Arxiu de recuperació"
+
+#: revert.slint
+msgid "File"
+msgstr "Fitxer"
+
+#: revert.slint
+msgid "Choose the recovery file"
+msgstr "Tria l'arxiu de recuperació"
+
+#: revert.slint
+msgid "The same file and password you used to protect the documents."
+msgstr "El mateix arxiu i la mateixa contrasenya que vas fer servir per protegir els documents."
+
+#: revert.slint
+msgid "3 · Where to save"
+msgstr "3 · On desar-ho"
+
+#: revert.slint
+msgid "Next to each text"
+msgstr "Al costat de cada text"
+
+#: revert.slint
+msgid "As name.reverted.md. Existing files are never overwritten."
+msgstr "Com a name.reverted.md. Els fitxers existents mai no es sobreescriuen."
+
+#: revert.slint
+msgid "In a folder…"
+msgstr "En una carpeta…"
+
+#: revert.slint
+msgid "The results are saved in this folder, which must be empty or new."
+msgstr "Els resultats es desen en aquesta carpeta, que ha de ser buida o nova."
+
+#: revert.slint
+msgid "Choose a folder"
+msgstr "Tria una carpeta"
+
+#: revert.slint
+msgid "Recovering…"
+msgstr "Recuperant…"
+
+#: revert.slint
+msgid "Add the texts to recover"
+msgstr "Afegeix els textos que vols recuperar"
+
+#: revert.slint
+msgid "{n} ready"
+msgid_plural "{n} ready"
+msgstr[0] "{n} preparat"
+msgstr[1] "{n} preparats"
+
+#: revert.slint
+msgid "{n} skipped"
+msgid_plural "{n} skipped"
+msgstr[0] "{n} omès"
+msgstr[1] "{n} omesos"
+
+#: revert.slint
+msgid "runs on this computer"
+msgstr "s'executa en aquest ordinador"
+
+#: revert.slint
+msgid "Recover {n} text"
+msgid_plural "Recover {n} texts"
+msgstr[0] "Recupera {n} text"
+msgstr[1] "Recupera {n} textos"
+
+#: revert.slint
+msgid "Recover original data"
+msgstr "Recupera les dades originals"
+
+#: review.slint
+msgid "Clear search"
+msgstr "Esborra la cerca"
+
+#: review.slint
+msgid "All categories"
+msgstr "Totes les categories"
+
+#: review.slint
+msgid "Original"
+msgstr "Original"
+
+#: review.slint
+msgid "in {n} file"
+msgid_plural "in {n} files"
+msgstr[0] "en {n} fitxer"
+msgstr[1] "en {n} fitxers"
+
+#: review.slint
+msgid "Replaced as"
+msgstr "Substituït com a"
+
+#: review.slint
+msgid "Replace"
+msgstr "Substitueix"
+
+#: review.slint
+msgid "Leave as is"
+msgstr "Deixa-ho com està"
+
+#: review.slint
+msgid "Undo"
+msgstr "Desfés"
+
+#: review.slint
+msgid "Replace all"
+msgstr "Substitueix-ho tot"
+
+#: review.slint
+msgid "Leave all"
+msgstr "Deixa-ho tot com està"
+
+#: review.slint
+msgid "Undo all"
+msgstr "Desfés-ho tot"
+
+#: review.slint
+msgid "Search: name or example (DNI, IBAN…)"
+msgstr "Cerca: nom o exemple (DNI, IBAN…)"
+
+#: review.slint
+msgid "No category matches “{}”."
+msgstr "Cap categoria coincideix amb «{}»."
+
+#: review.slint
+msgid "Suggested"
+msgstr "Suggerida"
+
+#: review.slint
+msgid "{} categories, suggested first"
+msgstr "{} categories, les suggerides primer"
+
+#: review.slint
+msgid "{} of {} categories"
+msgstr "{} de {} categories"
+
+#: review.slint
+msgid "↑ ↓ to move · Enter to choose · Esc to close"
+msgstr "↑ ↓ per moure · Retorn per triar · Esc per tancar"
+
+#: review.slint
+msgid "Category"
+msgstr "Categoria"
+
+#: review.slint
+msgid "Add selected text"
+msgstr "Afegeix el text seleccionat"
+
+#: review.slint
+msgid "Replace “{}” everywhere"
+msgstr "Substitueix «{}» a tot arreu"
+
+#: review.slint
+msgid "No whole-word occurrences found."
+msgstr "No hi ha aparicions com a paraula completa."
+
+#: review.slint
+msgid "{n} occurrence"
+msgid_plural "{n} occurrences"
+msgstr[0] "{n} aparició"
+msgstr[1] "{n} aparicions"
+
+#: review.slint
+msgid "Becomes"
+msgstr "Esdevé"
+
+#: review.slint
+msgid "in every file"
+msgstr "en cada fitxer"
+
+#: review.slint
+msgid "Add as {}"
+msgstr "Afegeix com a {}"
+
+#: review.slint
+msgid "Nemo is sure about everything"
+msgstr "Nemo n'està segur de tot"
+
+#: review.slint
+msgid "Nemo is unsure about {n} value"
+msgid_plural "Nemo is unsure about {n} values"
+msgstr[0] "Nemo té dubtes sobre {n} valor"
+msgstr[1] "Nemo té dubtes sobre {n} valors"
+
+#: review.slint
+msgid "Check what will be replaced in the next tab."
+msgstr "Revisa què es substituirà a la pestanya següent."
+
+#: review.slint
+msgid "Decide those first. The other {} are already replaced; you can check them in the next tab."
+msgstr "Decideix primer aquests. Els altres {} ja estan substituïts; els pots revisar a la pestanya següent."
+
+#: review.slint
+msgid "{} of {} decided"
+msgstr "{} de {} decidits"
+
+#: review.slint
+msgid "To decide"
+msgstr "Per decidir"
+
+#: review.slint
+msgid "Will be replaced"
+msgstr "Es substituiran"
+
+#: review.slint
+msgid "Left as is"
+msgstr "Es deixen com estan"
+
+#: review.slint
+msgid "Search values"
+msgstr "Cerca valors"
+
+#: review.slint
+msgid "No values match the filter."
+msgstr "Cap valor coincideix amb el filtre."
+
+#: review.slint
+msgid "Nothing left to decide."
+msgstr "No queda res per decidir."
+
+#: review.slint
+msgid "No value will be replaced."
+msgstr "Cap valor es substituirà."
+
+#: review.slint
+msgid "No value is left as it is."
+msgstr "Cap valor es deixa com està."
+
+#: review.slint
+msgid "↑ ↓ move"
+msgstr "↑ ↓ mou-te"
+
+#: review.slint
+msgid "R replace"
+msgstr "R substitueix"
+
+#: review.slint
+msgid "L leave"
+msgstr "L deixa"
+
+#: review.slint
+msgid "/ search"
+msgstr "/ cerca"
+
+#: review.slint
+msgid "{} of {}"
+msgstr "{} de {}"
+
+#: review.slint
+msgid "Previous occurrence"
+msgstr "Aparició anterior"
+
+#: review.slint
+msgid "Next occurrence"
+msgstr "Aparició següent"
+
+#: review.slint
+msgid "Word, Excel, PDF and images are not text: this is the text Nemo read from the file, without changes."
+msgstr "Word, Excel, PDF i imatges no són text: aquest és el text que Nemo ha llegit del fitxer, sense canvis."
+
+#: review.slint
+msgid "Underlined: uncertain, not replaced"
+msgstr "Subratllat: dubtós, no es substitueix"
+
+#: review.slint
+msgid "Add a value by hand…"
+msgstr "Afegeix un valor a mà…"
+
+#: review.slint
+msgid "Select the text to add in the preview."
+msgstr "Selecciona el text que vols afegir a la vista prèvia."
+
+#: review.slint
+msgid "{n} uncertain value left as it is"
+msgid_plural "{n} uncertain values left as they are"
+msgstr[0] "{n} valor dubtós es deixa com està"
+msgstr[1] "{n} valors dubtosos es deixen com estan"
+
+#: review.slint
+msgid "{n} discarded"
+msgid_plural "{n} discarded"
+msgstr[0] "{n} descartat"
+msgstr[1] "{n} descartats"
+
+#: save.slint
+msgid "Where should Nemo save the copies?"
+msgstr "On vols que Nemo desi les còpies?"
+
+#: save.slint
+msgid "Your original documents are never changed."
+msgstr "Els teus documents originals mai no es modifiquen."
+
+#: save.slint
+msgid "Output folder or .md file"
+msgstr "Carpeta de sortida o fitxer .md"
+
+#: save.slint
+msgid "Output folder"
+msgstr "Carpeta de sortida"
+
+#: save.slint
+msgid "New folder: it will be created, with report.md inside."
+msgstr "Carpeta nova: es crearà, amb report.md a dins."
+
+#: save.slint
+msgid "Empty folder: the copies are written inside it, with report.md."
+msgstr "Carpeta buida: les còpies s'escriuen a dins, amb report.md."
+
+#: save.slint
+msgid "A new .md file: the copy is written there, with its report next to it."
+msgstr "Un fitxer .md nou: la còpia s'escriu allà, amb l'informe al costat."
+
+#: save.slint
+msgid "Already in use: choose a new folder or an empty one."
+msgstr "Ja s'està fent servir: tria una carpeta nova o una de buida."
+
+#: save.slint
+msgid "Markdown copies"
+msgstr "còpies en Markdown"
+
+#: save.slint
+msgid "values replaced"
+msgstr "valors substituïts"
+
+#: save.slint
+msgid "1 recovery file updated"
+msgstr "1 arxiu de recuperació actualitzat"
+
+#: save.slint
+msgid "1 recovery file created"
+msgstr "1 arxiu de recuperació creat"
+
+#: save.slint
+msgid "Worth a look first"
+msgstr "Val la pena mirar-ho primer"
+
+#: save.slint
+msgid "{n} uncertain value stays as it is."
+msgid_plural "{n} uncertain values stay as they are."
+msgstr[0] "{n} valor dubtós es queda com està."
+msgstr[1] "{n} valors dubtosos es queden com estan."
+
+#: save.slint
+msgid "Health data in {n} file: read the free text before sharing."
+msgid_plural "Health data in {n} files: read the free text before sharing."
+msgstr[0] "Dades de salut en {n} fitxer: llegeix el text lliure abans de compartir-lo."
+msgstr[1] "Dades de salut en {n} fitxers: llegeix el text lliure abans de compartir-los."
+
+#: save.slint
+msgid "{n} scanned PDF will not be written: it needs the OCR model."
+msgid_plural "{n} scanned PDFs will not be written: they need the OCR model."
+msgstr[0] "{n} PDF escanejat no s'escriurà: necessita el model d'OCR."
+msgstr[1] "{n} PDF escanejats no s'escriuran: necessiten el model d'OCR."
+
+#: save.slint
+msgid "{n} file will not be written: skipped or failed."
+msgid_plural "{n} files will not be written: skipped or failed."
+msgstr[0] "{n} fitxer no s'escriurà: omès o fallit."
+msgstr[1] "{n} fitxers no s'escriuran: omesos o fallits."
+
+#: save.slint
+msgid "Review them"
+msgstr "Revisa'ls"
+
+#: save.slint
+msgid "Back to review"
+msgstr "Torna a revisar"
+
+#: save.slint
+msgid "Writing {} of {} · {}"
+msgstr "Escrivint {} de {} · {}"
+
+#: save.slint
+msgid "Save {n} copy"
+msgid_plural "Save {n} copies"
+msgstr[0] "Desa {n} còpia"
+msgstr[1] "Desa {n} còpies"
+
+#: state.slint
+msgid "The recovery file cannot be inside the output folder: everything there may end up shared."
+msgstr "L'arxiu de recuperació no pot estar dins de la carpeta de sortida: tot el que hi ha pot acabar compartit."
+
+#: state.slint
+msgid "The recovery file cannot be one of the documents, an output or the report."
+msgstr "L'arxiu de recuperació no pot ser un dels documents, una sortida ni l'informe."
+
+#: state.slint
+msgid "The recovery file is being used by another Nemo window or command. If none is open, delete the file ending in .lock next to it."
+msgstr "Una altra finestra o ordre de Nemo està fent servir l'arxiu de recuperació. Si no n'hi ha cap d'oberta, esborra el fitxer acabat en .lock que hi ha al costat."
+
+#: state.slint
+msgid "The recovery file was created or deleted by another program meanwhile. Try again."
+msgstr "Un altre programa ha creat o esborrat l'arxiu de recuperació mentrestant. Torna-ho a provar."
+
+#: state.slint
+msgid "The password does not match this recovery file."
+msgstr "La contrasenya no correspon a aquest arxiu de recuperació."
+
+#: state.slint
+msgid "The recovery file was not found."
+msgstr "No s'ha trobat l'arxiu de recuperació."
+
+#: state.slint
+msgid "This file is damaged or is not a Nemo recovery file."
+msgstr "Aquest fitxer està malmès o no és un arxiu de recuperació de Nemo."
+
+#: state.slint
+msgid "This recovery file was made with a newer version of Nemo. Update Nemo to use it."
+msgstr "Aquest arxiu de recuperació s'ha creat amb una versió més nova de Nemo. Actualitza Nemo per fer-lo servir."
+
+#: state.slint
+msgid "The recovery file cannot be read or saved. Check that you can write in its folder."
+msgstr "No es pot llegir ni desar l'arxiu de recuperació. Comprova que pots escriure a la seva carpeta."
+
+#: state.slint
+msgid "The documents were written, but the recovery file could not be saved. Without it the original data cannot be recovered."
+msgstr "Els documents s'han escrit, però no s'ha pogut desar l'arxiu de recuperació. Sense ell, les dades originals no es podran recuperar."
+
+#: state.slint
+msgid "The model for scanned pages and images is damaged. Install it again under Models, or switch it off there."
+msgstr "El model per a pàgines escanejades i imatges està malmès. Torna'l a instal·lar a Models o desactiva'l des d'allà."
+
+#: state.slint
+msgid "The model for names, organizations and places is damaged. Install it again under Models, or switch it off there."
+msgstr "El model per a noms, organitzacions i llocs està malmès. Torna'l a instal·lar a Models o desactiva'l des d'allà."
+
+#: state.slint
+msgid "Choose where to save the copies."
+msgstr "Tria on vols desar les còpies."
+
+#: state.slint
+msgid "The documents are not the same as when they were analyzed. Go back and analyze again."
+msgstr "Els documents ja no són els mateixos que quan s'han analitzat. Torna enrere i analitza'ls de nou."
+
+#: state.slint
+msgid "Identity"
+msgstr "Identitat"
+
+#: state.slint
+msgid "Contact"
+msgstr "Contacte"
+
+#: state.slint
+msgid "Financial"
+msgstr "Financer"
+
+#: state.slint
+msgid "Person"
+msgstr "Persona"
+
+#: state.slint
+msgid "Organization"
+msgstr "Organització"
+
+#: state.slint
+msgid "Health"
+msgstr "Salut"
+
+#: state.slint
+msgid "Legal"
+msgstr "Legal"
+
+#: state.slint
+msgid "Secret"
+msgstr "Secret"
+
+#: state.slint
+msgid "Technical"
+msgstr "Tècnic"
+
+#: state.slint
+msgid "Location"
+msgstr "Ubicació"
+
+#: state.slint
+msgid "All"
+msgstr "Totes"
+
+#: state.slint
+msgid "DNI, NIE, CIF, NSS, passport, number plate"
+msgstr "DNI, NIE, CIF, NSS, passaport, matrícula"
+
+#: state.slint
+msgid "Email, phone, postal address, GPS"
+msgstr "Correu electrònic, telèfon, adreça postal, GPS"
+
+#: state.slint
+msgid "IBAN, card number, BIC"
+msgstr "IBAN, número de targeta, BIC"
+
+#: state.slint
+msgid "First names and surnames"
+msgstr "Noms i cognoms"
+
+#: state.slint
+msgid "Companies, clinics, schools"
+msgstr "Empreses, clíniques, escoles"
+
+#: state.slint
+msgid "Health card (CIP), medical record, diagnosis code"
+msgstr "Targeta sanitària (CIP), historial clínic, codi de diagnòstic"
+
+#: state.slint
+msgid "Case number, NIG, date of birth"
+msgstr "Número d'expedient, NIG, data de naixement"
+
+#: state.slint
+msgid "Passwords, API keys, private keys"
+msgstr "Contrasenyes, claus d'API, claus privades"
+
+#: state.slint
+msgid "IP address, user folder path"
+msgstr "Adreça IP, ruta de la carpeta d'usuari"
+
+#: state.slint
+msgid "Places and regions"
+msgstr "Llocs i regions"
+
+#: state.slint
+msgid "Nemo could not connect to download the model. Check the internet connection, or download the package and its .minisig file and use Install from file…"
+msgstr "Nemo no s'ha pogut connectar per baixar el model. Comprova la connexió a internet, o baixa el paquet i el seu fitxer .minisig i fes servir Instal·la des d'un fitxer…"
+
+#: state.slint
+msgid "The package did not pass the authenticity check. Nothing was installed."
+msgstr "El paquet no ha superat la comprovació d'autenticitat. No s'ha instal·lat res."
+
+#: state.slint
+msgid "The package file must keep its original name: nemo-ner-<N>.tar.xz or nemo-ocr-<N>.tar.xz."
+msgstr "El fitxer del paquet ha de conservar el seu nom original: nemo-ner-<N>.tar.xz o nemo-ocr-<N>.tar.xz."
+
+#: state.slint
+msgid "This package is for the other model."
+msgstr "Aquest paquet és de l'altre model."
+
+#: state.slint
+msgid "The signature file (.minisig) must be next to the package, with the same name."
+msgstr "El fitxer de signatura (.minisig) ha d'estar al costat del paquet, amb el mateix nom."
+
+#: state.slint
+msgid "Another model is being installed or removed. Try again when it finishes."
+msgstr "S'està instal·lant o eliminant un altre model. Torna-ho a provar quan acabi."
+
+#: state.slint
+msgid "This model needs a newer version of Nemo."
+msgstr "Aquest model necessita una versió més nova de Nemo."
+
+#: state.slint
+msgid "No model of this kind has been published yet."
+msgstr "Encara no s'ha publicat cap model d'aquest tipus."
+
+#: theme.slint
+msgid "1 · Documents"
+msgstr "1 · Documents"
+
+#: theme.slint
+msgid "2 · How to protect"
+msgstr "2 · Com protegir-los"
+
+#: theme.slint
+msgid "3 · Review"
+msgstr "3 · Revisa"
+
+#: theme.slint
+msgid "4 · Save"
+msgstr "4 · Desa"
+
+#: theme.slint
+msgid "Back to protecting documents"
+msgstr "Torna a protegir documents"
+
+#: theme.slint
+msgid "Recover data"
+msgstr "Recupera dades"
+
+#: theme.slint
+msgid "Models"
+msgstr "Models"
+
+#: theme.slint
+msgid "Interface language: {}"
+msgstr "Idioma de la interfície: {}"
+
+#: theme.slint
+msgid "Interface language"
+msgstr "Idioma de la interfície"

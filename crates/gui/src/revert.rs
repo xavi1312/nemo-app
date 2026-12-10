@@ -1,4 +1,4 @@
-//! The «Recover original data» tab: puts the original values back into
+//! The «Recover data» screen: puts the original values back into
 //! texts that use the codes of a recovery file, with the same rules as
 //! `nemo revert` (see `nemo_host::revert`). Only paths, counts and codes are
 //! shown, never the values written into the copies.
@@ -93,6 +93,19 @@ pub fn install(window: &AppWindow, session: SharedRevert) {
     on!(on_revert_run, |ui, s| {
         start(&ui, s);
     });
+    // «Recover more texts»: new texts, the same recovery file.
+    on!(on_revert_more, |ui, s| {
+        {
+            let mut session = lock(s);
+            session.inputs.clear();
+            session.outputs.clear();
+        }
+        let state = ui.global::<AppState>();
+        state.set_revert_results(ModelRc::new(VecModel::from(Vec::<RevertRow>::new())));
+        state.set_revert_restored(0);
+        state.set_revert_done(false);
+        refresh(&ui, s);
+    });
     on!(on_revert_open, |ui, s, row| {
         let path = usize::try_from(row)
             .ok()
@@ -135,8 +148,10 @@ fn refresh(ui: &AppWindow, session: &SharedRevert) {
             }
         })
         .collect();
+    let ready = rows.iter().filter(|row| row.text).count();
     let state = ui.global::<AppState>();
     state.set_revert_inputs(ModelRc::new(VecModel::from(rows)));
+    state.set_revert_ready(i32::try_from(ready).unwrap_or(i32::MAX));
     clear_problem(&state);
 }
 

@@ -504,83 +504,122 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
 
 ## Interfaz gráfica
 
-Siguiente fase, después de la CLI. Es un crate `gui` (Slint) que usa la misma API de `core` que la CLI y nunca depende de `cli`. Su razón de ser es el paso que la CLI no tiene: **revisar las detecciones entre `analyze` y `apply`**.
+Es un crate `gui` (Slint) que usa la misma API de `core` que la CLI y nunca depende de `cli`. Su razón de ser es el paso que la CLI no tiene: **revisar las detecciones entre `analyze` y `apply`**.
 
 ### Alcance
 
 - **v1**: el flujo principal (elegir entradas → opciones → analizar → revisar → aplicar → resultado) y el estado de los modelos NER y OCR, solo de lectura.
 - **v2**: `revert` y la instalación de los modelos desde la interfaz.
+- **v3**: el rediseño de este apartado (dirección C): un asistente de cuatro pasos, la carpeta de salida elegida justo antes de escribir, pantallas propias para Modelos y Recuperar, y la interfaz en castellano y catalán con el idioma guardado.
 - **Fuera**: `update`. La interfaz se actualiza con el instalador o el gestor de paquetes, igual que la CLI.
-- La v1 no contiene código de red. La instalación de modelos de la v2 sigue la regla de siempre: solo en el módulo de red (`nemo_host::net`), detrás de la feature `updater`, que la interfaz activa por defecto. Sin ella, la interfaz no contiene código de red y solo instala desde un paquete descargado a mano.
+- La instalación de modelos sigue la regla de siempre: el código de red vive solo en el módulo de red (`nemo_host::net`), detrás de la feature `updater`, que la interfaz activa por defecto. Sin ella, la interfaz no contiene código de red y solo instala desde un paquete descargado a mano.
 
-### v2: pestañas, revertir e instalar modelos
+### Diseño de referencia
 
-- Una barra superior con dos pestañas: **«Proteger documentos»** (el asistente de 3 pantallas) y **«Recuperar datos originales»**. No se puede cambiar de pestaña mientras se analiza, se escribe, se revierte o se instala un modelo.
-- **Recuperar datos originales** es una sola pantalla con las mismas reglas que `revert` (la lógica es compartida, en `nemo_host::revert`): textos `.md`, `.markdown` o `.txt` (ficheros o carpetas, también arrastrándolos), archivo de recuperación y su contraseña, y dónde guardar (junto a cada texto como `<name>.reverted.md`, o una carpeta vacía o nueva). Nunca se sobrescribe un fichero. Por cada fichero se muestra si se ha recuperado, cuántos códigos no están en el archivo de recuperación (con los primeros, que son tokens y no valores) o por qué se ha omitido. La contraseña se borra del formulario después de usarla.
-- **Modelos**: cada modelo (NER y OCR) muestra su estado y una casilla «Usar», marcada solo si está instalado. Se instala con «Instalar» (descarga el paquete más reciente, con progreso y cancelación), «Actualizar» si ya está instalado, o «Instalar desde archivo…» (paquete `nemo-<kind>-<N>.tar.xz` con su `.minisig` al lado). La comprobación de la firma, el desempaquetado y el bloqueo son los de `nemo model install` (`nemo_host::models`). Mientras se instala no se puede analizar.
+**Diseño de referencia**: la **fila C** del lienzo, pantallas *C1 · Documents* a *C9 · Recover results*: <https://claude.ai/artifact/5bUzYT1cmEBtpE6nxbhQmC>.
+- Las filas A (barra lateral) y B (asistente de un valor cada vez) quedan en el lienzo solo como comparación. La C junta el marco guiado de la B con la revisión de la A.
+- El lienzo muestra la estructura y el comportamiento. Sus textos en inglés son los que llevan los `@tr()`, y los datos que aparecen son inventados.
+- **Aspecto**: fondo neutro cálido, superficies blancas y un único color de acento (verde azulado) para las acciones. El color solo distingue **categorías de datos** (persona, identidad, contacto, lugar, salud…), nunca decora. Los tokens (colores, tipografía, radios, espacios) viven en `theme.slint`. No se incluye ninguna fuente: se usa la del sistema, y una monoespaciada para los códigos.
+
+### Marco
+
+- No hay barra lateral. Una **cabecera** fija con:
+  - a la izquierda, el logo;
+  - en el centro, el progreso del asistente: **1 · Documents**, **2 · How to protect**, **3 · Review**, **4 · Save**, con los pasos hechos marcados. En la pantalla final todos están hechos;
+  - a la derecha, **«Recover data»**, **«Models»** (un botón de texto, no un icono de ajustes) y el **menú de idioma** (globo y el nombre del idioma actual).
+- En **Models** y **Recover data**, el progreso se sustituye por el enlace **«← Back to protecting documents»**, que vuelve al paso en el que estaba el asistente sin perder nada, y el botón de la pantalla actual se muestra activo.
+- No se puede cambiar de pantalla desde la cabecera mientras se analiza, se escribe, se recupera o se instala un modelo.
+- Cada paso tiene una sola tarea, un título que es una pregunta, y un pie con «Back» a la izquierda y la acción principal a la derecha.
+
+### Asistente: cuatro pasos y Hecho
+
+El flujo es secuencial y tiene un punto de no retorno (guardar escribe en disco), así que es un asistente. Hasta el paso 4 no se escribe nada.
+
+1. **Documents**: zona para arrastrar ficheros o carpetas, con «Add files…» y «Add folder…». La lista muestra cada entrada con su formato o su número de ficheros, marca las que no se pueden leer o necesitan OCR, y permite quitarlas. El pie resume («3 items · 21 files · nothing is written until step 4») y ofrece «Continue».
+2. **How to protect**: dos tarjetas de opción grandes:
+   - **«Remove for good»** (anonimizar): no se guarda ninguna clave.
+   - **«Replace with codes I can undo»** (seudonimizar): pide el archivo de recuperación y su contraseña. Si el archivo **no existe**, se crea y hay que repetir la contraseña. Si existe, se abre con su contraseña y se reutilizan sus códigos. Se avisa de que sin el archivo o la contraseña no se pueden recuperar los datos.
+   - Los modelos instalados se usan por defecto. Aquí solo se muestra, en una línea, qué modelos se usarán, con un enlace a Models para cambiarlo.
+   - El pie ofrece «Back» y **«Analyse N files»**. Al analizar se muestra el progreso con los eventos de `ProgressSink` y se puede cancelar con el `CancellationToken`. Una contraseña incorrecta o un archivo de recuperación inválido se muestran aquí.
+3. **Review**: ver «Revisión». El pie ofrece «Back» y «Continue», con el aviso de cuántas dudosas quedan sin decidir.
+4. **Save**: aquí se elige la **carpeta de salida**, o un fichero `.md` si solo hay una entrada, con las mismas reglas que `process` (carpeta vacía o nueva). La pantalla resume qué se va a escribir (copias, valores sustituidos, archivo de recuperación creado o actualizado) y una lista **«Worth a look first»** con lo que conviene revisar antes (dudosas sin decidir, datos de salud, ficheros que no se escribirán). Ofrece «Back to review» y **«Save N copies»**.
+   - El análisis se hace con un plan provisional. Al guardar, la ruta de salida se valida y se vuelve a planificar con ella. Se comprueba también que el archivo de recuperación no quede dentro de la salida. Si algo falla, el error se muestra en esta pantalla y la revisión sigue intacta.
+   - Si falla la escritura, se vuelve a Documents con el error, como en la v2.
+5. **Done**: cabecera de éxito con el destino y «Open report» y «Open folder». Siguientes pasos: **«When the AI answers, put the names back»** (abre Recover data) y **«Protect more documents»**, con el subtítulo «Start again with other files or folders» (vuelve a Documents vacío; si se seudonimizaba, el archivo de recuperación sigue elegido para mantener los mismos códigos). Debajo va la tabla de ficheros con su estado y número de sustituciones, y un pie que recuerda que Nemo reduce el riesgo pero no garantiza la anonimización. Esta pantalla ya no muestra ningún valor.
+
+### Models
+
+- Es una pantalla propia. Cada modelo (NER: «Names, organisations and places»; OCR: «Scanned pages and images») muestra su estado y para qué sirve, la casilla **«Use when analysing»** (marcada solo si está instalado) y sus acciones:
+  - «Install» descarga el paquete más reciente, con progreso y cancelación;
+  - «Check for update» o «Update» si ya está instalado;
+  - «Install from file…» instala un paquete `nemo-<kind>-<N>.tar.xz` con su `.minisig` al lado.
+- La comprobación de la firma, el desempaquetado y el bloqueo son los de `nemo model install` (`nemo_host::models`). Mientras se instala no se puede analizar.
+- Una nota explica cómo instalar sin internet en ese ordenador.
 - **OCR**: con el modelo instalado y la casilla marcada, las páginas escaneadas y las imágenes se leen como en `process`. Sin él, los PDF escaneados quedan pendientes de OCR y las imágenes se omiten. Un modelo dañado detiene el análisis con un mensaje que pide reinstalarlo, nunca se ignora en silencio.
-- **Vocabulario para el usuario**: la interfaz no habla de «mapa» ni de «tokens». El mapa es el **«Archivo de recuperación»** y su contraseña, la **«Contraseña del archivo de recuperación»**; los tokens son **códigos**. Los errores del mapa se muestran con ese vocabulario y traducidos. La CLI y el informe no cambian.
-- **Icono de la aplicación**: es el logo de la barra superior (cuadrado oscuro con una «N» blanca). Se dibuja con `crates/gui/assets/make-icons.swift`, que genera `icon.png`, `icon-macos.png`, `nemo.ico` y `nemo.icns`. Con la aplicación abierta, en Windows y Linux es el icono de la ventana y de la barra de tareas, y en macOS se pone en el Dock al arrancar, porque macOS ignora el icono de la ventana. En Windows, `nemo-gui.exe` lleva además `nemo.ico` incrustado, que es el que muestran el Explorador y los accesos directos. `nemo.icns` y `icon.png` quedan listos para cuando se empaquete la interfaz (un `.app` en macOS y un `.desktop` en Linux), que todavía no se publica.
 
-### Estructura: asistente de 3 pantallas
+### Recover data
 
-El flujo es secuencial y tiene un punto de no retorno («Aplicar» escribe en disco), así que la interfaz es un asistente con un indicador del paso actual.
-
-**Diseño de referencia**: la **opción A** del prototipo, con las pantallas *A1 · Wizard — Prepare*, *A2 · Wizard — Review* y *A3 · Wizard — Result*: <https://claude.ai/artifact/LbjmtHZYPAyuER5JXMozGo>.
-- La **opción B** (*B · Single window*: configuración en una barra lateral y revisión en la misma ventana) está **descartada**. Se dejó en el prototipo solo como comparación: obligaba a gestionar un análisis desactualizado cuando se cambian las opciones después de analizar.
-- El prototipo muestra la estructura y el comportamiento, no los textos finales. Sus textos en inglés son los que llevarán los `@tr()`, y los datos que aparecen son inventados.
-
-1. **Preparar**:
-   - entradas: arrastrar o elegir ficheros y carpetas, con la lista de lo añadido y la opción de quitar cada entrada;
-   - carpeta de salida, o fichero `.md` si solo hay una entrada, con las mismas reglas que `process`;
-   - modo anonimizar o seudonimizar; con seudonimizar, el mapa y su contraseña;
-   - interruptores de NER y OCR con el estado de cada modelo. Si un modelo no está instalado, su interruptor está desactivado y se indica qué implica, por ejemplo: «los PDF escaneados quedarán pendientes de OCR y las imágenes se omitirán»;
-   - botón «Analizar». Muestra el progreso con los eventos de `ProgressSink` y se puede cancelar con el `CancellationToken`.
-2. **Revisar**:
-   - a la izquierda, la lista de valores; a la derecha, la vista previa del texto extraído con las detecciones resaltadas;
-   - botón «Aplicar» y botón «Atrás» para volver a Preparar.
-3. **Resultado**:
-   - el resumen del `Report`, con la sección «Revisar» destacada y la tabla de ficheros con su estado;
-   - botones para abrir el informe, abrir la carpeta de salida y empezar otra ejecución.
+- Es una sola pantalla con las mismas reglas que `revert` (la lógica es compartida, en `nemo_host::revert`), en tres partes numeradas:
+  1. **Texts with codes**: textos `.md`, `.markdown` o `.txt` (ficheros o carpetas, también arrastrándolos). Lo que no se puede recuperar se marca antes de empezar.
+  2. **Recovery file**: el archivo de recuperación y su contraseña.
+  3. **Where to save**: junto a cada texto como `<name>.reverted.md`, o en una carpeta vacía o nueva. Nunca se sobrescribe un fichero.
+- Al terminar, la misma pantalla muestra el resumen («2 of 4 texts recovered») y una fila por texto: recuperado; recuperado con códigos que no están en el archivo de recuperación (con los primeros, que son códigos y no valores); u omitido, con el motivo y qué hacer. «Recover more texts» vuelve al formulario.
+- La contraseña se borra del formulario después de usarla.
 
 ### Revisión
 
-- **Se revisa por valor, no por aparición.** Cada fila es un valor distinto (el mismo valor normalizado que comparte token), con su categoría, el token que recibirá y el número de apariciones y de ficheros. La fila se despliega para ver cada aparición en su contexto. Una decisión sobre un valor se aplica a todas sus apariciones.
-- **Orden y acciones según la confianza**:
+- **Se revisa por valor, no por aparición.** Cada fila es un valor distinto (el mismo valor normalizado que comparte token), con su categoría (un punto del color de la categoría), el código que recibirá y el número de apariciones y de ficheros. Una decisión sobre un valor se aplica a todas sus apariciones.
+- **Composición**: a la izquierda, la lista de valores; a la derecha, la vista previa del texto con el conmutador **«Result / Original»** y la navegación entre apariciones (‹ ›).
+  - **Result** muestra el texto tal como se escribirá: los códigos como etiquetas del color de su categoría y las dudosas subrayadas.
+  - **Original** muestra el **fichero de entrada tal cual**, sin colores ni códigos, alrededor de la aparición seleccionada. Los ficheros de texto (`.txt`, `.md`, `.csv`, `.tsv`, `.json`) se muestran como están en disco, decodificados igual que al extraerlos. Word, Excel, PDF e imágenes no son texto: se muestra el texto que Nemo ha leído, sin marcas, con una nota que lo explica.
+- **Cabecera de la pantalla**: «Nemo is unsure about N values», con el progreso «X of N decided».
+- **Pestañas** con su recuento: **«To decide»** (dudosas sin decidir), **«Will be replaced»** y **«Left as is»**. Dentro de cada pestaña, los valores se agrupan por categoría, cada grupo con su acción en bloque, por ejemplo «Replace all places». Hay un buscador y un filtro de categoría.
+- **Estado inicial según la confianza**:
 
-  | Confianza | Estado inicial | Acción | Lugar en la lista |
-  |---|---|---|---|
-  | `Low` (dudosa) | No se sustituye | Aceptar o dejar | Primero, destacada, con el motivo (`low score: 2/4…`) |
-  | `Medium` | Se sustituye | Descartar | Segundo: no tiene validación y concentra los falsos positivos |
-  | `High` | Se sustituye | Descartar | Último, plegado |
+  | Confianza | Estado inicial | Acción |
+  |---|---|---|
+  | `Low` (dudosa) | Por decidir; si no se decide, no se sustituye | «Replace» o «Leave as is», con el motivo (`low score: 2/4…`) |
+  | `Medium` | Se sustituye | «Undo» |
+  | `High` | Se sustituye | «Undo» |
 
-- **Acciones en bloque** por categoría, por ejemplo «Aceptar todos los lugares».
-- **Se puede aplicar con dudosas pendientes.** Las que no se revisen quedan sin sustituir, igual que en la CLI, y el informe las lista. Junto al botón «Aplicar» se indica cuántas quedan («12 dudosas sin revisar»). No se obliga a decidirlas todas, porque con cientos de lugares del NER eso lleva a aceptarlas a ciegas.
-- **Añadir a mano**: el usuario selecciona texto en la vista previa y le asigna una categoría; no elige ninguna regla. La detección se añade a **todas las apariciones del valor en todos los ficheros** de la ejecución, solo con palabras completas («Ana» no coincide dentro de «Mariana»). La búsqueda vive en `core` (issue #29), no en la interfaz, y funciona en dos pasos:
-  1. `find_occurrences(value, category, &[Analysis])` busca sin modificar nada. Con `occurrences()` y `files()`, el diálogo de confirmación muestra el alcance, por ejemplo «23 apariciones en 7 ficheros».
-  2. Al confirmar, `Occurrences::add_to(&mut [Analysis])` añade las detecciones. Si los análisis ya no son los mismos con los que se buscó (por ejemplo, porque se ha vuelto a analizar), devuelve `StaleOccurrences` sin añadir nada. En ese caso la interfaz repite la búsqueda y vuelve a pedir confirmación.
-  - Las detecciones añadidas a mano tienen `rule_id: "manual"` y confianza `High`, así que se sustituyen y se listan con las de confianza alta. Se pueden descartar como cualquier otra.
-  - **Normalización**: el token sale de la categoría, así que solo los secretos se comparan tal cual. Un nombre de usuario o un email añadidos a mano usan la normalización por defecto (sin distinguir mayúsculas, acentos, espacios ni guiones), no la comparación de su propia regla. Se aceptó así para mantener la API simple.
+- **Teclado**: ↑ ↓ mueven la selección, R sustituye, L deja como está y / va al buscador.
+- **Se puede continuar con dudosas pendientes.** Las que no se decidan quedan sin sustituir, igual que en la CLI, y el informe las lista. El pie indica cuántas quedan. No se obliga a decidirlas todas, porque con cientos de lugares del NER eso lleva a aceptarlas a ciegas.
+- **Añadir a mano**: el usuario selecciona texto en la vista previa y le asigna una categoría; no elige ninguna regla.
+  - La categoría se elige con un **selector con buscador integrado**. Busca por nombre y por ejemplos (DNI, IBAN, email…) sin distinguir mayúsculas ni acentos. Primero aparecen las sugeridas (persona, lugar, organización). Se maneja con el teclado (↑ ↓, Enter, Esc). El diálogo muestra el alcance («4 occurrences in 3 files»), el código que recibirá («Becomes [PERSON_04] in every file») y el botón «Add as <categoría>».
+  - La detección se añade a **todas las apariciones del valor en todos los ficheros** de la ejecución, solo con palabras completas («Ana» no coincide dentro de «Mariana»). La búsqueda vive en `core` (issue #29), no en la interfaz, y funciona en dos pasos:
+    1. `find_occurrences(value, category, &[Analysis])` busca sin modificar nada. Con `occurrences()` y `files()` el diálogo muestra el alcance.
+    2. Al confirmar, `Occurrences::add_to(&mut [Analysis])` añade las detecciones. Si los análisis ya no son los mismos con los que se buscó (por ejemplo, porque se ha vuelto a analizar), devuelve `StaleOccurrences` sin añadir nada. En ese caso la interfaz repite la búsqueda y vuelve a pedir confirmación.
+  - Las detecciones añadidas a mano tienen `rule_id: "manual"` y confianza `High`, así que se sustituyen y se listan con las de confianza alta. Se pueden deshacer como cualquier otra.
+  - **Normalización**: el código sale de la categoría, así que solo los secretos se comparan tal cual. Un nombre de usuario o un email añadidos a mano usan la normalización por defecto (sin distinguir mayúsculas, acentos, espacios ni guiones), no la comparación de su propia regla. Se aceptó así para mantener la API simple.
   - Una selección vacía, o sin letras ni dígitos, devuelve `EmptyValue`, de modo que la interfaz no ofrece la acción «Añadir».
   - Si una dudosa (`Low`) se solapa con una detección añadida a mano, se descarta, para que nunca la tape.
 
-### Privacidad de los valores
+### Vocabulario y privacidad
 
+- **Vocabulario para el usuario**: la interfaz no habla de «mapa» ni de «tokens». El mapa es el **«Archivo de recuperación»** y su contraseña, la **«Contraseña del archivo de recuperación»**; los tokens son **códigos**. Los errores del mapa se muestran con ese vocabulario y traducidos. La CLI y el informe no cambian.
 - Para revisar hay que ver los valores detectados, así que la vista de revisión **sí los muestra**. Es la única excepción a la regla de no mostrar valores, y no se extiende a logs, errores, panics ni al informe.
-- Los valores **solo están en memoria**: no se guardan en disco (ni caché, ni sesión guardada, ni recientes) y se descartan al aplicar o al cerrar la ventana. La pantalla Resultado ya no muestra ninguno.
+- Los valores **solo están en memoria**: no se guardan en disco (ni caché, ni sesión guardada, ni recientes) y se descartan al guardar o al cerrar la ventana. La pantalla Done ya no muestra ninguno.
 
 ### Idioma de la interfaz
 
-- La interfaz se muestra en castellano. En el futuro será multiidioma.
-- Los textos se escriben **en inglés** con `@tr("...")`, como el resto del programa (ver «Idioma»). La traducción al castellano es un fichero gettext (`es/LC_MESSAGES/<crate>.po`).
-- `slint_build` incluye las traducciones dentro del ejecutable con `with_bundled_translations()`, y al arrancar se selecciona el castellano con `select_bundled_translation("es")`. No hace falta ningún fichero ni librería externa.
-- Añadir un idioma consiste en añadir otro `.po`, sin tocar el código.
+- La interfaz está en **castellano y catalán**. El usuario elige el idioma en el menú de la cabecera, que muestra los nombres en su propio idioma («Español», «Català») sin más texto. El cambio se aplica al momento.
+- **La elección se guarda** y se usa en los siguientes arranques. La primera vez, sin elección guardada, se usa el idioma del sistema si es uno de los soportados; si no, castellano.
+- La preferencia se guarda en `gui-preferences.json`, dentro del directorio de configuración del usuario: `~/Library/Application Support/nemo/` en macOS, `%APPDATA%\nemo\` en Windows y `$XDG_CONFIG_HOME/nemo/` (o `~/.config/nemo/`) en Linux. Solo contiene el idioma: nunca rutas, valores ni nada de los documentos. Se escribe de forma atómica. Si el fichero no se puede leer o está dañado, se ignora y se usa el idioma del sistema. Si no se puede escribir, el idioma cambia igual durante la sesión.
+- Los textos se escriben **en inglés** con `@tr("...")`, como el resto del programa (ver «Idioma»). Cada traducción es un fichero gettext (`lang/<código>/LC_MESSAGES/nemo-gui.po`). `slint_build` los incluye dentro del ejecutable con `with_bundled_translations()`, y se seleccionan con `select_bundled_translation()`. No hace falta ningún fichero ni librería externa.
+- Añadir un idioma consiste en añadir otro `.po` y su entrada en el menú.
+
+### Icono de la aplicación
+
+Es el logo de la cabecera (cuadrado oscuro con una «N» blanca). Se dibuja con `crates/gui/assets/make-icons.swift`, que genera `icon.png`, `icon-macos.png`, `nemo.ico` y `nemo.icns`.
+- Con la aplicación abierta, en Windows y Linux es el icono de la ventana y de la barra de tareas. En macOS se pone en el Dock al arrancar, porque macOS ignora el icono de la ventana.
+- En Windows, `nemo-gui.exe` lleva además `nemo.ico` incrustado, que es el que muestran el Explorador y los accesos directos.
+- `nemo.icns` y `icon.png` quedan listos para cuando se empaquete la interfaz (un `.app` en macOS y un `.desktop` en Linux), que todavía no se publica.
 
 ## Requisitos no funcionales
 
 - Multiplataforma: Windows, macOS y Linux. Se compila un ejecutable para cada uno.
 - Rutas: compatibles con Windows (separador `\`, tildes y espacios, más de 260 caracteres) y con sistemas de ficheros que no distinguen mayúsculas. Si dos ficheros de salida coinciden sin tener en cuenta las mayúsculas, se añade un sufijo.
-- Sin telemetría. Sin red, salvo `update`, `model install`, `model status --check` y la instalación de modelos desde la interfaz gráfica. Nunca se escribe fuera de `--output` y `--map`, salvo en el directorio del modelo, y solo con `nemo model install`, `nemo model remove` o la instalación desde la interfaz gráfica.
+- Sin telemetría. Sin red, salvo `update`, `model install`, `model status --check` y la instalación de modelos desde la interfaz gráfica. Nunca se escribe fuera de `--output` y `--map`, salvo en el directorio del modelo, y solo con `nemo model install`, `nemo model remove` o la instalación desde la interfaz gráfica; y en el fichero de preferencias de la interfaz gráfica (`gui-preferences.json`), que solo guarda el idioma (ver «Idioma de la interfaz»).
 - Ni los logs (`--verbose`) ni el informe muestran **nunca** valores detectados, solo tipos, recuentos y ubicaciones.
 
 ## Tests

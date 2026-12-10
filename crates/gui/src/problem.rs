@@ -24,6 +24,10 @@ pub mod code {
     pub const OCR_DAMAGED: i32 = 11;
     /// The installed NER model cannot be used.
     pub const NER_DAMAGED: i32 = 12;
+    /// «Save» was pressed without an output.
+    pub const OUTPUT_REQUIRED: i32 = 13;
+    /// The documents at Save are not the ones that were analyzed.
+    pub const INPUTS_CHANGED: i32 = 14;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

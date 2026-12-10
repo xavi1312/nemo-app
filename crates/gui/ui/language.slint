@@ -1,0 +1,10 @@
+// The interface languages (SPEC «Idioma de la interfaz»). The names are
+// always shown in their own language, so they are not translated. Rust sets
+// `current` at startup and handles `choose`, which switches the texts and
+// saves the choice.
+export global LanguageChoice {
+    // Native names, in menu order (prefs::Language::ALL).
+    in property <[string]> names: ["Español", "Català"];
+    in-out property <int> current;
+    callback choose(int);
+}

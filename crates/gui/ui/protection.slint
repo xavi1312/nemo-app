@@ -1,0 +1,215 @@
+// Step 2 · How to protect: remove for good, or replace with codes that can
+// be undone with a recovery file. Analysing starts here.
+
+import { LineEdit } from "std-widgets.slint";
+import { Theme, NemoButton, RadioDot, Page, Footer, ErrorBanner, TaskProgress } from "theme.slint";
+import { AppState } from "state.slint";
+
+// The title row of a choice card.
+component ChoiceRow inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in property <bool> selected;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.hint;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding: 18px;
+        padding-left: 20px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            RadioDot { checked: root.selected; }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.title; font-size: 16px; font-weight: 600; }
+            Text { text: root.hint; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Label inherits Text {
+    font-size: 13px;
+    font-weight: 500;
+}
+
+export component ProtectionScreen inherits Rectangle {
+    background: Theme.background;
+    property <bool> passwords-differ: !AppState.map-exists && AppState.map-password-repeat != ""
+        && AppState.map-password-repeat != AppState.map-password;
+    property <bool> ner-used: AppState.use-ner && AppState.ner-state == 0;
+    property <bool> ocr-used: AppState.use-ocr && AppState.ocr-state == 0;
+
+    VerticalLayout {
+        Page {
+            vertical-stretch: 1;
+            column: 640px;
+
+            Text {
+                text: @tr("How do you want to protect them?");
+                font-size: 30px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            Text {
+                text: (AppState.file-count < 0 ? "" : @tr("{n} file" | "{n} files" % AppState.file-count) + " · ")
+                    + @tr("names, IDs and contact details become codes such as [PERSON_01]");
+                font-size: 15px;
+                color: Theme.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            // Remove for good.
+            Rectangle {
+                background: Theme.surface;
+                border-radius: 14px;
+                border-width: !AppState.pseudonymize ? 2px : 1px;
+                border-color: !AppState.pseudonymize ? Theme.accent : Theme.border;
+                VerticalLayout {
+                    ChoiceRow {
+                        title: @tr("Remove for good");
+                        hint: @tr("No key is kept. Nobody can put the original data back.");
+                        selected: !AppState.pseudonymize;
+                        clicked => {
+                            if !AppState.busy { AppState.pseudonymize = false; AppState.options-changed(); }
+                        }
+                    }
+                }
+            }
+
+            // Replace with codes that can be undone.
+            Rectangle {
+                background: Theme.surface;
+                border-radius: 14px;
+                border-width: AppState.pseudonymize ? 2px : 1px;
+                border-color: AppState.pseudonymize ? Theme.accent : Theme.border;
+                VerticalLayout {
+                    ChoiceRow {
+                        title: @tr("Replace with codes I can undo");
+                        hint: @tr("A recovery file remembers which code is which person.");
+                        selected: AppState.pseudonymize;
+                        clicked => {
+                            if !AppState.busy { AppState.pseudonymize = true; AppState.options-changed(); }
+                        }
+                    }
+                    if AppState.pseudonymize: VerticalLayout {
+                        padding-left: 54px;
+                        padding-right: 20px;
+                        padding-bottom: 18px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            spacing: 6px;
+                            Label { text: @tr("Recovery file"); }
+                            HorizontalLayout {
+                                height: 40px;
+                                spacing: 8px;
+                                LineEdit {
+                                    text <=> AppState.map-path;
+                                    enabled: !AppState.busy;
+                                    edited => { AppState.options-changed(); }
+                                }
+                                NemoButton { text: @tr("Choose…"); control-height: 40px; enabled: !AppState.busy; clicked => { AppState.choose-map(); } }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+                                Label { text: @tr("Password"); }
+                                LineEdit {
+                                    input-type: password;
+                                    text <=> AppState.map-password;
+                                    enabled: !AppState.busy;
+                                    edited => { AppState.options-changed(); }
+                                }
+                            }
+                            // Only a new recovery file needs the password twice.
+                            if !AppState.map-exists: VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+                                Label { text: @tr("Repeat password"); }
+                                LineEdit {
+                                    input-type: password;
+                                    text <=> AppState.map-password-repeat;
+                                    enabled: !AppState.busy;
+                                    edited => { AppState.options-changed(); }
+                                }
+                            }
+                        }
+                        if root.passwords-differ: Text {
+                            text: @tr("The passwords do not match.");
+                            font-size: 12px;
+                            color: Theme.danger;
+                        }
+                        Text {
+                            text: AppState.map-path == "" ? @tr("Keep it outside the output folder. You will need it, with its password, to recover the original data. If you lose either, the data cannot be recovered.")
+                                : AppState.map-exists ? @tr("This recovery file already exists: Nemo opens it with its password and adds the new data, so the same person keeps the same code.")
+                                : @tr("A new recovery file is created with this password. Write the password down: without it the original data cannot be recovered.");
+                            font-size: 12px;
+                            color: Theme.warn;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            // Which models this run will use, and the way to change that.
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: center;
+                Text {
+                    text: @tr("Names and places: {}", root.ner-used ? @tr("model") : @tr("dictionary only"))
+                        + " · " + @tr("Scanned pages and images: {}", root.ocr-used ? @tr("model") : @tr("not read"));
+                    font-size: 13px;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                NemoButton {
+                    text: @tr("Change in Models");
+                    quiet: true;
+                    control-height: 28px;
+                    font-size: 13px;
+                    enabled: !AppState.busy;
+                    clicked => { AppState.screen = 2; }
+                }
+            }
+
+            // Wrong password, damaged recovery file, a model that cannot be
+            // used…
+            ErrorBanner { message: AppState.error != "" ? AppState.problem-text(AppState.error-code, AppState.error) : ""; }
+        }
+
+        Footer {
+            column: 640px;
+            HorizontalLayout {
+                padding-top: 16px;
+                padding-bottom: 16px;
+                spacing: 12px;
+                NemoButton { text: @tr("Back"); enabled: !AppState.busy; clicked => { AppState.goto-step(0); } }
+                if AppState.busy: TaskProgress {
+                    horizontal-stretch: 1;
+                    text: @tr("Analyzing {} of {} · {}", AppState.progress-index, AppState.progress-total, AppState.progress-path);
+                }
+                if !AppState.busy: Rectangle { horizontal-stretch: 1; }
+                if AppState.busy: NemoButton { text: @tr("Cancel"); clicked => { AppState.cancel(); } }
+                if !AppState.busy: NemoButton {
+                    text: AppState.file-count > 0 ? @tr("Analyse {n} file" | "Analyse {n} files" % AppState.file-count) : @tr("Analyse");
+                    primary: true;
+                    font-size: 15px;
+                    enabled: AppState.can-analyze && AppState.model-busy < 0;
+                    clicked => { AppState.analyze(); }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,165 @@
+// Step 4 · Save: where the copies go, chosen right before writing.
+
+import { LineEdit } from "std-widgets.slint";
+import { Theme, NemoButton, Card, Icon, VCenter, Page, Footer, ErrorBanner, TaskProgress } from "theme.slint";
+import { AppState } from "state.slint";
+
+component Stat inherits HorizontalLayout {
+    in property <int> number;
+    in property <string> label;
+    spacing: 5px;
+    Text { text: root.number; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+    Text { text: root.label; font-size: 14px; color: Theme.text-soft; vertical-alignment: center; }
+}
+
+export component SaveScreen inherits Rectangle {
+    background: Theme.background;
+    property <bool> single-file: AppState.inputs.length == 1 && !AppState.inputs[0].is-dir;
+
+    VerticalLayout {
+        Page {
+            vertical-stretch: 1;
+            column: 640px;
+
+            Text {
+                text: @tr("Where should Nemo save the copies?");
+                font-size: 30px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            Text {
+                text: @tr("Your original documents are never changed.");
+                font-size: 15px;
+                color: Theme.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            Card {
+                border-radius: 14px;
+                VerticalLayout {
+                    padding-left: 22px;
+                    padding-right: 22px;
+                    padding-top: 20px;
+                    padding-bottom: 20px;
+                    spacing: 10px;
+                    Text {
+                        text: root.single-file ? @tr("Output folder or .md file") : @tr("Output folder");
+                        font-size: 13px;
+                        font-weight: 600;
+                    }
+                    HorizontalLayout {
+                        height: 42px;
+                        spacing: 8px;
+                        LineEdit {
+                            text <=> AppState.output-path;
+                            enabled: !AppState.busy;
+                            placeholder-text: @tr("Choose a folder");
+                            edited => { AppState.output-changed(); }
+                        }
+                        NemoButton { text: @tr("Choose…"); control-height: 42px; enabled: !AppState.busy; clicked => { AppState.choose-output(); } }
+                    }
+                    if AppState.output-hint > 0: HorizontalLayout {
+                        spacing: 8px;
+                        VCenter {
+                            Icon {
+                                shape: AppState.output-hint == 4 ? "M12 8v5 M12 16.5v.5 M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0" : "M5 12l5 5 9-10";
+                                tint: AppState.output-hint == 4 ? Theme.danger : Theme.ok;
+                                size: 16px;
+                                line: 2.5px;
+                            }
+                        }
+                        Text {
+                            text: AppState.output-hint == 1 ? @tr("New folder: it will be created, with report.md inside.")
+                                : AppState.output-hint == 2 ? @tr("Empty folder: the copies are written inside it, with report.md.")
+                                : AppState.output-hint == 3 ? @tr("A new .md file: the copy is written there, with its report next to it.")
+                                : @tr("Already in use: choose a new folder or an empty one.");
+                            font-size: 13px;
+                            color: AppState.output-hint == 4 ? Theme.danger : Theme.ok;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 28px;
+                Stat { number: AppState.save-copies; label: @tr("Markdown copies"); }
+                Stat { number: AppState.save-values; label: @tr("values replaced"); }
+                if AppState.pseudonymize: Text {
+                    text: AppState.map-exists ? @tr("1 recovery file updated") : @tr("1 recovery file created");
+                    font-size: 14px;
+                    color: Theme.text-soft;
+                    vertical-alignment: center;
+                }
+            }
+
+            if AppState.save-notices.length > 0: Rectangle {
+                background: Theme.warn-head;
+                border-width: 1px;
+                border-color: Theme.warn-border;
+                border-radius: 14px;
+                VerticalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 16px;
+                    padding-bottom: 16px;
+                    spacing: 8px;
+                    Text { text: @tr("Worth a look first"); font-size: 14px; font-weight: 600; color: Theme.warn; }
+                    for notice in AppState.save-notices: HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "•"; font-size: 13px; color: Theme.text-soft; }
+                        Text {
+                            text: notice.kind == 0 ? @tr("{n} uncertain value stays as it is." | "{n} uncertain values stay as they are." % notice.count)
+                                : notice.kind == 1 ? @tr("Health data in {n} file: read the free text before sharing." | "Health data in {n} files: read the free text before sharing." % notice.count)
+                                : notice.kind == 2 ? @tr("{n} scanned PDF will not be written: it needs the OCR model." | "{n} scanned PDFs will not be written: they need the OCR model." % notice.count)
+                                : @tr("{n} file will not be written: skipped or failed." | "{n} files will not be written: skipped or failed." % notice.count);
+                            font-size: 13px;
+                            color: Theme.text-soft;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                        if notice.kind == 0: NemoButton {
+                            text: @tr("Review them");
+                            quiet: true;
+                            control-height: 22px;
+                            font-size: 13px;
+                            enabled: !AppState.busy;
+                            clicked => { AppState.goto-step(2); }
+                        }
+                    }
+                }
+            }
+
+            // A folder that is not empty, a recovery file in the wrong place…
+            // The review is still there to go back to.
+            ErrorBanner { message: AppState.error != "" ? AppState.problem-text(AppState.error-code, AppState.error) : ""; }
+        }
+
+        Footer {
+            column: 640px;
+            HorizontalLayout {
+                padding-top: 16px;
+                padding-bottom: 16px;
+                spacing: 12px;
+                NemoButton { text: @tr("Back to review"); enabled: !AppState.busy; clicked => { AppState.goto-step(2); } }
+                if AppState.busy: TaskProgress {
+                    horizontal-stretch: 1;
+                    text: @tr("Writing {} of {} · {}", AppState.progress-index, AppState.progress-total, AppState.progress-path);
+                }
+                if !AppState.busy: Rectangle { horizontal-stretch: 1; }
+                NemoButton {
+                    text: @tr("Save {n} copy" | "Save {n} copies" % AppState.save-copies);
+                    primary: true;
+                    font-size: 15px;
+                    enabled: !AppState.busy && AppState.output-path != "";
+                    clicked => { AppState.apply(); }
+                }
+            }
+        }
+    }
+}

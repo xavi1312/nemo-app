@@ -1,560 +1,1070 @@
 # Spanish translation of the Nemo graphical interface.
 msgid ""
 msgstr ""
-"Content-Type: text/plain; charset=UTF-8\n"
 "Language: es\n"
+"Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Use"
-msgstr "Usar"
+#: documents.slint
+msgid "Which documents do you want to protect?"
+msgstr "¿Qué documentos quieres proteger?"
 
-msgid "What do you want to anonymize?"
-msgstr "¿Qué quieres anonimizar?"
+#: documents.slint
+msgid "Add files or whole folders. The same person gets the same code in all of them."
+msgstr "Añade ficheros o carpetas enteras. Una misma persona recibe el mismo código en todos."
 
+#: documents.slint
 msgid "Drop files or folders here"
 msgstr "Arrastra aquí ficheros o carpetas"
 
+#: documents.slint
 msgid "Add files…"
 msgstr "Añadir ficheros…"
 
+#: documents.slint
 msgid "Add folder…"
 msgstr "Añadir carpeta…"
 
-msgid "{n} input"
-msgid_plural "{n} inputs"
-msgstr[0] "{n} entrada"
-msgstr[1] "{n} entradas"
+#: documents.slint
+msgid "Word, Excel, PDF, text, CSV and JSON"
+msgstr "Word, Excel, PDF, texto, CSV y JSON"
 
+#: documents.slint
+msgid "Word, Excel, PDF, images, text, CSV and JSON"
+msgstr "Word, Excel, PDF, imágenes, texto, CSV y JSON"
+
+#: documents.slint
+msgid "counting files…"
+msgstr "contando ficheros…"
+
+#: documents.slint
 msgid "{n} file"
 msgid_plural "{n} files"
 msgstr[0] "{n} fichero"
 msgstr[1] "{n} ficheros"
 
-msgid "The same codes in all of them"
-msgstr "Los mismos códigos en todas"
+#: documents.slint
+msgid "Unsupported"
+msgstr "No compatible"
 
-msgid "unsupported"
-msgstr "no compatible"
+#: documents.slint
+msgid "Needs the OCR model"
+msgstr "Necesita el modelo de OCR"
 
-msgid "counting files…"
-msgstr "contando ficheros…"
-
+#: documents.slint
 msgid "Remove input"
 msgstr "Quitar entrada"
 
-msgid "Output folder or .md file"
-msgstr "Carpeta de salida o fichero .md"
+#: documents.slint
+msgid "Nothing added yet"
+msgstr "Todavía no has añadido nada"
 
-msgid "Output folder"
-msgstr "Carpeta de salida"
+#: documents.slint
+msgid "{n} item"
+msgid_plural "{n} items"
+msgstr[0] "{n} elemento"
+msgstr[1] "{n} elementos"
 
-msgid "Choose a folder"
-msgstr "Elige una carpeta"
+#: documents.slint
+msgid "nothing is written until step 4"
+msgstr "no se escribe nada hasta el paso 4"
 
-msgid "Choose…"
-msgstr "Elegir…"
+#: documents.slint
+msgid "Continue"
+msgstr "Continuar"
 
-msgid "Must be empty. The report is written as report.md inside it."
-msgstr "Debe estar vacía. El informe se escribe dentro, como report.md."
-
-msgid "Mode"
-msgstr "Modo"
-
-msgid "Anonymize"
-msgstr "Anonimizar"
-
-msgid "Pseudonymize"
-msgstr "Seudonimizar"
-
-msgid "The codes are not kept anywhere: the original data cannot be recovered afterwards."
-msgstr "Los códigos no se guardan en ningún sitio: después no se podrán recuperar los datos originales."
-
-msgid "Each piece of data gets a code. Later you can put the original data back, for example into the answer of the AI."
-msgstr "Cada dato recibe un código. Más adelante podrás volver a poner los datos originales, por ejemplo en la respuesta de la IA."
-
-msgid "Recovery file"
-msgstr "Archivo de recuperación"
-
-msgid "It keeps which code stands for each original piece of data, protected with a password."
-msgstr "Guarda qué código corresponde a cada dato original, protegido con una contraseña."
-
-msgid "Recovery file password"
-msgstr "Contraseña del archivo de recuperación"
-
-msgid "Keep it outside the output folder. You will need it, with its password, to recover the original data. If you lose either, the data cannot be recovered."
-msgstr "Guárdalo fuera de la carpeta de salida. Lo necesitarás, junto con su contraseña, para recuperar los datos originales. Si pierdes cualquiera de los dos, no se podrán recuperar."
-
-msgid "This recovery file already exists: Nemo opens it with its password and adds the new data, so the same person keeps the same code."
-msgstr "Este archivo de recuperación ya existe: Nemo lo abre con su contraseña y añade los datos nuevos, así una misma persona conserva el mismo código."
-
-msgid "A new recovery file is created with this password. Write the password down: without it the original data cannot be recovered."
-msgstr "Se creará un archivo de recuperación nuevo con esta contraseña. Apúntala: sin ella no se podrán recuperar los datos originales."
-
-msgid "Local models"
-msgstr "Modelos locales"
-
-msgid "Names, organizations, places (NER)"
-msgstr "Nombres, organizaciones y lugares (NER)"
-
-msgid "Installed · model {}"
-msgstr "Instalado · modelo {}"
-
-msgid "Not installed · names are found with the dictionary only"
-msgstr "No instalado · los nombres se buscan solo con el diccionario"
-
-msgid "Not available on this platform"
-msgstr "No disponible en esta plataforma"
-
-msgid "Scanned pages and images (OCR)"
-msgstr "Páginas escaneadas e imágenes (OCR)"
-
-msgid "Not installed · scanned PDFs will be left pending and images skipped"
-msgstr "No instalado · los PDF escaneados quedarán pendientes y las imágenes se omitirán"
-
-msgid "Analyzing {} of {} · {}"
-msgstr "Analizando {} de {} · {}"
-
-msgid "Nothing is written until you apply."
-msgstr "No se escribe nada hasta que apliques."
-
-msgid "Cancel"
-msgstr "Cancelar"
-
-msgid "Analyze {n} file"
-msgid_plural "Analyze {n} files"
-msgstr[0] "Analizar {n} fichero"
-msgstr[1] "Analizar {n} ficheros"
-
-msgid "Analyze"
-msgstr "Analizar"
-
-msgid "ok"
-msgstr "ok"
-
-msgid "renamed"
-msgstr "renombrado"
-
-msgid "needs OCR"
-msgstr "pendiente de OCR"
-
-msgid "skipped"
-msgstr "omitido"
-
-msgid "failed"
-msgstr "fallido"
-
-msgid "Detected values cleared from memory"
-msgstr "Valores detectados borrados de la memoria"
-
-msgid "{n} file written to {}"
-msgid_plural "{n} files written to {}"
-msgstr[0] "{n} fichero escrito en {}"
-msgstr[1] "{n} ficheros escritos en {}"
-
+#: done.slint
 msgid "Cancelled: the remaining files were not written."
 msgstr "Cancelado: los ficheros restantes no se han escrito."
 
-msgid "Completed with points to review · report.md written next to them"
-msgstr "Completado con puntos que revisar · report.md escrito junto a ellos"
+#: done.slint
+msgid "{n} protected copy saved"
+msgid_plural "{n} protected copies saved"
+msgstr[0] "{n} copia protegida guardada"
+msgstr[1] "{n} copias protegidas guardadas"
 
-msgid "Completed · report.md written next to them"
-msgstr "Completado · report.md escrito junto a ellos"
+#: done.slint
+msgid "detected values cleared from memory"
+msgstr "valores detectados borrados de la memoria"
 
+#: done.slint
 msgid "Open report"
 msgstr "Abrir el informe"
 
-msgid "Open output folder"
-msgstr "Abrir la carpeta de salida"
+#: done.slint
+msgid "Open folder"
+msgstr "Abrir la carpeta"
 
-msgid "files processed"
-msgstr "ficheros procesados"
+#: done.slint
+msgid "When the AI answers, put the names back"
+msgstr "Cuando la IA responda, vuelve a poner los nombres"
 
-msgid "need OCR"
-msgstr "pendientes de OCR"
+#: done.slint
+msgid "Recover original data with your recovery file"
+msgstr "Recupera los datos originales con tu archivo de recuperación"
 
-msgid "values replaced"
-msgstr "valores sustituidos"
+#: done.slint
+msgid "Protect more documents"
+msgstr "Proteger más documentos"
 
-msgid "distinct values"
-msgstr "valores distintos"
+#: done.slint
+msgid "Start again with other files or folders"
+msgstr "Empieza de nuevo con otros ficheros o carpetas"
 
-msgid "Needs review"
-msgstr "Revisar"
-
-msgid "{n} uncertain value left: not replaced, listed with file, line and column in the report"
-msgid_plural "{n} uncertain values left: not replaced, listed with file, line and column in the report"
-msgstr[0] "{n} valor dudoso sin sustituir: el informe indica su fichero, línea y columna"
-msgstr[1] "{n} valores dudosos sin sustituir: el informe indica su fichero, línea y columna"
-
-msgid "Health data detected in {n} file: special category (GDPR art. 9); review the free text"
-msgid_plural "Health data detected in {n} files: special category (GDPR art. 9); review the free text"
-msgstr[0] "Datos de salud en {n} fichero: categoría especial (art. 9 RGPD); revisa el texto libre"
-msgstr[1] "Datos de salud en {n} ficheros: categoría especial (art. 9 RGPD); revisa el texto libre"
-
-msgid "{n} scanned PDF not read: it needs OCR"
-msgid_plural "{n} scanned PDFs not read: they need OCR"
-msgstr[0] "{n} PDF escaneado sin leer: necesita OCR"
-msgstr[1] "{n} PDF escaneados sin leer: necesitan OCR"
-
-msgid "{n} file failed or was skipped: see the report"
-msgid_plural "{n} files failed or were skipped: see the report"
-msgstr[0] "{n} fichero ha fallado o se ha omitido: consulta el informe"
-msgstr[1] "{n} ficheros han fallado o se han omitido: consulta el informe"
-
-msgid "{n} file without detections: a document with nothing found is suspicious"
-msgid_plural "{n} files without detections: a document with nothing found is suspicious"
-msgstr[0] "{n} fichero sin detecciones: un documento sin nada detectado es sospechoso"
-msgstr[1] "{n} ficheros sin detecciones: un documento sin nada detectado es sospechoso"
-
+#: done.slint
 msgid "Files"
 msgstr "Ficheros"
 
-msgid "Input"
-msgstr "Entrada"
+#: done.slint
+msgid "Showing all {}"
+msgstr "Mostrando todos los {}"
 
-msgid "Output"
-msgstr "Salida"
+#: done.slint
+msgid "Showing {} of {}"
+msgstr "Mostrando {} de {}"
 
+#: done.slint
+msgid "Show fewer"
+msgstr "Mostrar menos"
+
+#: done.slint
+msgid "Show all"
+msgstr "Mostrar todos"
+
+#: done.slint
+msgid "Document"
+msgstr "Documento"
+
+#: done.slint
+msgid "Saved as"
+msgstr "Guardado como"
+
+#: done.slint
 msgid "Status"
 msgstr "Estado"
 
+#: done.slint
 msgid "Replaced"
 msgstr "Sustituidos"
 
+#: done.slint
+msgid "Saved"
+msgstr "Guardado"
+
+#: done.slint
+msgid "Nothing found"
+msgstr "Nada encontrado"
+
+#: done.slint
+msgid "Saved, renamed"
+msgstr "Guardado, renombrado"
+
+#: done.slint
+msgid "Needs OCR"
+msgstr "Pendiente de OCR"
+
+#: done.slint
+msgid "Skipped"
+msgstr "Omitido"
+
+#: done.slint
+msgid "Failed"
+msgstr "Fallido"
+
+#: done.slint
 msgid "Nemo reduces the risk but does not guarantee anonymization. Review the documents before sharing them."
 msgstr "Nemo reduce el riesgo, pero no garantiza la anonimización. Revisa los documentos antes de compartirlos."
 
-msgid "Start a new run"
-msgstr "Empezar otra ejecución"
+#: models.slint
+msgid "Installed · model {}"
+msgstr "Instalado · modelo {}"
 
+#: models.slint
+msgid "Not installed"
+msgstr "No instalado"
+
+#: models.slint
+msgid "Not available on this platform"
+msgstr "No disponible en esta plataforma"
+
+#: models.slint
+msgid "Damaged or incompatible"
+msgstr "Dañado o incompatible"
+
+#: models.slint
+msgid "Use when analysing"
+msgstr "Usar al analizar"
+
+#: models.slint
+msgid "Downloading and checking · {} of {} MB"
+msgstr "Descargando y comprobando · {} de {} MB"
+
+#: models.slint
+msgid "Downloading and checking · {} MB"
+msgstr "Descargando y comprobando · {} MB"
+
+#: models.slint
+msgid "Installing…"
+msgstr "Instalando…"
+
+#: models.slint
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: models.slint
+msgid "Install"
+msgstr "Instalar"
+
+#: models.slint
+msgid "Update"
+msgstr "Actualizar"
+
+#: models.slint
+msgid "Install from file…"
+msgstr "Instalar desde archivo…"
+
+#: models.slint
+msgid "Model {} installed."
+msgstr "Modelo {} instalado."
+
+#: models.slint
+msgid "You already have the newest model ({})."
+msgstr "Ya tienes el modelo más reciente ({})."
+
+#: models.slint
+msgid "Cancelled. Nothing changed."
+msgstr "Cancelado. No ha cambiado nada."
+
+#: models.slint
+msgid "Detection models"
+msgstr "Modelos de detección"
+
+#: models.slint
+msgid "Optional extras that find more personal data. They run on this computer: installing downloads the model once and checks its signature. Your documents are never sent."
+msgstr "Complementos opcionales que encuentran más datos personales. Se ejecutan en este ordenador: al instalarlos se descarga el modelo una vez y se comprueba su firma. Tus documentos nunca se envían."
+
+#: models.slint
+msgid "Names, organizations and places"
+msgstr "Nombres, organizaciones y lugares"
+
+#: models.slint
+msgid "Finds names the dictionary misses, such as foreign surnames, and organizations and places."
+msgstr "Encuentra nombres que el diccionario no reconoce, como apellidos extranjeros, y también organizaciones y lugares."
+
+#: models.slint
+msgid "Without it, names are found with the dictionary only."
+msgstr "Sin él, los nombres solo se buscan con el diccionario."
+
+#: models.slint
+msgid "Scanned pages and images"
+msgstr "Páginas escaneadas e imágenes"
+
+#: models.slint
+msgid "Reads text from scanned PDFs and from PNG, JPG and TIFF images."
+msgstr "Lee el texto de PDF escaneados y de imágenes PNG, JPG y TIFF."
+
+#: models.slint
+msgid "Without it, scanned PDFs are left pending and images are skipped."
+msgstr "Sin él, los PDF escaneados quedan pendientes y las imágenes se omiten."
+
+#: models.slint
+msgid "Install downloads the model from the Nemo releases on GitHub and checks it is authentic. Your documents are never sent. Without internet, download the package and its .minisig file on another computer and use Install from file…"
+msgstr "Instalar descarga el modelo de las publicaciones de Nemo en GitHub y comprueba que es auténtico. Tus documentos nunca se envían. Sin internet, descarga el paquete y su fichero .minisig en otro ordenador y usa Instalar desde archivo…"
+
+#: models.slint
+msgid "This version does not download: get the package and its .minisig file from the Nemo releases on GitHub and use Install from file…"
+msgstr "Esta versión no descarga nada: consigue el paquete y su fichero .minisig en las publicaciones de Nemo en GitHub y usa Instalar desde archivo…"
+
+#: protection.slint
+msgid "How do you want to protect them?"
+msgstr "¿Cómo quieres protegerlos?"
+
+#: protection.slint
+msgid "names, IDs and contact details become codes such as [PERSON_01]"
+msgstr "nombres, identificadores y datos de contacto se convierten en códigos como [PERSON_01]"
+
+#: protection.slint
+msgid "Remove for good"
+msgstr "Eliminar definitivamente"
+
+#: protection.slint
+msgid "No key is kept. Nobody can put the original data back."
+msgstr "No se guarda ninguna clave. Nadie podrá volver a poner los datos originales."
+
+#: protection.slint
+msgid "Replace with codes I can undo"
+msgstr "Sustituir por códigos que pueda deshacer"
+
+#: protection.slint
+msgid "A recovery file remembers which code is which person."
+msgstr "Un archivo de recuperación recuerda qué código corresponde a cada persona."
+
+#: protection.slint
+msgid "Recovery file"
+msgstr "Archivo de recuperación"
+
+#: protection.slint
+msgid "Choose…"
+msgstr "Elegir…"
+
+#: protection.slint
+msgid "Password"
+msgstr "Contraseña"
+
+#: protection.slint
+msgid "Repeat password"
+msgstr "Repite la contraseña"
+
+#: protection.slint
+msgid "The passwords do not match."
+msgstr "Las contraseñas no coinciden."
+
+#: protection.slint
+msgid "Keep it outside the output folder. You will need it, with its password, to recover the original data. If you lose either, the data cannot be recovered."
+msgstr "Guárdalo fuera de la carpeta de salida. Lo necesitarás, junto con su contraseña, para recuperar los datos originales. Si pierdes cualquiera de los dos, no se podrán recuperar."
+
+#: protection.slint
+msgid "This recovery file already exists: Nemo opens it with its password and adds the new data, so the same person keeps the same code."
+msgstr "Este archivo de recuperación ya existe: Nemo lo abre con su contraseña y añade los datos nuevos, así una misma persona conserva el mismo código."
+
+#: protection.slint
+msgid "A new recovery file is created with this password. Write the password down: without it the original data cannot be recovered."
+msgstr "Se creará un archivo de recuperación nuevo con esta contraseña. Apúntala: sin ella no se podrán recuperar los datos originales."
+
+#: protection.slint
+msgid "Names and places: {}"
+msgstr "Nombres y lugares: {}"
+
+#: protection.slint
+msgid "model"
+msgstr "modelo"
+
+#: protection.slint
+msgid "dictionary only"
+msgstr "solo diccionario"
+
+#: protection.slint
+msgid "Scanned pages and images: {}"
+msgstr "Páginas escaneadas e imágenes: {}"
+
+#: protection.slint
+msgid "not read"
+msgstr "no leídas"
+
+#: protection.slint
+msgid "Change in Models"
+msgstr "Cambiar en Modelos"
+
+#: protection.slint
+msgid "Back"
+msgstr "Atrás"
+
+#: protection.slint
+msgid "Analyzing {} of {} · {}"
+msgstr "Analizando {} de {} · {}"
+
+#: protection.slint
+msgid "Analyse {n} file"
+msgid_plural "Analyse {n} files"
+msgstr[0] "Analizar {n} fichero"
+msgstr[1] "Analizar {n} ficheros"
+
+#: protection.slint
+msgid "Analyse"
+msgstr "Analizar"
+
+#: revert.slint
+msgid "{n} of {} text recovered"
+msgid_plural "{n} of {} texts recovered"
+msgstr[0] "{n} de {} texto recuperado"
+msgstr[1] "{n} de {} textos recuperados"
+
+#: revert.slint
+msgid "Saved next to each text as .reverted.md"
+msgstr "Guardado junto a cada texto como .reverted.md"
+
+#: revert.slint
+msgid "the password was cleared from the form"
+msgstr "la contraseña se ha borrado del formulario"
+
+#: revert.slint
+msgid "Saved in the folder you chose"
+msgstr "Guardado en la carpeta que elegiste"
+
+#: revert.slint
+msgid "Recover more texts"
+msgstr "Recuperar más textos"
+
+#: revert.slint
+msgid "Text"
+msgstr "Texto"
+
+#: revert.slint
+msgid "Result"
+msgstr "Resultado"
+
+#: revert.slint
+msgid "No text files were found in what you added."
+msgstr "No se ha encontrado ningún fichero de texto en lo que has añadido."
+
+#: revert.slint
+msgid "Recovered"
+msgstr "Recuperado"
+
+#: revert.slint
+msgid "Recovered, {n} code left"
+msgid_plural "Recovered, {n} codes left"
+msgstr[0] "Recuperado, queda {n} código"
+msgstr[1] "Recuperado, quedan {n} códigos"
+
+#: revert.slint
+msgid "Not recovered"
+msgstr "No recuperado"
+
+#: revert.slint
+msgid "{n} code is not in the recovery file and was left as it is"
+msgid_plural "{n} codes are not in the recovery file and were left as they are"
+msgstr[0] "{n} código no está en el archivo de recuperación y se ha dejado tal cual"
+msgstr[1] "{n} códigos no están en el archivo de recuperación y se han dejado tal cual"
+
+#: revert.slint
+msgid "Skipped: the original data can only be put back into .md, .markdown and .txt texts"
+msgstr "Omitido: los datos originales solo se pueden volver a poner en textos .md, .markdown y .txt"
+
+#: revert.slint
+msgid "Skipped: {} already exists and is never overwritten"
+msgstr "Omitido: {} ya existe y nunca se sobrescribe"
+
+#: revert.slint
+msgid "It cannot be read"
+msgstr "No se puede leer"
+
+#: revert.slint
+msgid "The result cannot be saved"
+msgstr "No se puede guardar el resultado"
+
+#: revert.slint
+msgid "Open"
+msgstr "Abrir"
+
+#: revert.slint
+msgid "Recovered copies contain the real data again: keep them on this computer."
+msgstr "Las copias recuperadas vuelven a contener los datos reales: guárdalas en este ordenador."
+
+#: revert.slint
+msgid "Put the original data back"
+msgstr "Volver a poner los datos originales"
+
+#: revert.slint
+msgid "Add the AI's answer saved as .md or .txt. Nemo replaces codes such as [PERSON_01] in a copy; your texts are not changed."
+msgstr "Añade la respuesta de la IA guardada como .md o .txt. Nemo sustituye los códigos como [PERSON_01] en una copia; tus textos no se modifican."
+
+#: revert.slint
+msgid "1 · Texts with codes"
+msgstr "1 · Textos con códigos"
+
+#: revert.slint
+msgid "Drop texts or folders"
+msgstr "Arrastra aquí textos o carpetas"
+
+#: revert.slint
+msgid "folder"
+msgstr "carpeta"
+
+#: revert.slint
+msgid "text"
+msgstr "texto"
+
+#: revert.slint
+msgid "only .md and .txt"
+msgstr "solo .md y .txt"
+
+#: revert.slint
+msgid "2 · Recovery file"
+msgstr "2 · Archivo de recuperación"
+
+#: revert.slint
+msgid "File"
+msgstr "Archivo"
+
+#: revert.slint
+msgid "Choose the recovery file"
+msgstr "Elige el archivo de recuperación"
+
+#: revert.slint
+msgid "The same file and password you used to protect the documents."
+msgstr "El mismo archivo y la misma contraseña que usaste para proteger los documentos."
+
+#: revert.slint
+msgid "3 · Where to save"
+msgstr "3 · Dónde guardar"
+
+#: revert.slint
+msgid "Next to each text"
+msgstr "Junto a cada texto"
+
+#: revert.slint
+msgid "As name.reverted.md. Existing files are never overwritten."
+msgstr "Como name.reverted.md. Los ficheros existentes nunca se sobrescriben."
+
+#: revert.slint
+msgid "In a folder…"
+msgstr "En una carpeta…"
+
+#: revert.slint
+msgid "The results are saved in this folder, which must be empty or new."
+msgstr "Los resultados se guardan en esta carpeta, que debe estar vacía o ser nueva."
+
+#: revert.slint
+msgid "Choose a folder"
+msgstr "Elige una carpeta"
+
+#: revert.slint
+msgid "Recovering…"
+msgstr "Recuperando…"
+
+#: revert.slint
+msgid "Add the texts to recover"
+msgstr "Añade los textos que quieres recuperar"
+
+#: revert.slint
+msgid "{n} ready"
+msgid_plural "{n} ready"
+msgstr[0] "{n} listo"
+msgstr[1] "{n} listos"
+
+#: revert.slint
+msgid "{n} skipped"
+msgid_plural "{n} skipped"
+msgstr[0] "{n} omitido"
+msgstr[1] "{n} omitidos"
+
+#: revert.slint
+msgid "runs on this computer"
+msgstr "se ejecuta en este ordenador"
+
+#: revert.slint
+msgid "Recover {n} text"
+msgid_plural "Recover {n} texts"
+msgstr[0] "Recuperar {n} texto"
+msgstr[1] "Recuperar {n} textos"
+
+#: revert.slint
+msgid "Recover original data"
+msgstr "Recuperar datos originales"
+
+#: review.slint
+msgid "Clear search"
+msgstr "Borrar búsqueda"
+
+#: review.slint
+msgid "All categories"
+msgstr "Todas las categorías"
+
+#: review.slint
+msgid "Original"
+msgstr "Original"
+
+#: review.slint
 msgid "in {n} file"
 msgid_plural "in {n} files"
 msgstr[0] "en {n} fichero"
 msgstr[1] "en {n} ficheros"
 
-msgid "Accepted ✓"
-msgstr "Aceptado ✓"
+#: review.slint
+msgid "Replaced as"
+msgstr "Sustituido por"
 
-msgid "Accept"
-msgstr "Aceptar"
+#: review.slint
+msgid "Replace"
+msgstr "Sustituir"
 
-msgid "Discard"
-msgstr "Descartar"
+#: review.slint
+msgid "Leave as is"
+msgstr "Dejar como está"
 
+#: review.slint
 msgid "Undo"
 msgstr "Deshacer"
 
-msgid "Uncertain · {} to decide"
-msgstr "Dudosas · {} por decidir"
+#: review.slint
+msgid "Replace all"
+msgstr "Sustituir todos"
 
-msgid "Medium · replaced"
-msgstr "Media · se sustituyen"
+#: review.slint
+msgid "Leave all"
+msgstr "Dejar todos como están"
 
-msgid "High · replaced"
-msgstr "Alta · se sustituyen"
+#: review.slint
+msgid "Undo all"
+msgstr "Deshacer todo"
 
-msgid "Not replaced unless you accept them"
-msgstr "No se sustituyen salvo que las aceptes"
+#: review.slint
+msgid "Search: name or example (DNI, IBAN…)"
+msgstr "Buscar: nombre o ejemplo (DNI, IBAN…)"
 
-msgid "Pattern match without validation — worth a look"
-msgstr "Patrón sin validación: conviene revisarlas"
+#: review.slint
+msgid "No category matches “{}”."
+msgstr "Ninguna categoría coincide con «{}»."
 
-msgid "Passed a checksum or has an unambiguous format"
-msgstr "Con dígito de control o formato inequívoco"
+#: review.slint
+msgid "Suggested"
+msgstr "Sugerida"
 
-msgid "Accept all: {} ({})"
-msgstr "Aceptar todas: {} ({})"
+#: review.slint
+msgid "{} categories, suggested first"
+msgstr "{} categorías, las sugeridas primero"
 
-msgid "{n} file analyzed"
-msgid_plural "{n} files analyzed"
-msgstr[0] "{n} fichero analizado"
-msgstr[1] "{n} ficheros analizados"
+#: review.slint
+msgid "{} of {} categories"
+msgstr "{} de {} categorías"
 
-msgid "{n} distinct value"
-msgid_plural "{n} distinct values"
-msgstr[0] "{n} valor distinto"
-msgstr[1] "{n} valores distintos"
+#: review.slint
+msgid "↑ ↓ to move · Enter to choose · Esc to close"
+msgstr "↑ ↓ para moverse · Intro para elegir · Esc para cerrar"
 
-msgid "Search values…"
-msgstr "Buscar valores…"
+#: review.slint
+msgid "Category"
+msgstr "Categoría"
 
-msgid "Category:"
-msgstr "Categoría:"
+#: review.slint
+msgid "Add selected text"
+msgstr "Añadir el texto seleccionado"
 
-msgid "No values match the filter."
-msgstr "Ningún valor coincide con el filtro."
+#: review.slint
+msgid "Replace “{}” everywhere"
+msgstr "Sustituir «{}» en todas partes"
 
-msgid "“{}” · {} of {}"
-msgstr "«{}» · {} de {}"
-
-msgid "Previous occurrence"
-msgstr "Aparición anterior"
-
-msgid "Next occurrence"
-msgstr "Aparición siguiente"
-
-msgid "Select the text to add in the preview above."
-msgstr "Selecciona en la vista previa el texto que quieres añadir."
-
-msgid "Add “{}” as"
-msgstr "Añadir «{}» como"
-
-msgid "Find occurrences"
-msgstr "Buscar apariciones"
-
+#: review.slint
 msgid "No whole-word occurrences found."
 msgstr "No hay apariciones como palabra completa."
 
-msgid "Will replace {} occurrences in {} files (whole words only)."
-msgstr "Se sustituirán {} apariciones en {} ficheros (solo palabras completas)."
+#: review.slint
+msgid "{n} occurrence"
+msgid_plural "{n} occurrences"
+msgstr[0] "{n} aparición"
+msgstr[1] "{n} apariciones"
 
-msgid "Add"
-msgstr "Añadir"
+#: review.slint
+msgid "Becomes"
+msgstr "Pasa a ser"
 
-msgid "Uncertain, not replaced"
-msgstr "Dudosa, no se sustituye"
+#: review.slint
+msgid "in every file"
+msgstr "en todos los ficheros"
 
-msgid "Medium, replaced"
-msgstr "Media, se sustituye"
+#: review.slint
+msgid "Add as {}"
+msgstr "Añadir como {}"
 
-msgid "High, replaced"
-msgstr "Alta, se sustituye"
+#: review.slint
+msgid "Nemo is sure about everything"
+msgstr "Nemo está seguro de todo"
 
+#: review.slint
+msgid "Nemo is unsure about {n} value"
+msgid_plural "Nemo is unsure about {n} values"
+msgstr[0] "Nemo tiene dudas sobre {n} valor"
+msgstr[1] "Nemo tiene dudas sobre {n} valores"
+
+#: review.slint
+msgid "Check what will be replaced in the next tab."
+msgstr "Revisa qué se sustituirá en la siguiente pestaña."
+
+#: review.slint
+msgid "Decide those first. The other {} are already replaced; you can check them in the next tab."
+msgstr "Decide primero esos. Los otros {} ya están sustituidos; puedes revisarlos en la siguiente pestaña."
+
+#: review.slint
+msgid "{} of {} decided"
+msgstr "{} de {} decididos"
+
+#: review.slint
+msgid "To decide"
+msgstr "Por decidir"
+
+#: review.slint
+msgid "Will be replaced"
+msgstr "Se sustituirán"
+
+#: review.slint
+msgid "Left as is"
+msgstr "Se quedan como están"
+
+#: review.slint
+msgid "Search values"
+msgstr "Buscar valores"
+
+#: review.slint
+msgid "No values match the filter."
+msgstr "Ningún valor coincide con el filtro."
+
+#: review.slint
+msgid "Nothing left to decide."
+msgstr "No queda nada por decidir."
+
+#: review.slint
+msgid "No value will be replaced."
+msgstr "Ningún valor se sustituirá."
+
+#: review.slint
+msgid "No value is left as it is."
+msgstr "Ningún valor se queda como está."
+
+#: review.slint
+msgid "↑ ↓ move"
+msgstr "↑ ↓ moverse"
+
+#: review.slint
+msgid "R replace"
+msgstr "R sustituir"
+
+#: review.slint
+msgid "L leave"
+msgstr "L dejar"
+
+#: review.slint
+msgid "/ search"
+msgstr "/ buscar"
+
+#: review.slint
+msgid "{} of {}"
+msgstr "{} de {}"
+
+#: review.slint
+msgid "Previous occurrence"
+msgstr "Aparición anterior"
+
+#: review.slint
+msgid "Next occurrence"
+msgstr "Aparición siguiente"
+
+#: review.slint
+msgid "Word, Excel, PDF and images are not text: this is the text Nemo read from the file, without changes."
+msgstr "Word, Excel, PDF e imágenes no son texto: este es el texto que Nemo ha leído del fichero, sin cambios."
+
+#: review.slint
+msgid "Underlined: uncertain, not replaced"
+msgstr "Subrayado: dudoso, no se sustituye"
+
+#: review.slint
 msgid "Add a value by hand…"
 msgstr "Añadir un valor a mano…"
 
-msgid "Back"
-msgstr "Atrás"
+#: review.slint
+msgid "Select the text to add in the preview."
+msgstr "Selecciona en la vista previa el texto que quieres añadir."
 
-msgid "Writing {} of {} · {}"
-msgstr "Escribiendo {} de {} · {}"
-
+#: review.slint
 msgid "{n} uncertain value left as it is"
 msgid_plural "{n} uncertain values left as they are"
 msgstr[0] "{n} dudosa se queda como está"
 msgstr[1] "{n} dudosas se quedan como están"
 
+#: review.slint
 msgid "{n} discarded"
 msgid_plural "{n} discarded"
 msgstr[0] "{n} descartada"
 msgstr[1] "{n} descartadas"
 
-msgid "Apply and write files"
-msgstr "Aplicar y escribir los ficheros"
+#: save.slint
+msgid "Where should Nemo save the copies?"
+msgstr "¿Dónde debe guardar Nemo las copias?"
 
-msgid "Identity"
-msgstr "Identidad"
+#: save.slint
+msgid "Your original documents are never changed."
+msgstr "Tus documentos originales nunca se modifican."
 
-msgid "Contact"
-msgstr "Contacto"
+#: save.slint
+msgid "Output folder or .md file"
+msgstr "Carpeta de salida o fichero .md"
 
-msgid "Financial"
-msgstr "Financiero"
+#: save.slint
+msgid "Output folder"
+msgstr "Carpeta de salida"
 
-msgid "Person"
-msgstr "Persona"
+#: save.slint
+msgid "New folder: it will be created, with report.md inside."
+msgstr "Carpeta nueva: se creará, con report.md dentro."
 
-msgid "Organization"
-msgstr "Organización"
+#: save.slint
+msgid "Empty folder: the copies are written inside it, with report.md."
+msgstr "Carpeta vacía: las copias se escriben dentro, con report.md."
 
-msgid "Health"
-msgstr "Salud"
+#: save.slint
+msgid "A new .md file: the copy is written there, with its report next to it."
+msgstr "Un fichero .md nuevo: la copia se escribe ahí, con su informe junto a ella."
 
-msgid "Legal"
-msgstr "Legal"
+#: save.slint
+msgid "Already in use: choose a new folder or an empty one."
+msgstr "Ya está en uso: elige una carpeta nueva o vacía."
 
-msgid "Secret"
-msgstr "Secreto"
+#: save.slint
+msgid "Markdown copies"
+msgstr "copias en Markdown"
 
-msgid "Technical"
-msgstr "Técnico"
+#: save.slint
+msgid "values replaced"
+msgstr "valores sustituidos"
 
-msgid "Location"
-msgstr "Lugar"
+#: save.slint
+msgid "1 recovery file updated"
+msgstr "1 archivo de recuperación actualizado"
 
-msgid "All"
-msgstr "Todas"
+#: save.slint
+msgid "1 recovery file created"
+msgstr "1 archivo de recuperación creado"
 
-msgid "Prepare"
-msgstr "Preparar"
+#: save.slint
+msgid "Worth a look first"
+msgstr "Conviene revisarlo antes"
 
-msgid "Review"
-msgstr "Revisar"
+#: save.slint
+msgid "{n} uncertain value stays as it is."
+msgid_plural "{n} uncertain values stay as they are."
+msgstr[0] "{n} valor dudoso se queda como está."
+msgstr[1] "{n} valores dudosos se quedan como están."
 
-msgid "Result"
-msgstr "Resultado"
+#: save.slint
+msgid "Health data in {n} file: read the free text before sharing."
+msgid_plural "Health data in {n} files: read the free text before sharing."
+msgstr[0] "Datos de salud en {n} fichero: lee el texto libre antes de compartirlo."
+msgstr[1] "Datos de salud en {n} ficheros: lee el texto libre antes de compartirlos."
 
-msgid "Detections"
-msgstr "Detecciones"
+#: save.slint
+msgid "{n} scanned PDF will not be written: it needs the OCR model."
+msgid_plural "{n} scanned PDFs will not be written: they need the OCR model."
+msgstr[0] "{n} PDF escaneado no se escribirá: necesita el modelo de OCR."
+msgstr[1] "{n} PDF escaneados no se escribirán: necesitan el modelo de OCR."
 
+#: save.slint
+msgid "{n} file will not be written: skipped or failed."
+msgid_plural "{n} files will not be written: skipped or failed."
+msgstr[0] "{n} fichero no se escribirá: omitido o fallido."
+msgstr[1] "{n} ficheros no se escribirán: omitidos o fallidos."
+
+#: save.slint
+msgid "Review them"
+msgstr "Revisarlos"
+
+#: save.slint
+msgid "Back to review"
+msgstr "Volver a revisar"
+
+#: save.slint
+msgid "Writing {} of {} · {}"
+msgstr "Escribiendo {} de {} · {}"
+
+#: save.slint
+msgid "Save {n} copy"
+msgid_plural "Save {n} copies"
+msgstr[0] "Guardar {n} copia"
+msgstr[1] "Guardar {n} copias"
+
+#: state.slint
 msgid "The recovery file cannot be inside the output folder: everything there may end up shared."
 msgstr "El archivo de recuperación no puede estar dentro de la carpeta de salida: todo lo que hay en ella puede acabar compartido."
 
+#: state.slint
 msgid "The recovery file cannot be one of the documents, an output or the report."
 msgstr "El archivo de recuperación no puede ser uno de los documentos, una salida ni el informe."
 
+#: state.slint
 msgid "The recovery file is being used by another Nemo window or command. If none is open, delete the file ending in .lock next to it."
 msgstr "Otra ventana u orden de Nemo está usando el archivo de recuperación. Si no hay ninguna abierta, borra el archivo terminado en .lock que tiene al lado."
 
+#: state.slint
 msgid "The recovery file was created or deleted by another program meanwhile. Try again."
 msgstr "Otro programa ha creado o borrado el archivo de recuperación mientras tanto. Vuelve a intentarlo."
 
+#: state.slint
 msgid "The password does not match this recovery file."
 msgstr "La contraseña no corresponde a este archivo de recuperación."
 
+#: state.slint
 msgid "The recovery file was not found."
 msgstr "No se encuentra el archivo de recuperación."
 
+#: state.slint
 msgid "This file is damaged or is not a Nemo recovery file."
 msgstr "Este archivo está dañado o no es un archivo de recuperación de Nemo."
 
+#: state.slint
 msgid "This recovery file was made with a newer version of Nemo. Update Nemo to use it."
 msgstr "Este archivo de recuperación se creó con una versión más nueva de Nemo. Actualiza Nemo para usarlo."
 
+#: state.slint
 msgid "The recovery file cannot be read or saved. Check that you can write in its folder."
 msgstr "No se puede leer ni guardar el archivo de recuperación. Comprueba que puedes escribir en su carpeta."
 
+#: state.slint
 msgid "The documents were written, but the recovery file could not be saved. Without it the original data cannot be recovered."
 msgstr "Los documentos se han escrito, pero no se ha podido guardar el archivo de recuperación. Sin él no se podrán recuperar los datos originales."
 
-msgid "Protect documents"
-msgstr "Proteger documentos"
+#: state.slint
+msgid "The model for scanned pages and images is damaged. Install it again under Models, or switch it off there."
+msgstr "El modelo para páginas escaneadas e imágenes está dañado. Vuelve a instalarlo en Modelos o desactívalo allí."
 
-msgid "Recover original data"
-msgstr "Recuperar datos originales"
+#: state.slint
+msgid "The model for names, organizations and places is damaged. Install it again under Models, or switch it off there."
+msgstr "El modelo para nombres, organizaciones y lugares está dañado. Vuelve a instalarlo en Modelos o desactívalo allí."
 
-msgid "In which texts do you want to put the original data back?"
-msgstr "¿En qué textos quieres volver a poner los datos originales?"
+#: state.slint
+msgid "Choose where to save the copies."
+msgstr "Elige dónde guardar las copias."
 
-msgid "Texts with codes such as [PERSON_01], for example the answer of the AI saved as .md or .txt. Nemo puts the original data back in a copy; the texts themselves are not changed."
-msgstr "Textos con códigos como [PERSON_01], por ejemplo la respuesta de la IA guardada como .md o .txt. Nemo vuelve a poner los datos originales en una copia; los textos no se modifican."
+#: state.slint
+msgid "The documents are not the same as when they were analyzed. Go back and analyze again."
+msgstr "Los documentos ya no son los mismos que cuando se analizaron. Vuelve atrás y analízalos de nuevo."
 
-msgid "folder"
-msgstr "carpeta"
+#: state.slint
+msgid "Identity"
+msgstr "Identidad"
 
-msgid "text"
-msgstr "texto"
+#: state.slint
+msgid "Contact"
+msgstr "Contacto"
 
-msgid "{n} text recovered"
-msgid_plural "{n} texts recovered"
-msgstr[0] "{n} texto recuperado"
-msgstr[1] "{n} textos recuperados"
+#: state.slint
+msgid "Financial"
+msgstr "Financiero"
 
-msgid "No text files were found in what you added."
-msgstr "No se ha encontrado ningún fichero de texto en lo que has añadido."
+#: state.slint
+msgid "Person"
+msgstr "Persona"
 
-msgid "Recovered"
-msgstr "Recuperado"
+#: state.slint
+msgid "Organization"
+msgstr "Organización"
 
-msgid "Recovered · {n} code is not in the recovery file and was left as it is"
-msgid_plural "Recovered · {n} codes are not in the recovery file and were left as they are"
-msgstr[0] "Recuperado · {n} código no está en el archivo de recuperación y se ha dejado tal cual"
-msgstr[1] "Recuperado · {n} códigos no están en el archivo de recuperación y se han dejado tal cual"
+#: state.slint
+msgid "Health"
+msgstr "Salud"
 
-msgid "Skipped: the original data can only be put back into .md, .markdown and .txt texts"
-msgstr "Omitido: los datos originales solo se pueden volver a poner en textos .md, .markdown y .txt"
+#: state.slint
+msgid "Legal"
+msgstr "Legal"
 
-msgid "Skipped: {} already exists and is never overwritten"
-msgstr "Omitido: {} ya existe y nunca se sobrescribe"
+#: state.slint
+msgid "Secret"
+msgstr "Secreto"
 
-msgid "It cannot be read"
-msgstr "No se puede leer"
+#: state.slint
+msgid "Technical"
+msgstr "Técnico"
 
-msgid "The result cannot be saved"
-msgstr "No se puede guardar el resultado"
+#: state.slint
+msgid "Location"
+msgstr "Lugar"
 
-msgid "Open"
-msgstr "Abrir"
+#: state.slint
+msgid "All"
+msgstr "Todas"
 
-msgid "Choose the recovery file"
-msgstr "Elige el archivo de recuperación"
+#: state.slint
+msgid "DNI, NIE, CIF, NSS, passport, number plate"
+msgstr "DNI, NIE, CIF, NSS, pasaporte, matrícula"
 
-msgid "The same file and password you used when you protected the documents."
-msgstr "El mismo archivo y la misma contraseña que usaste al proteger los documentos."
+#: state.slint
+msgid "Email, phone, postal address, GPS"
+msgstr "Correo electrónico, teléfono, dirección postal, GPS"
 
-msgid "Where to save the results"
-msgstr "Dónde guardar los resultados"
+#: state.slint
+msgid "IBAN, card number, BIC"
+msgstr "IBAN, número de tarjeta, BIC"
 
-msgid "Next to each text"
-msgstr "Junto a cada texto"
+#: state.slint
+msgid "First names and surnames"
+msgstr "Nombres y apellidos"
 
-msgid "Each result is saved next to its text as name.reverted.md. Existing files are never overwritten."
-msgstr "Cada resultado se guarda junto a su texto como nombre.reverted.md. Los ficheros que ya existen nunca se sobrescriben."
+#: state.slint
+msgid "Companies, clinics, schools"
+msgstr "Empresas, clínicas, colegios"
 
-msgid "The results are saved in this folder, which must be empty or new."
-msgstr "Los resultados se guardan en esta carpeta, que debe estar vacía o ser nueva."
+#: state.slint
+msgid "Health card (CIP), medical record, diagnosis code"
+msgstr "Tarjeta sanitaria (CIP), historia clínica, código de diagnóstico"
 
-msgid "Recovering…"
-msgstr "Recuperando…"
+#: state.slint
+msgid "Case number, NIG, date of birth"
+msgstr "Número de expediente, NIG, fecha de nacimiento"
 
-msgid "Runs locally · the original data is only written to the copies."
-msgstr "Se ejecuta en local · los datos originales solo se escriben en las copias."
+#: state.slint
+msgid "Passwords, API keys, private keys"
+msgstr "Contraseñas, claves de API, claves privadas"
 
-msgid "The model for scanned pages and images is damaged. Install it again under Local models, or untick it."
-msgstr "El modelo de páginas escaneadas e imágenes está dañado. Vuelve a instalarlo en Modelos locales o desmárcalo."
+#: state.slint
+msgid "IP address, user folder path"
+msgstr "Dirección IP, ruta de la carpeta de usuario"
 
-msgid "The model for names, organizations and places is damaged. Install it again under Local models, or untick it."
-msgstr "El modelo de nombres, organizaciones y lugares está dañado. Vuelve a instalarlo en Modelos locales o desmárcalo."
+#: state.slint
+msgid "Places and regions"
+msgstr "Lugares y regiones"
 
+#: state.slint
 msgid "Nemo could not connect to download the model. Check the internet connection, or download the package and its .minisig file and use Install from file…"
 msgstr "Nemo no ha podido conectarse para descargar el modelo. Comprueba la conexión a internet, o descarga el paquete y su fichero .minisig y usa Instalar desde archivo…"
 
+#: state.slint
 msgid "The package did not pass the authenticity check. Nothing was installed."
 msgstr "El paquete no ha superado la comprobación de autenticidad. No se ha instalado nada."
 
+#: state.slint
 msgid "The package file must keep its original name: nemo-ner-<N>.tar.xz or nemo-ocr-<N>.tar.xz."
 msgstr "El paquete debe conservar su nombre original: nemo-ner-<N>.tar.xz o nemo-ocr-<N>.tar.xz."
 
+#: state.slint
 msgid "This package is for the other model."
 msgstr "Este paquete es del otro modelo."
 
+#: state.slint
 msgid "The signature file (.minisig) must be next to the package, with the same name."
 msgstr "El fichero de firma (.minisig) tiene que estar junto al paquete, con el mismo nombre."
 
+#: state.slint
 msgid "Another model is being installed or removed. Try again when it finishes."
 msgstr "Se está instalando o quitando otro modelo. Vuelve a intentarlo cuando termine."
 
+#: state.slint
 msgid "This model needs a newer version of Nemo."
 msgstr "Este modelo necesita una versión más nueva de Nemo."
 
+#: state.slint
 msgid "No model of this kind has been published yet."
 msgstr "Todavía no se ha publicado ningún modelo de este tipo."
 
-msgid "Downloading and checking · {} of {} MB"
-msgstr "Descargando y comprobando · {} de {} MB"
+#: theme.slint
+msgid "1 · Documents"
+msgstr "1 · Documentos"
 
-msgid "Downloading and checking · {} MB"
-msgstr "Descargando y comprobando · {} MB"
+#: theme.slint
+msgid "2 · How to protect"
+msgstr "2 · Cómo proteger"
 
-msgid "Installing…"
-msgstr "Instalando…"
+#: theme.slint
+msgid "3 · Review"
+msgstr "3 · Revisar"
 
-msgid "Install"
-msgstr "Instalar"
+#: theme.slint
+msgid "4 · Save"
+msgstr "4 · Guardar"
 
-msgid "Update"
-msgstr "Actualizar"
+#: theme.slint
+msgid "Back to protecting documents"
+msgstr "Volver a proteger documentos"
 
-msgid "Install from file…"
-msgstr "Instalar desde archivo…"
+#: theme.slint
+msgid "Recover data"
+msgstr "Recuperar datos"
 
-msgid "Model {} installed."
-msgstr "Modelo {} instalado."
+#: theme.slint
+msgid "Models"
+msgstr "Modelos"
 
-msgid "You already have the newest model ({})."
-msgstr "Ya tienes el modelo más reciente ({})."
+#: theme.slint
+msgid "Interface language: {}"
+msgstr "Idioma de la interfaz: {}"
 
-msgid "Cancelled. Nothing changed."
-msgstr "Cancelado. No ha cambiado nada."
-
-msgid "Your documents never leave this computer"
-msgstr "Tus documentos nunca salen de este ordenador"
-
-msgid "Damaged or incompatible · install it again"
-msgstr "Dañado o incompatible · vuelve a instalarlo"
-
-msgid "Install downloads the model from the Nemo releases on GitHub and checks it is authentic. Your documents are never sent. Without internet, download the package and its .minisig file on another computer and use Install from file…"
-msgstr "Instalar descarga el modelo de las publicaciones de Nemo en GitHub y comprueba que es auténtico. Tus documentos nunca se envían. Sin internet, descarga el paquete y su fichero .minisig en otro ordenador y usa Instalar desde archivo…"
-
-msgid "This version does not download: get the package and its .minisig file from the Nemo releases on GitHub and use Install from file…"
-msgstr "Esta versión no descarga nada: consigue el paquete y su fichero .minisig en las publicaciones de Nemo en GitHub y usa Instalar desde archivo…"
+#: theme.slint
+msgid "Interface language"
+msgstr "Idioma de la interfaz"

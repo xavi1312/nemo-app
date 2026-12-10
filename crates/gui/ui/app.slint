@@ -1,13 +1,20 @@
-// Main window: two tabs. «Protect documents» is the three-step wizard (SPEC
-// «Interfaz gráfica», option A); «Recover original data» reverts texts.
+// Main window (SPEC «Interfaz gráfica», design C): a header and one screen.
+// The wizard protects documents in five steps (Documents, How to protect,
+// Review, Save, Done); Recover data and Models are screens of their own that
+// leave the wizard where it was.
 
 import { Theme, TopBar } from "theme.slint";
 import { AppState, InputRow, CategoryChip, ValueRow, ValueGroup, Notice, FileRow, RevertInput, RevertRow } from "state.slint";
-import { PrepareScreen } from "prepare.slint";
+import { DocumentsScreen } from "documents.slint";
+import { ProtectionScreen } from "protection.slint";
 import { ReviewScreen } from "review.slint";
-import { ResultScreen } from "result.slint";
+import { SaveScreen } from "save.slint";
+import { DoneScreen } from "done.slint";
+import { ModelsScreen } from "models.slint";
 import { RevertScreen } from "revert.slint";
+import { LanguageChoice } from "language.slint";
 
+export { LanguageChoice }
 export { AppState, InputRow, CategoryChip, ValueRow, ValueGroup, Notice, FileRow, RevertInput, RevertRow }
 
 export component AppWindow inherits Window {
@@ -23,19 +30,16 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
 
     VerticalLayout {
-        TopBar {
-            tab <=> AppState.tab;
-            // Nothing switches while a task runs.
-            locked: AppState.busy || AppState.revert-busy || AppState.model-busy >= 0;
-            first: @tr("Protect documents");
-            second: @tr("Recover original data");
-        }
+        TopBar { }
         Rectangle {
             vertical-stretch: 1;
-            if AppState.tab == 0 && AppState.step == 0: PrepareScreen { }
-            if AppState.tab == 0 && AppState.step == 1: ReviewScreen { }
-            if AppState.tab == 0 && AppState.step == 2: ResultScreen { }
-            if AppState.tab == 1: RevertScreen { }
+            if AppState.screen == 0 && AppState.step == 0: DocumentsScreen { }
+            if AppState.screen == 0 && AppState.step == 1: ProtectionScreen { }
+            if AppState.screen == 0 && AppState.step == 2: ReviewScreen { }
+            if AppState.screen == 0 && AppState.step == 3: SaveScreen { }
+            if AppState.screen == 0 && AppState.step == 4: DoneScreen { }
+            if AppState.screen == 1: RevertScreen { }
+            if AppState.screen == 2: ModelsScreen { }
         }
     }
 }
