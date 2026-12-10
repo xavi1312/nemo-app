@@ -25,14 +25,27 @@ rfd = "0.18.0"
 # no event for files dropped from the operating system.
 slint = { version = "=1.19.1", features = ["unstable-winit-030"] }
 
+# Sets the Dock icon at startup (src/icon.rs): macOS ignores window icons.
+# The same versions rfd already uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }
+
 [build-dependencies]
 slint-build = "=1.19.1"
+# Embeds nemo.ico in nemo-gui.exe (build.rs); only used for Windows targets.
+winresource = { version = "0.1.34", default-features = false }
 
 [features]
-default = ["ner"]
+default = ["ner", "ocr", "updater"]
 # Named-entity recognition with the locally installed model. Never opens
 # network connections.
 ner = ["nemo-core/ner", "nemo-host/ner"]
-# Lets the extract worker read pages without text with the OCR model. The GUI
-# has no OCR interface yet. Never opens network connections.
+# Reads scanned PDF pages and images with the locally installed OCR model.
+# Never opens network connections.
 ocr = ["nemo-core/ocr", "nemo-host/ocr"]
+# Downloads the models from GitHub Releases when the user asks for it
+# (nemo_host::net). The only network code of the GUI; left out, installing
+# from a package file still works.
+updater = ["nemo-host/updater"]

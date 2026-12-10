@@ -13,8 +13,18 @@ name = "nemo_host"
 workspace = true
 
 [dependencies]
+lzma-rs = "0.3.0"
+minisign-verify = "0.3.0"
 nemo-core = { path = "../core" }
+serde = { version = "1.0.229", features = ["derive"], optional = true }
+serde_json = "1.0.154"
+sha2 = "0.10.9"
+tar = "0.4.46"
 thiserror = "2.0.21"
+ureq = { version = "3.5", optional = true }
+
+[dev-dependencies]
+minisign = "0.10.0"
 
 [features]
 # Lets `ner::attach` load the installed NER model. Running it never opens
@@ -23,3 +33,7 @@ ner = ["nemo-core/ner"]
 # Lets `ocr::attach` load the installed OCR model, and the extract worker read
 # pages without text. Running it never opens network connections.
 ocr = ["nemo-core/ocr"]
+# Downloading models from GitHub Releases (`models::install_latest`,
+# `models::latest_available`) and the `net` module: the only code of the
+# libraries that opens network connections. Left out, nothing here does.
+updater = ["dep:ureq", "dep:serde"]

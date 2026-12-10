@@ -1,15 +1,20 @@
-// Main window: a three-step wizard (SPEC «Interfaz gráfica», option A).
+// Main window: two tabs. «Protect documents» is the three-step wizard (SPEC
+// «Interfaz gráfica», option A); «Recover original data» reverts texts.
 
-import { Theme } from "theme.slint";
-import { AppState, InputRow, CategoryChip, ValueRow, ValueGroup, Notice, FileRow } from "state.slint";
+import { Theme, TopBar } from "theme.slint";
+import { AppState, InputRow, CategoryChip, ValueRow, ValueGroup, Notice, FileRow, RevertInput, RevertRow } from "state.slint";
 import { PrepareScreen } from "prepare.slint";
 import { ReviewScreen } from "review.slint";
 import { ResultScreen } from "result.slint";
+import { RevertScreen } from "revert.slint";
 
-export { AppState, InputRow, CategoryChip, ValueRow, ValueGroup, Notice, FileRow }
+export { AppState, InputRow, CategoryChip, ValueRow, ValueGroup, Notice, FileRow, RevertInput, RevertRow }
 
 export component AppWindow inherits Window {
     title: "Nemo";
+    // Title bar and task bar on Windows and Linux; the macOS Dock icon is set
+    // from Rust (src/icon.rs).
+    icon: @image-url("../assets/icon.png");
     preferred-width: 1280px;
     preferred-height: 800px;
     min-width: 960px;
@@ -17,7 +22,20 @@ export component AppWindow inherits Window {
     background: Theme.background;
     default-font-size: 14px;
 
-    if AppState.step == 0: PrepareScreen { }
-    if AppState.step == 1: ReviewScreen { }
-    if AppState.step == 2: ResultScreen { }
+    VerticalLayout {
+        TopBar {
+            tab <=> AppState.tab;
+            // Nothing switches while a task runs.
+            locked: AppState.busy || AppState.revert-busy || AppState.model-busy >= 0;
+            first: @tr("Protect documents");
+            second: @tr("Recover original data");
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if AppState.tab == 0 && AppState.step == 0: PrepareScreen { }
+            if AppState.tab == 0 && AppState.step == 1: ReviewScreen { }
+            if AppState.tab == 0 && AppState.step == 2: ResultScreen { }
+            if AppState.tab == 1: RevertScreen { }
+        }
+    }
 }

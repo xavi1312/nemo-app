@@ -8,9 +8,6 @@ msgstr ""
 msgid "Use"
 msgstr "Usar"
 
-msgid "Runs locally · no network"
-msgstr "Se ejecuta en local · sin red"
-
 msgid "What do you want to anonymize?"
 msgstr "¿Qué quieres anonimizar?"
 
@@ -33,8 +30,8 @@ msgid_plural "{n} files"
 msgstr[0] "{n} fichero"
 msgstr[1] "{n} ficheros"
 
-msgid "Same tokens across all of them"
-msgstr "Los mismos tokens en todas"
+msgid "The same codes in all of them"
+msgstr "Los mismos códigos en todas"
 
 msgid "unsupported"
 msgstr "no compatible"
@@ -69,23 +66,29 @@ msgstr "Anonimizar"
 msgid "Pseudonymize"
 msgstr "Seudonimizar"
 
-msgid "Tokens live only in memory and are discarded at the end. The text cannot be reverted."
-msgstr "Los tokens solo están en memoria y se descartan al terminar. El texto no se puede revertir."
+msgid "The codes are not kept anywhere: the original data cannot be recovered afterwards."
+msgstr "Los códigos no se guardan en ningún sitio: después no se podrán recuperar los datos originales."
 
-msgid "Encrypted map"
-msgstr "Mapa cifrado"
+msgid "Each piece of data gets a code. Later you can put the original data back, for example into the answer of the AI."
+msgstr "Cada dato recibe un código. Más adelante podrás volver a poner los datos originales, por ejemplo en la respuesta de la IA."
 
-msgid "Map password"
-msgstr "Contraseña del mapa"
+msgid "Recovery file"
+msgstr "Archivo de recuperación"
 
-msgid "Keep the map outside the output folder."
-msgstr "Guarda el mapa fuera de la carpeta de salida."
+msgid "It keeps which code stands for each original piece of data, protected with a password."
+msgstr "Guarda qué código corresponde a cada dato original, protegido con una contraseña."
 
-msgid "Existing map: it is unlocked before analyzing and extended."
-msgstr "Mapa existente: se desbloquea antes de analizar y se amplía."
+msgid "Recovery file password"
+msgstr "Contraseña del archivo de recuperación"
 
-msgid "New map: it is created with this password. Without it the outputs cannot be reverted."
-msgstr "Mapa nuevo: se crea con esta contraseña. Sin ella no se podrán revertir las salidas."
+msgid "Keep it outside the output folder. You will need it, with its password, to recover the original data. If you lose either, the data cannot be recovered."
+msgstr "Guárdalo fuera de la carpeta de salida. Lo necesitarás, junto con su contraseña, para recuperar los datos originales. Si pierdes cualquiera de los dos, no se podrán recuperar."
+
+msgid "This recovery file already exists: Nemo opens it with its password and adds the new data, so the same person keeps the same code."
+msgstr "Este archivo de recuperación ya existe: Nemo lo abre con su contraseña y añade los datos nuevos, así una misma persona conserva el mismo código."
+
+msgid "A new recovery file is created with this password. Write the password down: without it the original data cannot be recovered."
+msgstr "Se creará un archivo de recuperación nuevo con esta contraseña. Apúntala: sin ella no se podrán recuperar los datos originales."
 
 msgid "Local models"
 msgstr "Modelos locales"
@@ -102,17 +105,11 @@ msgstr "No instalado · los nombres se buscan solo con el diccionario"
 msgid "Not available on this platform"
 msgstr "No disponible en esta plataforma"
 
-msgid "Damaged or incompatible · reinstall it with “nemo model install”"
-msgstr "Dañado o incompatible · reinstálalo con «nemo model install»"
-
 msgid "Scanned pages and images (OCR)"
 msgstr "Páginas escaneadas e imágenes (OCR)"
 
-msgid "Not available in this version · scanned PDFs will need OCR"
-msgstr "No disponible en esta versión · los PDF escaneados quedarán pendientes de OCR"
-
-msgid "Install models with “nemo model install” (in-app install comes in a later version)."
-msgstr "Instala los modelos con «nemo model install» (la instalación desde la aplicación llegará en una versión posterior)."
+msgid "Not installed · scanned PDFs will be left pending and images skipped"
+msgstr "No instalado · los PDF escaneados quedarán pendientes y las imágenes se omitirán"
 
 msgid "Analyzing {} of {} · {}"
 msgstr "Analizando {} de {} · {}"
@@ -389,3 +386,175 @@ msgstr "Resultado"
 
 msgid "Detections"
 msgstr "Detecciones"
+
+msgid "The recovery file cannot be inside the output folder: everything there may end up shared."
+msgstr "El archivo de recuperación no puede estar dentro de la carpeta de salida: todo lo que hay en ella puede acabar compartido."
+
+msgid "The recovery file cannot be one of the documents, an output or the report."
+msgstr "El archivo de recuperación no puede ser uno de los documentos, una salida ni el informe."
+
+msgid "The recovery file is being used by another Nemo window or command. If none is open, delete the file ending in .lock next to it."
+msgstr "Otra ventana u orden de Nemo está usando el archivo de recuperación. Si no hay ninguna abierta, borra el archivo terminado en .lock que tiene al lado."
+
+msgid "The recovery file was created or deleted by another program meanwhile. Try again."
+msgstr "Otro programa ha creado o borrado el archivo de recuperación mientras tanto. Vuelve a intentarlo."
+
+msgid "The password does not match this recovery file."
+msgstr "La contraseña no corresponde a este archivo de recuperación."
+
+msgid "The recovery file was not found."
+msgstr "No se encuentra el archivo de recuperación."
+
+msgid "This file is damaged or is not a Nemo recovery file."
+msgstr "Este archivo está dañado o no es un archivo de recuperación de Nemo."
+
+msgid "This recovery file was made with a newer version of Nemo. Update Nemo to use it."
+msgstr "Este archivo de recuperación se creó con una versión más nueva de Nemo. Actualiza Nemo para usarlo."
+
+msgid "The recovery file cannot be read or saved. Check that you can write in its folder."
+msgstr "No se puede leer ni guardar el archivo de recuperación. Comprueba que puedes escribir en su carpeta."
+
+msgid "The documents were written, but the recovery file could not be saved. Without it the original data cannot be recovered."
+msgstr "Los documentos se han escrito, pero no se ha podido guardar el archivo de recuperación. Sin él no se podrán recuperar los datos originales."
+
+msgid "Protect documents"
+msgstr "Proteger documentos"
+
+msgid "Recover original data"
+msgstr "Recuperar datos originales"
+
+msgid "In which texts do you want to put the original data back?"
+msgstr "¿En qué textos quieres volver a poner los datos originales?"
+
+msgid "Texts with codes such as [PERSON_01], for example the answer of the AI saved as .md or .txt. Nemo puts the original data back in a copy; the texts themselves are not changed."
+msgstr "Textos con códigos como [PERSON_01], por ejemplo la respuesta de la IA guardada como .md o .txt. Nemo vuelve a poner los datos originales en una copia; los textos no se modifican."
+
+msgid "folder"
+msgstr "carpeta"
+
+msgid "text"
+msgstr "texto"
+
+msgid "{n} text recovered"
+msgid_plural "{n} texts recovered"
+msgstr[0] "{n} texto recuperado"
+msgstr[1] "{n} textos recuperados"
+
+msgid "No text files were found in what you added."
+msgstr "No se ha encontrado ningún fichero de texto en lo que has añadido."
+
+msgid "Recovered"
+msgstr "Recuperado"
+
+msgid "Recovered · {n} code is not in the recovery file and was left as it is"
+msgid_plural "Recovered · {n} codes are not in the recovery file and were left as they are"
+msgstr[0] "Recuperado · {n} código no está en el archivo de recuperación y se ha dejado tal cual"
+msgstr[1] "Recuperado · {n} códigos no están en el archivo de recuperación y se han dejado tal cual"
+
+msgid "Skipped: the original data can only be put back into .md, .markdown and .txt texts"
+msgstr "Omitido: los datos originales solo se pueden volver a poner en textos .md, .markdown y .txt"
+
+msgid "Skipped: {} already exists and is never overwritten"
+msgstr "Omitido: {} ya existe y nunca se sobrescribe"
+
+msgid "It cannot be read"
+msgstr "No se puede leer"
+
+msgid "The result cannot be saved"
+msgstr "No se puede guardar el resultado"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Choose the recovery file"
+msgstr "Elige el archivo de recuperación"
+
+msgid "The same file and password you used when you protected the documents."
+msgstr "El mismo archivo y la misma contraseña que usaste al proteger los documentos."
+
+msgid "Where to save the results"
+msgstr "Dónde guardar los resultados"
+
+msgid "Next to each text"
+msgstr "Junto a cada texto"
+
+msgid "Each result is saved next to its text as name.reverted.md. Existing files are never overwritten."
+msgstr "Cada resultado se guarda junto a su texto como nombre.reverted.md. Los ficheros que ya existen nunca se sobrescriben."
+
+msgid "The results are saved in this folder, which must be empty or new."
+msgstr "Los resultados se guardan en esta carpeta, que debe estar vacía o ser nueva."
+
+msgid "Recovering…"
+msgstr "Recuperando…"
+
+msgid "Runs locally · the original data is only written to the copies."
+msgstr "Se ejecuta en local · los datos originales solo se escriben en las copias."
+
+msgid "The model for scanned pages and images is damaged. Install it again under Local models, or untick it."
+msgstr "El modelo de páginas escaneadas e imágenes está dañado. Vuelve a instalarlo en Modelos locales o desmárcalo."
+
+msgid "The model for names, organizations and places is damaged. Install it again under Local models, or untick it."
+msgstr "El modelo de nombres, organizaciones y lugares está dañado. Vuelve a instalarlo en Modelos locales o desmárcalo."
+
+msgid "Nemo could not connect to download the model. Check the internet connection, or download the package and its .minisig file and use Install from file…"
+msgstr "Nemo no ha podido conectarse para descargar el modelo. Comprueba la conexión a internet, o descarga el paquete y su fichero .minisig y usa Instalar desde archivo…"
+
+msgid "The package did not pass the authenticity check. Nothing was installed."
+msgstr "El paquete no ha superado la comprobación de autenticidad. No se ha instalado nada."
+
+msgid "The package file must keep its original name: nemo-ner-<N>.tar.xz or nemo-ocr-<N>.tar.xz."
+msgstr "El paquete debe conservar su nombre original: nemo-ner-<N>.tar.xz o nemo-ocr-<N>.tar.xz."
+
+msgid "This package is for the other model."
+msgstr "Este paquete es del otro modelo."
+
+msgid "The signature file (.minisig) must be next to the package, with the same name."
+msgstr "El fichero de firma (.minisig) tiene que estar junto al paquete, con el mismo nombre."
+
+msgid "Another model is being installed or removed. Try again when it finishes."
+msgstr "Se está instalando o quitando otro modelo. Vuelve a intentarlo cuando termine."
+
+msgid "This model needs a newer version of Nemo."
+msgstr "Este modelo necesita una versión más nueva de Nemo."
+
+msgid "No model of this kind has been published yet."
+msgstr "Todavía no se ha publicado ningún modelo de este tipo."
+
+msgid "Downloading and checking · {} of {} MB"
+msgstr "Descargando y comprobando · {} de {} MB"
+
+msgid "Downloading and checking · {} MB"
+msgstr "Descargando y comprobando · {} MB"
+
+msgid "Installing…"
+msgstr "Instalando…"
+
+msgid "Install"
+msgstr "Instalar"
+
+msgid "Update"
+msgstr "Actualizar"
+
+msgid "Install from file…"
+msgstr "Instalar desde archivo…"
+
+msgid "Model {} installed."
+msgstr "Modelo {} instalado."
+
+msgid "You already have the newest model ({})."
+msgstr "Ya tienes el modelo más reciente ({})."
+
+msgid "Cancelled. Nothing changed."
+msgstr "Cancelado. No ha cambiado nada."
+
+msgid "Your documents never leave this computer"
+msgstr "Tus documentos nunca salen de este ordenador"
+
+msgid "Damaged or incompatible · install it again"
+msgstr "Dañado o incompatible · vuelve a instalarlo"
+
+msgid "Install downloads the model from the Nemo releases on GitHub and checks it is authentic. Your documents are never sent. Without internet, download the package and its .minisig file on another computer and use Install from file…"
+msgstr "Instalar descarga el modelo de las publicaciones de Nemo en GitHub y comprueba que es auténtico. Tus documentos nunca se envían. Sin internet, descarga el paquete y su fichero .minisig en otro ordenador y usa Instalar desde archivo…"
+
+msgid "This version does not download: get the package and its .minisig file from the Nemo releases on GitHub and use Install from file…"
+msgstr "Esta versión no descarga nada: consigue el paquete y su fichero .minisig en las publicaciones de Nemo en GitHub y usa Instalar desde archivo…"

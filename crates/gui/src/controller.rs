@@ -15,10 +15,11 @@ use nemo_core::{
     analyze_plan, apply_plan, collect_files, plan, ready_analyses, save_map, set_ready_analyses,
     write_atomically,
 };
-use nemo_host::{Header, MapTarget, NerState};
+use nemo_host::{Header, MapTarget, NerState, OcrAttachError, OcrState};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::platform;
+use crate::problem::{Problem, code};
 use crate::review::{CATEGORIES, ReviewState};
 use crate::{AppState, AppWindow, CategoryChip, FileRow, InputRow, Notice, ValueGroup, ValueRow};
 
@@ -31,6 +32,7 @@ struct Analyzed {
     map: TokenMap,
     map_target: Option<MapTarget>,
     ner: NerState,
+    ocr: OcrState,
 }
 
 /// Where the last run wrote its outputs.
@@ -68,13 +70,13 @@ pub fn install(window: &AppWindow) {
 
 fn install_with(window: &AppWindow, session: Shared) {
     let state = window.global::<AppState>();
-    let (ner_state, ner_version) = platform::ner_status();
-    state.set_ner_state(ner_state);
-    state.set_ner_version(ner_version.into());
-    state.set_use_ner(ner_state == 0);
+    crate::models::refresh_status(&state);
+    crate::models::install(window);
 
     let weak = window.as_weak();
-    install_drop(window, &session);
+    let revert = crate::revert::SharedRevert::default();
+    crate::revert::install(window, revert.clone());
+    install_drop(window, &session, &revert);
 
     macro_rules! on {
         ($setter:ident, |$ui:ident, $s:ident $(, $arg:ident)*| $body:block) => {{
@@ -209,7 +211,7 @@ fn install_with(window: &AppWindow, session: Shared) {
         drop(session);
         reset_manual(&ui, s);
         let state = ui.global::<AppState>();
-        state.set_error(SharedString::new());
+        clear_problem(&state);
         state.set_step(0);
     });
     on!(on_apply, |ui, s| {
@@ -233,7 +235,7 @@ fn install_with(window: &AppWindow, session: Shared) {
         *lock(s) = Session::default();
         let state = ui.global::<AppState>();
         state.set_map_password(SharedString::new());
-        state.set_error(SharedString::new());
+        clear_problem(&state);
         state.set_step(0);
         refresh_inputs(&ui, s);
     });
@@ -266,17 +268,41 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 fn open_path(ui: &AppWindow, path: &Path) {
     let state = ui.global::<AppState>();
     match platform::open(path) {
-        Ok(()) => state.set_error(SharedString::new()),
-        Err(err) => state.set_error(format!("cannot open {}: {err}", display(path)).into()),
+        Ok(()) => clear_problem(&state),
+        Err(err) => show_problem(
+            &state,
+            &format!("cannot open {}: {err}", display(path)).into(),
+        ),
     }
+}
+
+/// Shows `problem` wherever the current screen shows errors.
+pub(crate) fn show_problem(state: &AppState<'_>, problem: &Problem) {
+    state.set_error_code(problem.code);
+    state.set_error(problem.detail.clone().into());
+}
+
+pub(crate) fn clear_problem(state: &AppState<'_>) {
+    state.set_error_code(code::OTHER);
+    state.set_error(SharedString::new());
 }
 
 /// Runs `work` on a worker thread's behalf, turning a panic into an error
 /// message so the window never stays busy. The panic payload is not shown:
 /// it could quote the text being processed.
-fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
-        .unwrap_or_else(|_| Err("internal error: the operation stopped unexpectedly".to_owned()))
+pub(crate) fn guarded<T>(work: impl FnOnce() -> Result<T, Problem>) -> Result<T, Problem> {
+    guarded_with(
+        || Problem::from("internal error: the operation stopped unexpectedly"),
+        work,
+    )
+}
+
+/// [`guarded`] for any error type: a panic becomes `panicked()`.
+pub(crate) fn guarded_with<T, E>(
+    panicked: impl FnOnce() -> E,
+    work: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| Err(panicked()))
 }
 
 fn with_review(session: &Shared, f: impl FnOnce(&mut ReviewState)) {
@@ -285,17 +311,23 @@ fn with_review(session: &Shared, f: impl FnOnce(&mut ReviewState)) {
     }
 }
 
-/// Files and folders dropped on the window are added as inputs.
-fn install_drop(window: &AppWindow, session: &Shared) {
+/// Files and folders dropped on the window are added as inputs of the tab
+/// shown: the wizard's first step, or the texts to restore.
+fn install_drop(window: &AppWindow, session: &Shared, revert: &crate::revert::SharedRevert) {
     use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
     let weak = window.as_weak();
     let session = session.clone();
+    let revert = revert.clone();
     window.window().on_winit_window_event(move |_, event| {
         if let WindowEvent::DroppedFile(path) = event
             && let Some(ui) = weak.upgrade()
         {
             let state = ui.global::<AppState>();
-            if state.get_step() == 0 && !state.get_busy() {
+            if state.get_tab() == 1 {
+                if !state.get_revert_busy() {
+                    crate::revert::add_inputs(&ui, &revert, vec![path.clone()]);
+                }
+            } else if state.get_step() == 0 && !state.get_busy() {
                 add_inputs(&ui, &session, vec![path.clone()]);
             }
         }
@@ -415,7 +447,7 @@ fn refresh_options(ui: &AppWindow, session: &Shared) {
         && (!state.get_pseudonymize()
             || (!map.trim().is_empty() && !state.get_map_password().is_empty()));
     state.set_can_analyze(ready);
-    state.set_error(SharedString::new());
+    clear_problem(&state);
 }
 
 /// Forwards progress to the UI: relative paths and counts only.
@@ -440,6 +472,7 @@ struct AnalyzeRequest {
     output: PathBuf,
     map: Option<(PathBuf, SecretString)>,
     use_ner: bool,
+    use_ocr: bool,
 }
 
 fn start_analysis(ui: &AppWindow, session: &Shared) {
@@ -456,10 +489,11 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
             )
         }),
         use_ner: state.get_use_ner() && state.get_ner_state() == 0,
+        use_ocr: state.get_use_ocr() && state.get_ocr_state() == 0,
     };
     guard.cancel = Some(cancel.clone());
     drop(guard);
-    state.set_error(SharedString::new());
+    clear_problem(&state);
     state.set_progress_index(0);
     state.set_progress_total(0);
     state.set_progress_path(SharedString::new());
@@ -489,7 +523,7 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
                     refresh_review(&ui, &session);
                     state.set_step(1);
                 }
-                Err(message) => state.set_error(message.into()),
+                Err(problem) => show_problem(&state, &problem),
             }
         });
     });
@@ -501,17 +535,32 @@ fn analyze(
     request: AnalyzeRequest,
     cancel: &CancellationToken,
     progress: &dyn ProgressSink,
-) -> Result<Analyzed, String> {
+) -> Result<Analyzed, Problem> {
     let base = platform::common_base(&request.inputs)
-        .ok_or_else(|| "the inputs have no common folder".to_owned())?;
+        .ok_or_else(|| Problem::from("the inputs have no common folder"))?;
     let plan = plan(&request.inputs, &request.output, &base, false).map_err(plan_message)?;
     let mut detector = Detector::new().map_err(|e| e.to_string())?;
-    let ner = nemo_host::attach(&mut detector, !request.use_ner, &plan, false)
-        .map_err(|e| e.to_string())?;
+    // A damaged OCR model stops here, never falling back in silence.
+    let (ocr, ocr_runtime) = nemo_host::attach_ocr(!request.use_ocr, &plan).map_err(
+        |OcrAttachError::Damaged(cause)| {
+            Problem::new(
+                code::OCR_DAMAGED,
+                format!("the OCR model is damaged or incompatible ({cause})"),
+            )
+        },
+    )?;
+    let ner =
+        nemo_host::attach(&mut detector, !request.use_ner, &plan, ocr.is_on()).map_err(|err| {
+            match err {
+                nemo_host::NerError::Damaged(_) => Problem::new(code::NER_DAMAGED, err.to_string()),
+                other => other.to_string().into(),
+            }
+        })?;
     let (map_target, map) = match request.map {
         Some((path, password)) => {
-            let pending = nemo_host::prepare_map(&path, &base, &plan).map_err(|e| e.to_string())?;
-            let (target, map) = pending.open(password).map_err(|e| e.to_string())?;
+            let pending =
+                nemo_host::prepare_map(&path, &base, &plan).map_err(|e| Problem::from(&e))?;
+            let (target, map) = pending.open(password).map_err(|e| Problem::from(&e))?;
             (Some(target), map)
         }
         None => (None, TokenMap::new()),
@@ -519,13 +568,13 @@ fn analyze(
     let files = match analyze_plan(
         &plan,
         &detector,
-        &|path, cancel, progress| nemo_host::extract(path, cancel, progress, None),
+        &|path, cancel, progress| nemo_host::extract(path, cancel, progress, ocr_runtime.as_ref()),
         cancel,
         progress,
     ) {
         Ok(files) => files,
-        Err(RunError::Cancelled) => return Err("cancelled".to_owned()),
-        Err(err) => return Err(err.to_string()),
+        Err(RunError::Cancelled) => return Err("cancelled".into()),
+        Err(err) => return Err(err.to_string().into()),
     };
     Ok(Analyzed {
         inputs: request.inputs,
@@ -535,6 +584,7 @@ fn analyze(
         map,
         map_target,
         ner,
+        ocr,
     })
 }
 
@@ -702,7 +752,7 @@ fn start_apply(ui: &AppWindow, session: &Shared) {
     drop(guard);
     reset_manual(ui, session);
     let state = ui.global::<AppState>();
-    state.set_error(SharedString::new());
+    clear_problem(&state);
     state.set_busy(true);
     // The review leaves memory here: only the analyses with the decisions
     // applied go on, and they are dropped once written.
@@ -721,8 +771,8 @@ fn start_apply(ui: &AppWindow, session: &Shared) {
                     state.set_map_password(SharedString::new());
                     state.set_step(2);
                 }
-                Err(message) => {
-                    state.set_error(message.into());
+                Err(problem) => {
+                    show_problem(&state, &problem);
                     state.set_step(0);
                 }
             }
@@ -735,7 +785,7 @@ fn write(
     analyzed: Analyzed,
     analyses: Vec<nemo_core::Analysis>,
     progress: &dyn ProgressSink,
-) -> Result<(Report, Written), String> {
+) -> Result<(Report, Written), Problem> {
     let Analyzed {
         inputs,
         plan,
@@ -744,6 +794,7 @@ fn write(
         mut map,
         map_target,
         ner,
+        ocr,
     } = analyzed;
     set_ready_analyses(&mut files, analyses).map_err(|e| e.to_string())?;
     // Writing offers no cancel: the review screen has no cancel control.
@@ -777,8 +828,8 @@ fn write(
         },
         options: Vec::new(),
         ner: ner.header(),
-        ocr: "off (not supported yet)".to_owned(),
-        ocr_on: false,
+        ocr: ocr.header(),
+        ocr_on: ocr.is_on(),
         inputs: inputs
             .iter()
             .map(|input| nemo_host::display_input(input, &base))
@@ -814,15 +865,17 @@ fn output_may_be_dirty(plan: &Plan) -> bool {
 fn written_or_error<T>(
     applied: Result<T, String>,
     saved: Result<(), impl std::fmt::Display>,
-) -> Result<T, String> {
+) -> Result<T, Problem> {
     match (applied, saved) {
         (Ok(report), Ok(())) => Ok(report),
-        (Ok(_), Err(err)) => Err(format!(
-            "the outputs were written but the map could not be saved: {err}"
+        (Ok(_), Err(err)) => Err(Problem::new(
+            code::RECOVERY_NOT_SAVED,
+            format!("the outputs were written but the map could not be saved: {err}"),
         )),
-        (Err(message), Ok(())) => Err(message),
-        (Err(message), Err(err)) => Err(format!(
-            "{message}; the map could not be saved either: {err}"
+        (Err(message), Ok(())) => Err(message.into()),
+        (Err(message), Err(err)) => Err(Problem::new(
+            code::RECOVERY_NOT_SAVED,
+            format!("{message}; the map could not be saved either: {err}"),
         )),
     }
 }
@@ -903,7 +956,29 @@ mod tests {
             output: output.to_path_buf(),
             map: None,
             use_ner: false,
+            use_ocr: false,
         }
+    }
+
+    #[test]
+    fn with_ocr_unticked_images_are_skipped_and_the_report_says_so() {
+        let output = scratch("ocr-off");
+        let image =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/ocr/report.jpg");
+        let mut request = request(&output);
+        request.inputs = vec![image];
+        let analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
+        assert_eq!(analyzed.ocr, OcrState::Disabled);
+        let analyses =
+            ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone()).commit();
+        let (report, written) = write(analyzed, analyses, &NoProgress).unwrap();
+        let text = std::fs::read_to_string(&written.report).unwrap();
+        std::fs::remove_dir_all(&output).unwrap();
+        assert!(matches!(
+            &report.files[0].status,
+            FileStatus::Skipped { reason } if reason == nemo_core::IMAGE_WITHOUT_OCR
+        ));
+        assert!(text.contains("off (--no-ocr)"), "{text}");
     }
 
     #[test]
@@ -985,15 +1060,21 @@ mod tests {
         assert_eq!(written_or_error(Ok(1), ok), Ok(1));
         assert_eq!(
             written_or_error(Ok(1), Err("disk full")),
-            Err("the outputs were written but the map could not be saved: disk full".to_owned())
+            Err(Problem::new(
+                code::RECOVERY_NOT_SAVED,
+                "the outputs were written but the map could not be saved: disk full"
+            ))
         );
         assert_eq!(
             written_or_error::<i32>(Err("write failed".to_owned()), ok),
-            Err("write failed".to_owned())
+            Err(Problem::from("write failed"))
         );
         assert_eq!(
             written_or_error::<i32>(Err("write failed".to_owned()), Err("disk full")),
-            Err("write failed; the map could not be saved either: disk full".to_owned())
+            Err(Problem::new(
+                code::RECOVERY_NOT_SAVED,
+                "write failed; the map could not be saved either: disk full"
+            ))
         );
     }
 
@@ -1031,7 +1112,7 @@ mod tests {
             .err()
             .unwrap();
         std::fs::remove_dir_all(&output).unwrap();
-        assert!(err.contains("empty or new folder"), "{err}");
+        assert!(err.detail.contains("empty or new folder"), "{err:?}");
     }
 }
 
@@ -1207,7 +1288,7 @@ mod ui_tests {
         // A short drag in the middle of the line "Reunidos en Barcelona, de
         // una parte…", which cuts words. Which words it covers depends on the
         // fonts of the system, so the test only checks they are whole.
-        ui.drag((770.0, 240.0), (800.0, 240.0));
+        ui.drag((770.0, 288.0), (800.0, 288.0));
         let selected = ui.state().get_add_selection().to_string();
         assert!(
             !selected.is_empty(),

@@ -176,14 +176,19 @@ cargo run -p nemo-gui
 
 The workspace has a `core` library (detection, substitution, extraction,
 map), a `host` library with what both interfaces share (PDF extraction in a
-child process, the Markdown report, the NER model location, the map lock),
+child process, the Markdown report, the model location and installation, the
+map lock, the revert rules, and the download code behind `updater`),
 the `nemo` command-line interface and the `nemo-gui` graphical interface.
 All test data is invented.
 
-`nemo-gui` (in development, not released yet) is a three-step wizard:
-prepare the inputs and options, review the detections value by value
-(accept uncertain ones, discard false positives, add missed values by
-hand), and apply. Detected values stay in memory and are never saved. Its
+`nemo-gui` (in development, not released yet) has two tabs. «Protect
+documents» is a three-step wizard: prepare the inputs and options, review
+the detections value by value (accept uncertain ones, discard false
+positives, add missed values by hand), and apply. «Recover original data»
+puts the original values back into texts with codes, like `nemo revert`. The
+NER and OCR models can be installed from the Prepare screen, by download
+(the `updater` feature, on by default) or from a package file. Detected
+values stay in memory and are never saved. Its
 texts are written in English with Slint `@tr()` and translated to Spanish
 in `crates/gui/lang/es/LC_MESSAGES/nemo-gui.po`, which is bundled into the
 executable.

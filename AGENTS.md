@@ -9,9 +9,9 @@ Workspace de Cargo:
 ```
 crates/
   core/   # paquete `nemo-core`, librería: extracción, detección, sustitución, mapa, informe
-  host/   # paquete `nemo-host`, librería compartida por cli y gui: PDF en proceso hijo, informe Markdown, modelo NER, bloqueo del mapa
+  host/   # paquete `nemo-host`, librería compartida por cli y gui: PDF en proceso hijo, informe Markdown, modelos NER y OCR (estado e instalación), bloqueo del mapa, revert; red solo en `net`, detrás de `updater`
   cli/    # binario `nemo` (paquete `nemo-cli`, clap), solo orquesta llamadas a core y host
-  gui/    # binario `nemo-gui` (paquete `nemo-gui`, Slint), asistente de 3 pantallas sobre core y host
+  gui/    # binario `nemo-gui` (paquete `nemo-gui`, Slint): pestañas «Proteger documentos» (asistente de 3 pantallas) y «Recuperar datos originales», sobre core y host
 ```
 
 `core` no puede depender de `cli`, ni hacer E/S de terminal, ni leer variables de entorno. En el futuro habrá un crate `gui` (Slint) que usará `core` igual que la CLI. Por eso la API de `core` separa `analyze` y `apply`, informa del progreso con eventos y admite cancelación (ver «API del núcleo» en `SPEC.md`). Ten en cuenta esto desde la fase 1, aunque la CLI no lo aproveche todo.
@@ -32,7 +32,7 @@ Trabaja por fases y no empieces una nueva hasta que la anterior tenga los tests 
 
 ## Reglas
 
-- **Sin red**: ningún código puede hacer conexiones de red en tiempo de ejecución, excepto `update`, `model install` y `model status --check`. El código de red vive solo en un módulo de red, detrás de la feature de Cargo `updater`, y `core` nunca depende de él.
+- **Sin red**: ningún código puede hacer conexiones de red en tiempo de ejecución, excepto `update`, `model install`, `model status --check` y la instalación de modelos desde la interfaz gráfica. El código de red vive solo en un módulo de red, detrás de la feature de Cargo `updater`, y `core` nunca depende de él.
 - **Escrituras atómicas**: los ficheros de salida se escriben en un temporal y después se renombran.
 - **Sin datos reales**: en tests, fixtures, ejemplos y comentarios, usa solo datos inventados.
 - **No registrar valores detectados** en logs, errores, panics ni en el informe: solo tipos, recuentos y ubicaciones.

@@ -35,28 +35,98 @@ component Segment inherits Rectangle {
     TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-component ModelLine inherits HorizontalLayout {
+// One local model: its state, whether this run uses it, and installing it.
+component ModelLine inherits VerticalLayout {
+    // 0 NER, 1 OCR.
+    in property <int> kind;
     in property <string> title;
     in property <string> status;
-    in property <bool> installed;
+    // 0 installed, 1 not installed, 2 not available, 3 damaged.
+    in property <int> state;
     // Two-way, so the box and the state never disagree after a click.
     in-out property <bool> checked;
-    spacing: 12px;
-    VerticalLayout {
-        alignment: center;
-        horizontal-stretch: 1;
-        Text { text: root.title; font-weight: 500; wrap: word-wrap; }
-        Text {
-            text: root.status;
-            font-size: 12px;
-            wrap: word-wrap;
-            color: root.installed ? Theme.ok : Theme.warn;
+    property <bool> installing: AppState.model-busy == root.kind;
+    property <bool> idle: AppState.model-busy < 0 && !AppState.busy;
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.title; font-weight: 500; wrap: word-wrap; }
+            Text {
+                text: root.status;
+                font-size: 12px;
+                wrap: word-wrap;
+                color: root.state == 0 ? Theme.ok : Theme.warn;
+            }
+        }
+        CheckBox {
+            text: @tr("Use");
+            enabled: root.state == 0 && !AppState.busy && !root.installing;
+            checked <=> root.checked;
         }
     }
-    CheckBox {
-        text: @tr("Use");
-        enabled: root.installed && !AppState.busy;
-        checked <=> root.checked;
+
+    if root.installing: HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 6px;
+            alignment: center;
+            ProgressIndicator {
+                height: 6px;
+                indeterminate: AppState.model-total-mb == 0;
+                progress: AppState.model-total-mb == 0 ? 0 : AppState.model-downloaded-mb / AppState.model-total-mb;
+            }
+            Text {
+                text: AppState.model-total-mb > 0
+                    ? @tr("Downloading and checking · {} of {} MB", AppState.model-downloaded-mb, AppState.model-total-mb)
+                    : AppState.model-downloaded-mb > 0 ? @tr("Downloading and checking · {} MB", AppState.model-downloaded-mb)
+                    : @tr("Installing…");
+                font-size: 12px;
+                color: Theme.muted;
+            }
+        }
+        NemoButton { text: @tr("Cancel"); control-height: 34px; font-size: 13px; clicked => { AppState.model-cancel(); } }
+    }
+
+    if !root.installing && root.state != 2: HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        if AppState.can-download && root.state != 0: NemoButton {
+            text: @tr("Install");
+            primary: true;
+            control-height: 34px;
+            font-size: 13px;
+            enabled: root.idle;
+            clicked => { AppState.model-install(root.kind); }
+        }
+        if AppState.can-download && root.state == 0: NemoButton {
+            text: @tr("Update");
+            control-height: 34px;
+            font-size: 13px;
+            enabled: root.idle;
+            clicked => { AppState.model-install(root.kind); }
+        }
+        NemoButton {
+            text: @tr("Install from file…");
+            control-height: 34px;
+            font-size: 13px;
+            enabled: root.idle;
+            clicked => { AppState.model-install-file(root.kind); }
+        }
+    }
+
+    if !root.installing && AppState.model-done-kind == root.kind && AppState.model-done > 0: Text {
+        text: AppState.model-done == 1 ? @tr("Model {} installed.", AppState.model-done-version)
+            : AppState.model-done == 2 ? @tr("You already have the newest model ({}).", AppState.model-done-version)
+            : AppState.model-done == 3 ? @tr("Cancelled. Nothing changed.")
+            : AppState.model-problem-text();
+        font-size: 12px;
+        wrap: word-wrap;
+        color: AppState.model-done == 4 ? #B42318 : AppState.model-done == 3 ? Theme.muted : Theme.ok;
     }
 }
 
@@ -64,7 +134,7 @@ export component PrepareScreen inherits Rectangle {
     background: Theme.background;
 
     VerticalLayout {
-        StepHeader { step: 0; note: @tr("Runs locally · no network"); }
+        StepHeader { step: 0; note: @tr("Your documents never leave this computer"); }
 
         ScrollView {
             vertical-stretch: 1;
@@ -92,7 +162,8 @@ export component PrepareScreen inherits Rectangle {
                             alignment: center;
                             Text { text: @tr("Drop files or folders here"); font-weight: 600; horizontal-alignment: center; }
                             Text {
-                                text: "txt, md, csv, tsv, json, docx, xlsx, pdf";
+                                text: AppState.ocr-state == 2 ? "txt, md, csv, tsv, json, docx, xlsx, pdf"
+                                    : "txt, md, csv, tsv, json, docx, xlsx, pdf, png, jpg, tif";
                                 color: Theme.muted;
                                 font-size: 13px;
                                 horizontal-alignment: center;
@@ -120,7 +191,7 @@ export component PrepareScreen inherits Rectangle {
                                     font-size: 13px;
                                     color: Theme.muted;
                                 }
-                                Text { text: @tr("Same tokens across all of them"); font-size: 13px; color: Theme.muted; }
+                                Text { text: @tr("The same codes in all of them"); font-size: 13px; color: Theme.muted; }
                             }
                             Rectangle { height: 1px; background: Theme.border; }
                             for input[index] in AppState.inputs: HorizontalLayout {
@@ -219,14 +290,26 @@ export component PrepareScreen inherits Rectangle {
                             }
                         }
                         if !AppState.pseudonymize: Text {
-                            text: @tr("Tokens live only in memory and are discarded at the end. The text cannot be reverted.");
+                            text: @tr("The codes are not kept anywhere: the original data cannot be recovered afterwards.");
                             font-size: 13px;
                             color: Theme.muted;
                             wrap: word-wrap;
                         }
                         if AppState.pseudonymize: VerticalLayout {
                             spacing: 8px;
-                            Text { text: @tr("Encrypted map"); font-size: 13px; font-weight: 500; }
+                            Text {
+                                text: @tr("Each piece of data gets a code. Later you can put the original data back, for example into the answer of the AI.");
+                                font-size: 13px;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                            Text { text: @tr("Recovery file"); font-size: 13px; font-weight: 500; }
+                            Text {
+                                text: @tr("It keeps which code stands for each original piece of data, protected with a password.");
+                                font-size: 12px;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
                             HorizontalLayout {
                                 spacing: 8px;
                                 LineEdit {
@@ -236,7 +319,7 @@ export component PrepareScreen inherits Rectangle {
                                 }
                                 NemoButton { text: @tr("Choose…"); enabled: !AppState.busy; clicked => { AppState.choose-map(); } }
                             }
-                            Text { text: @tr("Map password"); font-size: 13px; font-weight: 500; }
+                            Text { text: @tr("Recovery file password"); font-size: 13px; font-weight: 500; }
                             LineEdit {
                                 input-type: password;
                                 text <=> AppState.map-password;
@@ -244,9 +327,9 @@ export component PrepareScreen inherits Rectangle {
                                 edited => { AppState.options-changed(); }
                             }
                             Text {
-                                text: AppState.map-path == "" ? @tr("Keep the map outside the output folder.")
-                                    : AppState.map-exists ? @tr("Existing map: it is unlocked before analyzing and extended.")
-                                    : @tr("New map: it is created with this password. Without it the outputs cannot be reverted.");
+                                text: AppState.map-path == "" ? @tr("Keep it outside the output folder. You will need it, with its password, to recover the original data. If you lose either, the data cannot be recovered.")
+                                    : AppState.map-exists ? @tr("This recovery file already exists: Nemo opens it with its password and adds the new data, so the same person keeps the same code.")
+                                    : @tr("A new recovery file is created with this password. Write the password down: without it the original data cannot be recovered.");
                                 font-size: 12px;
                                 color: Theme.muted;
                                 wrap: word-wrap;
@@ -257,22 +340,30 @@ export component PrepareScreen inherits Rectangle {
                     Section {
                         title: @tr("Local models");
                         ModelLine {
+                            kind: 0;
                             title: @tr("Names, organizations, places (NER)");
                             status: AppState.ner-state == 0 ? @tr("Installed · model {}", AppState.ner-version)
                                 : AppState.ner-state == 1 ? @tr("Not installed · names are found with the dictionary only")
                                 : AppState.ner-state == 2 ? @tr("Not available on this platform")
-                                : @tr("Damaged or incompatible · reinstall it with “nemo model install”");
-                            installed: AppState.ner-state == 0;
+                                : @tr("Damaged or incompatible · install it again");
+                            state: AppState.ner-state;
                             checked <=> AppState.use-ner;
                         }
+                        Rectangle { height: 1px; background: Theme.divider; }
                         ModelLine {
+                            kind: 1;
                             title: @tr("Scanned pages and images (OCR)");
-                            status: @tr("Not available in this version · scanned PDFs will need OCR");
-                            installed: false;
-                            checked: false;
+                            status: AppState.ocr-state == 0 ? @tr("Installed · model {}", AppState.ocr-version)
+                                : AppState.ocr-state == 1 ? @tr("Not installed · scanned PDFs will be left pending and images skipped")
+                                : AppState.ocr-state == 2 ? @tr("Not available on this platform")
+                                : @tr("Damaged or incompatible · install it again");
+                            state: AppState.ocr-state;
+                            checked <=> AppState.use-ocr;
                         }
                         Text {
-                            text: @tr("Install models with “nemo model install” (in-app install comes in a later version).");
+                            text: AppState.can-download
+                                ? @tr("Install downloads the model from the Nemo releases on GitHub and checks it is authentic. Your documents are never sent. Without internet, download the package and its .minisig file on another computer and use Install from file…")
+                                : @tr("This version does not download: get the package and its .minisig file from the Nemo releases on GitHub and use Install from file…");
                             font-size: 12px;
                             color: Theme.muted;
                             wrap: word-wrap;
@@ -297,7 +388,7 @@ export component PrepareScreen inherits Rectangle {
                     progress: AppState.progress-total == 0 ? 0 : AppState.progress-index / AppState.progress-total;
                 }
                 Text {
-                    text: AppState.error != "" ? AppState.error
+                    text: AppState.error != "" ? AppState.problem-text(AppState.error-code, AppState.error)
                         : AppState.busy ? @tr("Analyzing {} of {} · {}", AppState.progress-index, AppState.progress-total, AppState.progress-path)
                         : @tr("Nothing is written until you apply.");
                     color: AppState.error != "" ? #B42318 : Theme.muted;
@@ -311,7 +402,7 @@ export component PrepareScreen inherits Rectangle {
                 if !AppState.busy: NemoButton {
                     text: AppState.file-count > 0 ? @tr("Analyze {n} file" | "Analyze {n} files" % AppState.file-count) : @tr("Analyze");
                     primary: true;
-                    enabled: AppState.can-analyze;
+                    enabled: AppState.can-analyze && AppState.model-busy < 0;
                     clicked => { AppState.analyze(); }
                 }
             }

@@ -59,11 +59,50 @@ export struct FileRow {
     replaced: int,
 }
 
+export struct RevertInput {
+    path: string,
+    is-dir: bool,
+    // A file Nemo can restore (.md, .markdown or .txt); folders are true.
+    text: bool,
+}
+
+export struct RevertRow {
+    input: string,
+    output: string,
+    // 0 restored, 1 restored with unknown codes, 2 not a text file,
+    // 3 result already exists, 4 cannot be read, 5 cannot be written.
+    status: int,
+    // Codes not found in the recovery file, and the first of them.
+    unknown: int,
+    unknown-shown: string,
+}
+
 export global AppState {
+    // 0 Protect documents (the wizard), 1 Recover original data.
+    in-out property <int> tab;
+
     // 0 Prepare, 1 Review, 2 Result.
     in-out property <int> step;
     // An error to show; English text from the core, never a detected value.
     in property <string> error;
+    // A known problem worded by problem-text(); 0 shows `error` as it is.
+    // Keep in step with crates/gui/src/problem.rs.
+    in property <int> error-code;
+    public pure function problem-text(error-code: int, error: string) -> string {
+        error-code == 1 ? @tr("The recovery file cannot be inside the output folder: everything there may end up shared.")
+        : error-code == 2 ? @tr("The recovery file cannot be one of the documents, an output or the report.")
+        : error-code == 3 ? @tr("The recovery file is being used by another Nemo window or command. If none is open, delete the file ending in .lock next to it.")
+        : error-code == 4 ? @tr("The recovery file was created or deleted by another program meanwhile. Try again.")
+        : error-code == 5 ? @tr("The password does not match this recovery file.")
+        : error-code == 6 ? @tr("The recovery file was not found.")
+        : error-code == 7 ? @tr("This file is damaged or is not a Nemo recovery file.")
+        : error-code == 8 ? @tr("This recovery file was made with a newer version of Nemo. Update Nemo to use it.")
+        : error-code == 9 ? @tr("The recovery file cannot be read or saved. Check that you can write in its folder.")
+        : error-code == 10 ? @tr("The documents were written, but the recovery file could not be saved. Without it the original data cannot be recovered.")
+        : error-code == 11 ? @tr("The model for scanned pages and images is damaged. Install it again under Local models, or untick it.")
+        : error-code == 12 ? @tr("The model for names, organizations and places is damaged. Install it again under Local models, or untick it.")
+        : error
+    }
 
     // Category names, in the order the Rust side numbers them.
     out property <[string]> category-names: [
@@ -87,6 +126,40 @@ export global AppState {
     in property <int> ner-state;
     in property <string> ner-version;
     in-out property <bool> use-ner: true;
+    // OCR, with the same states as NER.
+    in property <int> ocr-state;
+    in property <string> ocr-version;
+    in-out property <bool> use-ocr: true;
+
+    // Installing models. `model-busy` is the model being installed (0 NER,
+    // 1 OCR) or -1. This build can download them when `can-download`.
+    in property <bool> can-download;
+    in property <int> model-busy: -1;
+    // Downloaded and total megabytes; total is 0 when unknown.
+    in property <int> model-downloaded-mb;
+    in property <int> model-total-mb;
+    // The last outcome, for `model-done-kind`: 0 none, 1 installed,
+    // 2 already the newest, 3 cancelled, 4 failed (see model-error).
+    in property <int> model-done;
+    in property <int> model-done-kind: -1;
+    in property <string> model-done-version;
+    in property <string> model-error;
+    // 0 shows model-error as it is; see model-problem-text.
+    in property <int> model-error-code;
+    public pure function model-problem-text() -> string {
+        model-error-code == 1 ? @tr("Nemo could not connect to download the model. Check the internet connection, or download the package and its .minisig file and use Install from file…")
+        : model-error-code == 2 ? @tr("The package did not pass the authenticity check. Nothing was installed.")
+        : model-error-code == 3 ? @tr("The package file must keep its original name: nemo-ner-<N>.tar.xz or nemo-ocr-<N>.tar.xz.")
+        : model-error-code == 4 ? @tr("This package is for the other model.")
+        : model-error-code == 5 ? @tr("The signature file (.minisig) must be next to the package, with the same name.")
+        : model-error-code == 6 ? @tr("Another model is being installed or removed. Try again when it finishes.")
+        : model-error-code == 7 ? @tr("This model needs a newer version of Nemo.")
+        : model-error-code == 8 ? @tr("No model of this kind has been published yet.")
+        : model-error
+    }
+    callback model-install(int);
+    callback model-install-file(int);
+    callback model-cancel();
     in property <bool> can-analyze;
     in property <bool> busy;
     in property <int> progress-index;
@@ -155,4 +228,27 @@ export global AppState {
     callback open-report();
     callback open-output();
     callback new-run();
+
+    // Recover original data (revert).
+    in property <[RevertInput]> revert-inputs;
+    in-out property <string> revert-map-path;
+    in-out property <string> revert-password;
+    // Empty: each result goes next to its text.
+    in-out property <string> revert-output;
+    in property <bool> revert-busy;
+    in property <string> revert-error;
+    in property <int> revert-error-code;
+    // Whether a run finished, and its rows.
+    in property <bool> revert-done;
+    in property <int> revert-restored;
+    in property <[RevertRow]> revert-results;
+
+    callback revert-add-files();
+    callback revert-add-folder();
+    callback revert-remove(int);
+    callback revert-choose-map();
+    callback revert-choose-output();
+    callback revert-changed();
+    callback revert-run();
+    callback revert-open(int);
 }
