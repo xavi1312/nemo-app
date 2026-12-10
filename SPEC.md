@@ -569,7 +569,9 @@ El flujo es secuencial y tiene un punto de no retorno (guardar escribe en disco)
 ### Revisión
 
 - **Se revisa por valor, no por aparición.** Cada fila es un valor distinto (el mismo valor normalizado que comparte token), con su categoría (un punto del color de la categoría), el código que recibirá y el número de apariciones y de ficheros. Una decisión sobre un valor se aplica a todas sus apariciones.
-- **Composición**: a la izquierda, la lista de valores; a la derecha, la vista previa del texto, con el conmutador **«Result / Original»**, los códigos como etiquetas del color de su categoría, las dudosas subrayadas a trazos y la navegación entre apariciones (‹ ›).
+- **Composición**: a la izquierda, la lista de valores; a la derecha, la vista previa del texto con el conmutador **«Result / Original»** y la navegación entre apariciones (‹ ›).
+  - **Result** muestra el texto tal como se escribirá: los códigos como etiquetas del color de su categoría y las dudosas subrayadas.
+  - **Original** muestra el **fichero de entrada tal cual**, sin colores ni códigos, alrededor de la aparición seleccionada. Los ficheros de texto (`.txt`, `.md`, `.csv`, `.tsv`, `.json`) se muestran como están en disco, decodificados igual que al extraerlos. Word, Excel, PDF e imágenes no son texto: se muestra el texto que Nemo ha leído, sin marcas, con una nota que lo explica.
 - **Cabecera de la pantalla**: «Nemo is unsure about N values», con el progreso «X of N decided».
 - **Pestañas** con su recuento: **«To decide»** (dudosas sin decidir), **«Will be replaced»** y **«Left as is»**. Dentro de cada pestaña, los valores se agrupan por categoría, cada grupo con su acción en bloque, por ejemplo «Replace all places». Hay un buscador y un filtro de categoría.
 - **Estado inicial según la confianza**:

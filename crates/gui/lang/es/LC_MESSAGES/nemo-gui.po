@@ -740,6 +740,10 @@ msgid "Next occurrence"
 msgstr "Aparición siguiente"
 
 #: review.slint
+msgid "Word, Excel, PDF and images are not text: this is the text Nemo read from the file, without changes."
+msgstr "Word, Excel, PDF e imágenes no son texto: este es el texto que Nemo ha leído del fichero, sin cambios."
+
+#: review.slint
 msgid "Underlined: uncertain, not replaced"
 msgstr "Subrayado: dudoso, no se sustituye"
 

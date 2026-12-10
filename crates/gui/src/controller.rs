@@ -21,7 +21,8 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use crate::platform;
 use crate::problem::{Problem, code};
 use crate::review::{
-    Action, CATEGORIES, CATEGORY_INFO, ReviewState, Tab, View, is_suggested, search_categories,
+    Action, CATEGORIES, CATEGORY_INFO, ReviewState, Tab, View, is_suggested, original_excerpt,
+    search_categories,
 };
 use crate::{AppState, AppWindow, CategoryChip, FileRow, InputRow, Notice, ValueGroup, ValueRow};
 
@@ -56,6 +57,9 @@ struct Session {
     selection: Option<String>,
     found: Option<(String, usize, Occurrences)>,
     written: Option<Written>,
+    /// The input file the Original view last read, as it is on disk (`None`
+    /// when it could not be read), so it is read once per file.
+    original: Option<(PathBuf, Option<String>)>,
 }
 
 type Shared = Arc<Mutex<Session>>;
@@ -599,6 +603,7 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
                 Ok((analyzed, review)) => {
                     guard.analyzed = Some(analyzed);
                     guard.review = Some(review);
+                    guard.original = None;
                     drop(guard);
                     state.set_category_filter(-1);
                     state.set_search(SharedString::new());
@@ -825,16 +830,31 @@ fn refresh_review(ui: &AppWindow, session: &Shared) {
         let index = nemo_core::ready_indices(&analyzed.files)
             .get(p.analysis)
             .copied()?;
-        analyzed.files.get(index).map(|f| slashed(&f.input))
+        let file = analyzed.files.get(index)?;
+        let path = analyzed.plan.files.get(file.index)?.input.clone();
+        Some((slashed(&file.input), file.format, path))
     });
     state.set_has_preview(preview.is_some());
-    state.set_preview_file(file.unwrap_or_default().into());
+    state.set_preview_file(
+        file.as_ref()
+            .map(|(shown, _, _)| shown.clone())
+            .unwrap_or_default()
+            .into(),
+    );
     match preview {
         Some(p) => {
+            // Text files as they are on disk; for the rest only the text
+            // Nemo read can be shown.
+            let source = file
+                .filter(|(_, format, _)| shows_as_is(*format))
+                .and_then(|(_, _, path)| original_source(&mut guard.original, &path));
+            state.set_preview_original_extracted(source.is_none());
+            let original = match source {
+                Some(source) => original_excerpt(&source, &p.value, p.nth_in_file),
+                None => p.plain.clone(),
+            };
+            state.set_preview_original(original.into());
             // A markdown error message could quote the text: never shown.
-            let styled = slint::StyledText::from_markdown(&p.markdown)
-                .unwrap_or_else(|_| slint::StyledText::from_plain_text(&p.plain));
-            state.set_preview_text(styled);
             let result = slint::StyledText::from_markdown(&p.result)
                 .unwrap_or_else(|_| slint::StyledText::from_plain_text(&p.plain));
             state.set_preview_result(result);
@@ -844,7 +864,7 @@ fn refresh_review(ui: &AppWindow, session: &Shared) {
             state.set_preview_total(count(p.total));
         }
         None => {
-            state.set_preview_text(slint::StyledText::from_plain_text(""));
+            state.set_preview_original(SharedString::new());
             state.set_preview_result(slint::StyledText::from_plain_text(""));
             state.set_preview_plain(SharedString::new());
             state.set_preview_value(SharedString::new());
@@ -852,6 +872,26 @@ fn refresh_review(ui: &AppWindow, session: &Shared) {
     }
     drop(guard);
     refresh_matches(&state);
+}
+
+/// Formats whose files are text, shown as they are in the Original view.
+fn shows_as_is(format: Option<Format>) -> bool {
+    matches!(
+        format,
+        Some(Format::Txt | Format::Markdown | Format::Csv | Format::Tsv | Format::Json)
+    )
+}
+
+/// The input file as it is on disk, decoded the way the extractors decode
+/// it, read once and kept in `cache`.
+fn original_source(cache: &mut Option<(PathBuf, Option<String>)>, path: &Path) -> Option<String> {
+    if cache.as_ref().is_none_or(|(cached, _)| cached != path) {
+        let text = std::fs::read(path)
+            .ok()
+            .map(|bytes| nemo_core::decode_text(&bytes));
+        *cache = Some((path.to_path_buf(), text));
+    }
+    cache.as_ref().and_then(|(_, text)| text.clone())
 }
 
 /// The category selector of the manual add: the categories the query finds,

@@ -218,7 +218,11 @@ export global AppState {
     in property <int> pending;
     in property <int> discarded;
     in property <string> preview-file;
-    in property <styled-text> preview-text;
+    // The Original view: the input file exactly as it is on disk, around the
+    // shown occurrence. For Word, Excel, PDF and images, which are not text,
+    // the text Nemo read, and `preview-original-extracted` is true.
+    in property <string> preview-original;
+    in property <bool> preview-original-extracted;
     // The same text as it will be written, with the tokens in place.
     in property <styled-text> preview-result;
     // Show the expected result (the default) or the detections.

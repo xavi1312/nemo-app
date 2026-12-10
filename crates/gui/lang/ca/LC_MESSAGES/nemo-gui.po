@@ -1,8 +1,8 @@
 # Catalan translation of the Nemo graphical interface.
 msgid ""
 msgstr ""
-"Content-Type: text/plain; charset=UTF-8\n"
 "Language: ca\n"
+"Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 #: documents.slint
@@ -740,6 +740,10 @@ msgid "Next occurrence"
 msgstr "Aparició següent"
 
 #: review.slint
+msgid "Word, Excel, PDF and images are not text: this is the text Nemo read from the file, without changes."
+msgstr "Word, Excel, PDF i imatges no són text: aquest és el text que Nemo ha llegit del fitxer, sense canvis."
+
+#: review.slint
 msgid "Underlined: uncertain, not replaced"
 msgstr "Subratllat: dubtós, no es substitueix"
 
@@ -1064,4 +1068,3 @@ msgstr "Idioma de la interfície: {}"
 #: theme.slint
 msgid "Interface language"
 msgstr "Idioma de la interfície"
-

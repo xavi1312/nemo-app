@@ -406,14 +406,16 @@ export component TopBar inherits Rectangle {
                     VerticalLayout {
                         padding: 6px;
                         spacing: 2px;
-                        Text {
-                            text: @tr("Interface language");
-                            font-size: 12px;
-                            font-weight: 600;
-                            color: Theme.muted;
+                        HorizontalLayout {
+                            padding-left: 10px;
                             height: 30px;
-                            x: 10px;
-                            vertical-alignment: center;
+                            Text {
+                                text: @tr("Interface language");
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.muted;
+                                vertical-alignment: center;
+                            }
                         }
                         for name[index] in LanguageChoice.names: Rectangle {
                             height: 36px;

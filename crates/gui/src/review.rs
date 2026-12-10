@@ -327,8 +327,6 @@ pub struct Preview {
     /// Byte offset in the analysis text where `plain` starts.
     pub offset: usize,
     pub plain: String,
-    /// `plain` as Markdown, with every detection colored.
-    pub markdown: String,
     /// `plain` as it will be written: every replaced value shows its token,
     /// colored the same way; values left as they are keep their text.
     pub result: String,
@@ -336,6 +334,9 @@ pub struct Preview {
     /// 1-based position of the occurrence among the value's occurrences.
     pub index: usize,
     pub total: usize,
+    /// How many occurrences of the value come before this one in the same
+    /// file: the Original view finds the same one in the file as it is.
+    pub nth_in_file: usize,
 }
 
 pub struct ReviewState {
@@ -662,14 +663,12 @@ impl ReviewState {
             })
             .collect();
         spans.sort_unstable();
-        let mut markdown = String::new();
         let mut result = String::new();
         let mut cursor = start;
         for (s, e, i) in spans {
             if s < cursor {
                 continue;
             }
-            push_escaped(&mut markdown, &text[cursor..s]);
             push_escaped(&mut result, &text[cursor..s]);
             let shown = &self.values[i];
             let token = self
@@ -682,17 +681,6 @@ impl ReviewState {
             let uncertain = shown.confidence == Confidence::Low
                 && self.decision_for(shown) != Decision::Replace;
             let (mark, close) = if current { ("**", "**") } else { ("", "") };
-            let _ = write!(markdown, "<font color=\"{}\">", self.color(shown));
-            if uncertain {
-                markdown.push_str("<u>");
-            }
-            markdown.push_str(mark);
-            push_escaped(&mut markdown, &text[s..e]);
-            markdown.push_str(close);
-            if uncertain {
-                markdown.push_str("</u>");
-            }
-            markdown.push_str("</font>");
             let _ = write!(result, "<font color=\"{}\">", self.color(shown));
             if uncertain {
                 result.push_str("<u>");
@@ -712,17 +700,24 @@ impl ReviewState {
             result.push_str("</font>");
             cursor = e;
         }
-        push_escaped(&mut markdown, &text[cursor..end]);
         push_escaped(&mut result, &text[cursor..end]);
+        // A hard break with nothing after it shows as a backslash.
+        while let Some(trimmed) = result.strip_suffix("\\\n") {
+            result.truncate(trimmed.len());
+        }
+        let nth_in_file = value.occurrences[..self.occurrence]
+            .iter()
+            .filter(|o| o.analysis == location.analysis)
+            .count();
         Some(Preview {
             analysis: location.analysis,
             offset: start,
             plain: text[start..end].to_owned(),
-            markdown,
             result,
             value: value.value.clone(),
             index: self.occurrence + 1,
             total: value.occurrences.len(),
+            nth_in_file,
         })
     }
 
@@ -858,6 +853,25 @@ fn line_window(text: &str, offset: usize, lines: usize) -> (usize, usize) {
         .nth(half)
         .map_or(text.len(), |(i, _)| offset + i);
     (start, end)
+}
+
+/// The part of an input file the Original view shows: the file exactly as it
+/// is, around the `nth` place (0-based) where `value` appears. When it does
+/// not appear as it is (the extractor changed it, as in a Word table), the
+/// start of the file; past the last place, the last one.
+pub fn original_excerpt(source: &str, value: &str, nth: usize) -> String {
+    let places: Vec<usize> = if value.is_empty() {
+        Vec::new()
+    } else {
+        source.match_indices(value).map(|(at, _)| at).collect()
+    };
+    let offset = places
+        .get(nth)
+        .or_else(|| places.last())
+        .copied()
+        .unwrap_or(0);
+    let (start, end) = line_window(source, offset, PREVIEW_LINES);
+    source[start..end].to_owned()
 }
 
 /// Appends `text` as literal Markdown: ASCII punctuation is escaped and
@@ -1031,23 +1045,81 @@ mod tests {
     #[test]
     fn preview_colors_detections_and_escapes_markdown() {
         let mut state = state();
-        state.select(index_of(&state, "612 345 678"));
+        let phone = index_of(&state, "612 345 678");
+        state.select(phone);
+        let token = state.tokens.get(&state.values()[phone].id).unwrap().clone();
         let preview = state.preview().unwrap();
         assert_eq!((preview.index, preview.total), (1, 1));
         // The selected value is bold, in the colour of its category.
         assert!(
             preview
-                .markdown
-                .contains("<font color=\"#0B7A55\">**612 345 678**</font>")
+                .result
+                .contains(&format!("<font color=\"#0B7A55\">**`{token}`**</font>"))
         );
         // An uncertain value that stays in the text is underlined.
         assert!(
             preview
-                .markdown
+                .result
                 .contains("<font color=\"#C47A1A\"><u>Sabadell</u></font>\\.")
         );
-        assert!(preview.markdown.contains("\\\nPhone"));
+        assert!(preview.result.contains("\\\nPhone"));
         assert_eq!(preview.plain, state.analyses[0].text);
+    }
+
+    #[test]
+    fn the_preview_never_ends_with_a_stray_line_break() {
+        let mut state = state();
+        // The window ends at a line break: a hard break there would show as
+        // a backslash.
+        state.analyses[1].text.push('\n');
+        state.select(index_of(&state, "Terrassa"));
+        let preview = state.preview().unwrap();
+        assert!(!preview.result.ends_with('\\'), "{:?}", preview.result);
+        assert!(!preview.result.ends_with("\\\n"), "{:?}", preview.result);
+    }
+
+    #[test]
+    fn the_preview_knows_which_occurrence_of_its_file_it_shows() {
+        let mut state = state();
+        state.select(index_of(&state, "Laura Gomez"));
+        let first = state.preview().unwrap();
+        assert_eq!((first.analysis, first.nth_in_file), (0, 0));
+        state.step_occurrence(1);
+        let second = state.preview().unwrap();
+        // The second occurrence is the first one of the other file.
+        assert_eq!((second.analysis, second.nth_in_file), (1, 0));
+    }
+
+    #[test]
+    fn the_original_view_shows_the_file_as_it_is() {
+        let csv = "nombre;email\nAna Zorbaldo;ana@example.com\n";
+        assert_eq!(
+            original_excerpt(csv, "Ana Zorbaldo", 0),
+            csv,
+            "the whole file, byte for byte"
+        );
+    }
+
+    #[test]
+    fn the_original_view_centres_on_the_shown_occurrence() {
+        let lines: Vec<String> = (0..200)
+            .map(|n| match n {
+                10 | 150 => format!("line {n}: Ana Zorbaldo"),
+                _ => format!("line {n}"),
+            })
+            .collect();
+        let source = lines.join("\n");
+        let first = original_excerpt(&source, "Ana Zorbaldo", 0);
+        assert!(first.contains("line 10: Ana"), "{first}");
+        assert!(!first.contains("line 150"), "{first}");
+        let second = original_excerpt(&source, "Ana Zorbaldo", 1);
+        assert!(second.contains("line 150: Ana"), "{second}");
+        assert!(!second.contains("line 10:"), "{second}");
+        // An occurrence past the last one shows the last one.
+        assert_eq!(original_excerpt(&source, "Ana Zorbaldo", 7), second);
+        // A value the file does not contain as it is (the extractor changed
+        // it) shows the start of the file.
+        assert!(original_excerpt(&source, "Nobody", 0).starts_with("line 0\n"));
     }
 
     #[test]
