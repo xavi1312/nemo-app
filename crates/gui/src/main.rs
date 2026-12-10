@@ -10,8 +10,10 @@
 
 mod controller;
 mod icon;
+mod language;
 mod models;
 mod platform;
+mod prefs;
 mod problem;
 mod revert;
 mod review;
@@ -63,12 +65,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // The interface is shown in Spanish (SPEC «Idioma de la interfaz»). It
-    // needs a component to exist first; if it fails, the texts stay in
-    // English.
-    if let Err(err) = slint::select_bundled_translation("es") {
-        eprintln!("nemo-gui: cannot select the Spanish texts: {err}");
-    }
+    // The saved interface language, or the system one the first time.
+    language::install(&window);
     icon::show_in_dock();
     controller::install(&window);
     match window.run() {

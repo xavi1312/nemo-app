@@ -88,10 +88,6 @@ export global AppState {
     // also fills the Save screen when it is entered).
     callback goto-step(int);
 
-    // The interface language shown in the header's menu. The language task
-    // sets the name and handles `choose-language`, which opens the menu.
-    in property <string> language-name: "Español";
-    callback choose-language();
     // An error to show; English text from the core, never a detected value.
     in property <string> error;
     // A known problem worded by problem-text(); 0 shows `error` as it is.

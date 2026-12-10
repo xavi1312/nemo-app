@@ -5,6 +5,7 @@
 
 import { ProgressIndicator, ScrollView } from "std-widgets.slint";
 import { AppState } from "state.slint";
+import { LanguageChoice } from "language.slint";
 
 export global Theme {
     // Ground, surfaces and lines.
@@ -353,9 +354,9 @@ export component TopBar inherits Rectangle {
                     clicked => { AppState.screen = 2; }
                 }
             }
-            // The interface-language menu is added by the language task: it
-            // sets `AppState.language-name` and handles `choose-language`.
-            VCenter { Rectangle {
+            // The interface language: its native name, and a menu to change
+            // it (SPEC «Idioma de la interfaz»).
+            VCenter { language-button := Rectangle {
                 height: 36px;
                 width: language.preferred-width + 62px;
                 border-radius: 9px;
@@ -363,8 +364,8 @@ export component TopBar inherits Rectangle {
                 border-color: Theme.border-strong;
                 background: language-touch.has-hover ? Theme.background : Theme.surface;
                 accessible-role: button;
-                accessible-label: @tr("Interface language: {}", AppState.language-name);
-                accessible-action-default => { AppState.choose-language(); }
+                accessible-label: @tr("Interface language: {}", LanguageChoice.names[LanguageChoice.current]);
+                accessible-action-default => { language-menu.show(); }
                 HorizontalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
@@ -375,7 +376,7 @@ export component TopBar inherits Rectangle {
                         size: 15px;
                     } }
                     language := Text {
-                        text: AppState.language-name;
+                        text: LanguageChoice.names[LanguageChoice.current];
                         font-size: 13px;
                         vertical-alignment: center;
                     }
@@ -387,7 +388,63 @@ export component TopBar inherits Rectangle {
                 }
                 language-touch := TouchArea {
                     mouse-cursor: pointer;
-                    clicked => { AppState.choose-language(); }
+                    clicked => { language-menu.show(); }
+                }
+                language-menu := PopupWindow {
+                    x: language-button.width - 220px;
+                    y: language-button.height + 6px;
+                    width: 220px;
+                    Rectangle {
+                        background: Theme.surface;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        drop-shadow-blur: 24px;
+                        drop-shadow-offset-y: 8px;
+                        drop-shadow-color: #17191C26;
+                    }
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 2px;
+                        Text {
+                            text: @tr("Interface language");
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.muted;
+                            height: 30px;
+                            x: 10px;
+                            vertical-alignment: center;
+                        }
+                        for name[index] in LanguageChoice.names: Rectangle {
+                            height: 36px;
+                            border-radius: 8px;
+                            background: item-touch.has-hover ? Theme.background : transparent;
+                            accessible-role: button;
+                            accessible-label: name;
+                            accessible-checked: index == LanguageChoice.current;
+                            accessible-action-default => { LanguageChoice.choose(index); }
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                Text {
+                                    text: name;
+                                    font-size: 14px;
+                                    font-weight: index == LanguageChoice.current ? 600 : 400;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                if index == LanguageChoice.current: VCenter { Icon {
+                                    shape: "M5 12l5 5 9-10";
+                                    tint: Theme.accent;
+                                    size: 16px;
+                                } }
+                            }
+                            item-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { LanguageChoice.choose(index); }
+                            }
+                        }
+                    }
                 }
             } }
         }

@@ -21,6 +21,11 @@ dist = false
 nemo-core = { path = "../core" }
 nemo-host = { path = "../host" }
 rfd = "0.18.0"
+# The interface language preference file (src/prefs.rs).
+serde_json = "1.0.154"
+# The system language, for the first launch (SPEC «Idioma de la interfaz»).
+# Already built as a dependency of Slint.
+sys-locale = "0.3.2"
 # `unstable-winit-030` gives access to winit's window events: Slint 1.19 has
 # no event for files dropped from the operating system.
 slint = { version = "=1.19.1", features = ["unstable-winit-030"] }
