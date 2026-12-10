@@ -15,6 +15,8 @@ export global Theme {
     out property <color> divider: #F0F0EC;
     out property <color> track: #DADAD4;
     out property <color> chip: #EEEEEA;
+    // The selected row of a list.
+    out property <color> row-selected: #EEF6F5;
     // Text.
     out property <color> text: #17191C;
     out property <color> text-soft: #3D434B;
@@ -64,6 +66,17 @@ export global Theme {
     out property <color> cat-secret-bg: #F6E6E6;
     out property <color> cat-technical: #2F6F77;
     out property <color> cat-technical-bg: #E2F0F2;
+
+    // The colours above in the order of AppState.category-names (and of
+    // CATEGORIES in src/review.rs).
+    out property <[color]> category-colors: [
+        cat-identity, cat-contact, cat-financial, cat-person, cat-organization,
+        cat-health, cat-legal, cat-secret, cat-technical, cat-location
+    ];
+    out property <[color]> category-backgrounds: [
+        cat-identity-bg, cat-contact-bg, cat-financial-bg, cat-person-bg, cat-organization-bg,
+        cat-health-bg, cat-legal-bg, cat-secret-bg, cat-technical-bg, cat-location-bg
+    ];
 
     out property <length> radius: 14px;
     out property <length> control-height: 44px;

@@ -15,6 +15,7 @@ export struct InputRow {
 export struct CategoryChip {
     // Category index (see AppState.category-name), or -1 for every category.
     id: int,
+    // Values of the category in the current tab.
     count: int,
 }
 
@@ -33,14 +34,10 @@ export struct ValueRow {
     selected: bool,
 }
 
+// The values of one category in the current tab.
 export struct ValueGroup {
-    level: int,
-    // Values in the group; for the uncertain group, those still undecided.
+    category: int,
     count: int,
-    collapsed: bool,
-    // Category the bulk action accepts, or -1 when there is none.
-    bulk-category: int,
-    bulk-count: int,
     values: [ValueRow],
 }
 
@@ -126,6 +123,20 @@ export global AppState {
     public pure function category-name(id: int) -> string {
         id < 0 ? @tr("All") : category-names[id]
     }
+    // Examples shown under a category when choosing one by hand. The search
+    // matches English examples kept in crates/gui/src/review.rs.
+    public pure function category-hint(id: int) -> string {
+        id == 0 ? @tr("DNI, NIE, CIF, NSS, passport, number plate")
+        : id == 1 ? @tr("Email, phone, postal address, GPS")
+        : id == 2 ? @tr("IBAN, card number, BIC")
+        : id == 3 ? @tr("First names and surnames")
+        : id == 4 ? @tr("Companies, clinics, schools")
+        : id == 5 ? @tr("Health card (CIP), medical record, diagnosis code")
+        : id == 6 ? @tr("Case number, NIG, date of birth")
+        : id == 7 ? @tr("Passwords, API keys, private keys")
+        : id == 8 ? @tr("IP address, user folder path")
+        : @tr("Places and regions")
+    }
 
     // Prepare.
     in property <[InputRow]> inputs;
@@ -193,6 +204,15 @@ export global AppState {
     callback cancel();
 
     // Review.
+    // The tab: 0 To decide, 1 Will be replaced, 2 Left as is.
+    in-out property <int> tab;
+    in property <int> count-decide;
+    in property <int> count-replaced;
+    in property <int> count-left;
+    // Uncertain values, and those the user replaced or left.
+    in property <int> uncertain-total;
+    in property <int> uncertain-decided;
+    // The categories of the current tab, for the filter; the first is -1.
     in property <[CategoryChip]> categories;
     in-out property <int> category-filter: -1;
     in-out property <string> search;
@@ -217,12 +237,30 @@ export global AppState {
     // Occurrences found for the selection, or -1 before searching.
     in property <int> add-occurrences: -1;
     in property <int> add-file-count;
+    // The category chosen for the value added by hand (an index of
+    // category-names), the search typed in the selector, the categories it
+    // finds (suggested first) with the code each would give, and the code
+    // the chosen one gives, such as [PERSON_04].
+    in-out property <int> add-category: 3;
+    in-out property <string> add-query;
+    in property <[int]> add-matches;
+    in property <[string]> add-codes;
+    in property <string> add-code;
+    // Whether each of add-matches is one of the suggested categories.
+    in property <[bool]> add-suggested;
 
+    // The tab, the search or the category filter changed.
     callback filter-changed();
-    callback toggle-value(int);
+    // Replace (0), leave (1) or undo (2) the value with this id; every
+    // occurrence follows.
+    callback decide(int, int);
+    // The same for the selected value, from the keyboard.
+    callback decide-selected(int);
+    callback move-selection(int);
     callback select-value(int);
-    callback bulk(int);
-    callback toggle-group(int);
+    // Applies an action (0, 1 or 2) to the values of a category in the tab.
+    callback bulk(int, int);
+    callback add-query-changed();
     callback previous-occurrence();
     callback next-occurrence();
     callback selection-changed(int, int);
