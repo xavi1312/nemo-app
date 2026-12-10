@@ -44,6 +44,14 @@ msvc-crt-static = false
 # do not have.
 precise-builds = true
 
+# Apple Silicon builds on macOS 26, the image CI's macos-latest uses. dist
+# picks macos-15, whose arm64 runners were never assigned for the v0.5.0
+# release ("not acquired by Runner of type hosted"). The binaries keep Rust's
+# default minimum macOS version, so they still run on older systems.
+[dist.github-custom-runners.aarch64-apple-darwin]
+runner = "macos-26"
+host = "aarch64-apple-darwin"
+
 # Pin the actions of the generated release workflow to commit SHAs, as in
 # ci.yml: they run with write access and produce the published binaries.
 # Linux binaries are built on Ubuntu 24.04: the prebuilt ONNX Runtime that
