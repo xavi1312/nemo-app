@@ -38,6 +38,11 @@ allow-dirty = ["ci"]
 # unresolved `__imp_*` symbols. Windows needs the Visual C++ runtime, as
 # SPEC.md (NER platforms) already says.
 msvc-crt-static = false
+# Builds only the packages dist publishes (`cargo build -p nemo-cli`) instead
+# of the whole workspace. nemo-gui is not released yet, and its Slint font
+# stack needs fontconfig's development files, which the Linux release runners
+# do not have.
+precise-builds = true
 
 # Pin the actions of the generated release workflow to commit SHAs, as in
 # ci.yml: they run with write access and produce the published binaries.
