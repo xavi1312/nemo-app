@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/xavi1312/nemo-app/compare/v0.5.0...v0.6.0) (2026-12-10)
+
+
+### Features
+
+* **gui:** v3 redesign with guided wizard, tabbed review and Catalan ([#34](https://github.com/xavi1312/nemo-app/issues/34)) ([baa2943](https://github.com/xavi1312/nemo-app/commit/baa2943991b1df4fbb562fa7d3ff045d18815ab7))
+
 ## [0.5.0](https://github.com/xavi1312/nemo-app/compare/v0.4.0...v0.5.0) (2026-12-10)
 
 
