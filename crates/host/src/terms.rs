@@ -112,6 +112,9 @@ pub fn save_entries(path: &Path, entries: &[TermEntry]) -> Result<(), TermsError
         Err(TermsError::Read(std::io::ErrorKind::NotFound)) => String::new(),
         Err(err) => return Err(err),
     };
+    // A list with errors is reported, never rewritten: a hand-edited line
+    // could be lost.
+    TermList::parse(&current)?;
     let updated = add_entries(&current, entries);
     // Never write a list that could not be read back.
     TermList::parse(&updated)?;
@@ -238,5 +241,26 @@ mod tests {
         );
         save_entries(&path, &[]).unwrap();
         assert!(load_terms(&path).is_ok());
+    }
+
+    #[test]
+    fn save_entries_never_rewrites_a_list_with_errors() {
+        let s = Sandbox::new("invalid");
+        let original = "bogus: Ana Zorbaldo\nperson: Luis\n";
+        let path = s.write("terms.txt", original);
+        let result = save_entries(
+            &path,
+            &[TermEntry {
+                category: Some(Category::Person),
+                value: "Ana Zorbaldo".to_owned(),
+            }],
+        );
+        assert!(matches!(
+            result,
+            Err(TermsError::Invalid(TermListError::UnknownCategory {
+                line: 1
+            }))
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
     }
 }

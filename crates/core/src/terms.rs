@@ -154,6 +154,16 @@ fn default_key(value: &str) -> String {
     coherence_key("PERSON", value)
 }
 
+/// Key that tells whether two entries are the same value: the exact value
+/// for secrets, which are compared exactly (`ABC` and `abc` are two
+/// secrets), and the default key for everything else, keep included.
+fn entry_key(category: Option<Category>, value: &str) -> String {
+    match category {
+        Some(category) if is_exact(kind_of(category)) => format!("\u{0}{value}"),
+        _ => default_key(value),
+    }
+}
+
 /// True when `kind` compares values exactly (no normalization at all).
 fn is_exact(kind: &str) -> bool {
     coherence_key(kind, "A a") == "A a"
@@ -207,7 +217,8 @@ impl TermList {
             if !shared.chars().any(char::is_alphanumeric) {
                 return Err(TermListError::EmptyValue { line });
             }
-            if let Some(&(first, earlier)) = seen.get(&shared) {
+            let repeat = entry_key(category, value);
+            if let Some(&(first, earlier)) = seen.get(&repeat) {
                 match (earlier, category) {
                     (a, b) if a == b => continue,
                     (Some(_), None) => {
@@ -225,7 +236,7 @@ impl TermList {
                     _ => return Err(TermListError::CategoryConflict { line, first }),
                 }
             }
-            seen.insert(shared.clone(), (line, category));
+            seen.insert(repeat, (line, category));
             if seen.len() > MAX_TERMS {
                 return Err(TermListError::TooManyTerms);
             }
@@ -379,19 +390,24 @@ impl TermEntry {
 /// removed, so it moves instead of being duplicated. Entries without letters
 /// or digits are ignored. Other lines, comments included, are kept as they
 /// are.
-pub fn add_entries(text: &str, entries: &[TermEntry]) -> String {
+pub fn add_entries(mut text: &str, entries: &[TermEntry]) -> String {
     // Default key → the entry to add, the last one winning.
     let mut pending: Vec<(String, &TermEntry)> = Vec::new();
     for entry in entries {
-        let key = default_key(&entry.value);
-        if !key.chars().any(char::is_alphanumeric) {
+        if !default_key(&entry.value).chars().any(char::is_alphanumeric) {
             continue;
         }
+        let key = entry_key(entry.category, &entry.value);
         pending.retain(|(k, _)| *k != key);
         pending.push((key, entry));
     }
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    // Keep the file's BOM and line endings.
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut out = String::with_capacity(text.len());
+    if let Some(rest) = text.strip_prefix('\u{feff}') {
+        out.push('\u{feff}');
+        text = rest;
+    }
     for line in text.lines() {
         let listed = line
             .trim()
@@ -404,7 +420,7 @@ pub fn add_entries(text: &str, entries: &[TermEntry]) -> String {
                 } else {
                     parse_category(name)
                 };
-                (category, default_key(value.trim()))
+                (category, entry_key(category, value.trim()))
             });
         if let Some((category, key)) = listed
             && let Some(at) = pending.iter().position(|(k, _)| *k == key)
@@ -416,11 +432,11 @@ pub fn add_entries(text: &str, entries: &[TermEntry]) -> String {
             }
         }
         out.push_str(line);
-        out.push('\n');
+        out.push_str(newline);
     }
     for (_, entry) in pending {
         out.push_str(&entry.line());
-        out.push('\n');
+        out.push_str(newline);
     }
     out
 }
@@ -782,6 +798,39 @@ mod tests {
             "# Mine\nperson: Ana Zorbaldo\nperson: Camino Real\nkeep: Zafiro\nsecret: ZX:7\n"
         );
         assert!(TermList::parse(&updated).is_ok());
+    }
+
+    #[test]
+    fn secrets_that_differ_only_in_case_or_spaces_are_two_terms() {
+        let list = TermList::parse("secret: ABC\nsecret: abc\nsecret: a bc\n").unwrap();
+        assert_eq!(list.protect.len(), 3);
+        let mut analyses = [analysis("ABC abc a bc")];
+        let stats = list.apply_to(&mut analyses);
+        assert_eq!((stats.found, stats.replaced), (3, 3));
+        assert_eq!(
+            replaced(&analyses[0]),
+            "[SECRET_01] [SECRET_02] [SECRET_03]"
+        );
+        let added = add_entries(
+            "secret: Ab C\n",
+            &[TermEntry {
+                category: Some(Category::Secret),
+                value: "AbC".to_owned(),
+            }],
+        );
+        assert_eq!(added, "secret: Ab C\nsecret: AbC\n");
+    }
+
+    #[test]
+    fn add_entries_keeps_the_bom_and_crlf_line_endings() {
+        let added = add_entries(
+            "\u{feff}# note: Ana\r\nperson: Ana\r\nkeep: X",
+            &[TermEntry {
+                category: None,
+                value: "Ana".to_owned(),
+            }],
+        );
+        assert_eq!(added, "\u{feff}# note: Ana\r\nkeep: X\r\nkeep: Ana\r\n");
     }
 
     #[test]
