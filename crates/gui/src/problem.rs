@@ -3,7 +3,7 @@
 //! English message of the core. None ever contains a detected value.
 
 use nemo_core::MapError as LoadError;
-use nemo_host::MapError;
+use nemo_host::{MapError, TermsError};
 
 /// Codes the UI translates; keep in step with `AppState.problem-text`.
 pub mod code {
@@ -28,6 +28,16 @@ pub mod code {
     pub const OUTPUT_REQUIRED: i32 = 13;
     /// The documents at Save are not the ones that were analyzed.
     pub const INPUTS_CHANGED: i32 = 14;
+    /// The terms list is inside the output folder.
+    pub const TERMS_INSIDE_OUTPUT: i32 = 15;
+    /// The terms list is a document, an output, the report or the recovery file.
+    pub const TERMS_CLASHES: i32 = 16;
+    /// The terms list cannot be read.
+    pub const TERMS_UNREADABLE: i32 = 17;
+    /// The terms list is not UTF-8 text.
+    pub const TERMS_NOT_UTF8: i32 = 18;
+    /// The outputs were written but the terms list could not be updated.
+    pub const TERMS_NOT_SAVED: i32 = 19;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +82,22 @@ impl From<&MapError> for Problem {
     }
 }
 
+impl From<&TermsError> for Problem {
+    /// A line error keeps its English detail: it names the line and the
+    /// reason, never the value.
+    fn from(err: &TermsError) -> Self {
+        let code = match err {
+            TermsError::InsideOutput => code::TERMS_INSIDE_OUTPUT,
+            TermsError::ClashesWithRun => code::TERMS_CLASHES,
+            TermsError::Read(_) => code::TERMS_UNREADABLE,
+            TermsError::NotUtf8 => code::TERMS_NOT_UTF8,
+            TermsError::Write(_) => code::TERMS_NOT_SAVED,
+            TermsError::Invalid(_) => code::OTHER,
+        };
+        Self::new(code, err.to_string())
+    }
+}
+
 impl From<&LoadError> for Problem {
     fn from(err: &LoadError) -> Self {
         let code = match err {
@@ -104,5 +130,23 @@ mod tests {
             code::RECOVERY_INSIDE_OUTPUT
         );
         assert_eq!(Problem::from("anything").code, code::OTHER);
+    }
+
+    #[test]
+    fn terms_errors_get_codes_and_a_line_error_keeps_its_detail_without_the_value() {
+        assert_eq!(
+            Problem::from(&TermsError::InsideOutput).code,
+            code::TERMS_INSIDE_OUTPUT
+        );
+        assert_eq!(
+            Problem::from(&TermsError::ClashesWithRun).code,
+            code::TERMS_CLASHES
+        );
+        let invalid =
+            TermsError::from(nemo_core::TermList::parse("person Invented Name\n").unwrap_err());
+        let problem = Problem::from(&invalid);
+        assert_eq!(problem.code, code::OTHER);
+        assert!(problem.detail.contains("line 1"), "{}", problem.detail);
+        assert!(!problem.detail.contains("Invented"), "{}", problem.detail);
     }
 }

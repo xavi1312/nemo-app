@@ -11,11 +11,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use nemo_core::{
     CancellationToken, Detector, FileAnalysis, FileStatus, Format, ManualHitError, Occurrences,
-    Plan, PlanError, ProgressEvent, ProgressSink, Report, RunError, SecretString, TokenMap,
-    analyze_plan, apply_plan, collect_files, plan, ready_analyses, save_map, set_ready_analyses,
-    write_atomically,
+    Plan, PlanError, ProgressEvent, ProgressSink, Report, RunError, SecretString, TermEntry,
+    TermList, TokenMap, analyze_plan, apply_plan, collect_files, plan, ready_analyses,
+    resolve_path, save_map, set_ready_analyses, write_atomically,
 };
-use nemo_host::{Header, MapTarget, NerState, OcrAttachError, OcrState};
+use nemo_host::{
+    Header, MapTarget, NerState, OcrAttachError, OcrState, TermsError, check_terms_location,
+    exclude_from_plan, load_terms, save_entries,
+};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use crate::platform;
@@ -36,6 +39,14 @@ struct Analyzed {
     map_target: Option<MapTarget>,
     ner: NerState,
     ocr: OcrState,
+    terms: Option<TermsRun>,
+}
+
+/// The terms list of a run: where it is and what it says. The values stay in
+/// memory with the rest of the analysis.
+struct TermsRun {
+    path: PathBuf,
+    list: TermList,
 }
 
 /// Where the last run wrote its outputs.
@@ -56,6 +67,9 @@ struct Session {
     review: Option<ReviewState>,
     selection: Option<String>,
     found: Option<(String, usize, Occurrences)>,
+    /// Terms the user asked to add to the list, written only when saving
+    /// (SPEC «Revisión»). They live in memory, nowhere else.
+    additions: Vec<TermEntry>,
     written: Option<Written>,
     /// The input file the Original view last read, as it is on disk (`None`
     /// when it could not be read), so it is read once per file.
@@ -144,6 +158,13 @@ fn install_with(window: &AppWindow, session: Shared) {
             refresh_options(&ui, s);
         }
     });
+    on!(on_choose_terms, |ui, s| {
+        if let Some(path) = rfd::FileDialog::new().save_file() {
+            ui.global::<AppState>()
+                .set_terms_path(display(&path).into());
+            refresh_options(&ui, s);
+        }
+    });
     on!(on_options_changed, |ui, s| {
         refresh_options(&ui, s);
     });
@@ -229,6 +250,9 @@ fn install_with(window: &AppWindow, session: Shared) {
     on!(on_confirm_add, |ui, s| {
         confirm_manual(&ui, s);
     });
+    on!(on_keep_always, |ui, s, id| {
+        keep_always(&ui, s, index(id));
+    });
     on!(on_cancel_add, |ui, s| {
         reset_manual(&ui, s);
         refresh_review(&ui, s);
@@ -238,6 +262,7 @@ fn install_with(window: &AppWindow, session: Shared) {
         let mut session = lock(s);
         session.review = None;
         session.analyzed = None;
+        session.additions.clear();
         drop(session);
         reset_manual(&ui, s);
         let state = ui.global::<AppState>();
@@ -264,8 +289,9 @@ fn install_with(window: &AppWindow, session: Shared) {
     on!(on_new_run, |ui, s| {
         *lock(s) = Session::default();
         let state = ui.global::<AppState>();
-        // The recovery file path stays, so the same codes are kept; the
-        // output belongs to one run.
+        // The recovery file path stays, so the same codes are kept, and so
+        // does the terms list (never saved in the preferences); the output
+        // belongs to one run.
         state.set_map_password(SharedString::new());
         state.set_map_password_repeat(SharedString::new());
         state.set_output_path(SharedString::new());
@@ -493,7 +519,16 @@ fn refresh_options(ui: &AppWindow, session: &Shared) {
     let map = state.get_map_path();
     let exists = !map.is_empty() && Path::new(map.as_str()).exists();
     state.set_map_exists(exists);
+    let (terms_exists, terms_problem) = check_terms_file(state.get_terms_path().as_str());
+    state.set_terms_exists(terms_exists);
+    state.set_terms_error_code(terms_problem.as_ref().map_or(0, |p| p.code));
+    state.set_terms_error(
+        terms_problem
+            .as_ref()
+            .map_or_else(SharedString::new, |p| p.detail.clone().into()),
+    );
     let ready = !lock(session).inputs.is_empty()
+        && terms_problem.is_none()
         && (!state.get_pseudonymize()
             || recovery_ready(
                 map.as_str(),
@@ -503,6 +538,20 @@ fn refresh_options(ui: &AppWindow, session: &Shared) {
             ));
     state.set_can_analyze(ready);
     clear_problem(&state);
+}
+
+/// What the «Your terms list» row shows for the typed path: whether the file
+/// exists (a missing one is a new list, created only if terms are added) and
+/// the problem of a file that cannot be used, with its line but never a value.
+fn check_terms_file(path: &str) -> (bool, Option<Problem>) {
+    let path = path.trim();
+    if path.is_empty() || !Path::new(path).exists() {
+        return (false, None);
+    }
+    (
+        true,
+        load_terms(Path::new(path)).err().map(|e| Problem::from(&e)),
+    )
 }
 
 /// Whether the recovery file settings allow analysing: a path and a password,
@@ -559,6 +608,8 @@ impl ProgressSink for UiProgress {
 struct AnalyzeRequest {
     inputs: Vec<PathBuf>,
     map: Option<(PathBuf, SecretString)>,
+    /// The terms list chosen, if any; it may not exist yet.
+    terms: Option<PathBuf>,
     use_ner: bool,
     use_ocr: bool,
 }
@@ -575,9 +626,13 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
                 SecretString::from(state.get_map_password().to_string()),
             )
         }),
+        terms: Some(state.get_terms_path().trim())
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from),
         use_ner: state.get_use_ner() && state.get_ner_state() == 0,
         use_ocr: state.get_use_ocr() && state.get_ocr_state() == 0,
     };
+    guard.additions.clear();
     guard.cancel = Some(cancel.clone());
     drop(guard);
     clear_problem(&state);
@@ -591,7 +646,7 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
     std::thread::spawn(move || {
         let result = guarded(|| {
             let analyzed = analyze(request, &cancel, &UiProgress(weak.clone()))?;
-            let review = ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone());
+            let review = review_of(&analyzed);
             Ok((analyzed, review))
         });
         let _ = weak.upgrade_in_event_loop(move |ui| {
@@ -632,7 +687,19 @@ fn analyze(
 ) -> Result<Analyzed, Problem> {
     let base = platform::common_base(&request.inputs)
         .ok_or_else(|| Problem::from("the inputs have no common folder"))?;
-    let plan = provisional_plan(&request.inputs, &base)?;
+    let mut plan = provisional_plan(&request.inputs, &base)?;
+    // Loaded before anything is analyzed: an error stops the run here. A list
+    // kept inside an input folder is not one more document.
+    let terms = match &request.terms {
+        Some(path) => Some(prepare_terms(
+            path,
+            &base,
+            &request.inputs,
+            request.map.as_ref().map(|(map, _)| map.as_path()),
+            &mut plan,
+        )?),
+        None => None,
+    };
     let mut detector = Detector::new().map_err(|e| e.to_string())?;
     // A damaged OCR model stops here, never falling back in silence.
     let (ocr, ocr_runtime) = nemo_host::attach_ocr(!request.use_ocr, &plan).map_err(
@@ -679,7 +746,57 @@ fn analyze(
         map_target,
         ner,
         ocr,
+        terms,
     })
+}
+
+/// Checks where the terms list is, loads it (a list that does not exist yet
+/// is empty) and takes it out of `plan`. Errors never contain a value.
+fn prepare_terms(
+    path: &Path,
+    base: &Path,
+    inputs: &[PathBuf],
+    map: Option<&Path>,
+    plan: &mut Plan,
+) -> Result<TermsRun, Problem> {
+    // Resolved like the plan paths, so the location checks compare like with like.
+    let path = resolve_path(base, path);
+    let inputs: Vec<PathBuf> = inputs.iter().map(|i| resolve_path(base, i)).collect();
+    let map = map.map(|m| resolve_path(base, m));
+    check_terms_location(&path, plan, &inputs, map.as_deref()).map_err(|e| Problem::from(&e))?;
+    let list = if path.exists() {
+        load_terms(&path).map_err(|e| Problem::from(&e))?
+    } else {
+        TermList::default()
+    };
+    exclude_from_plan(plan, &path);
+    Ok(TermsRun { path, list })
+}
+
+/// The review of an analyzed run, with the terms list applied: its terms are
+/// added and what it keeps is marked, for this run only.
+fn review_of(analyzed: &Analyzed) -> ReviewState {
+    let mut analyses = ready_analyses(&analyzed.files);
+    if let Some(terms) = &analyzed.terms {
+        terms.list.apply_to(&mut analyses);
+    }
+    ReviewState::new(analyses, analyzed.map.clone())
+}
+
+/// Remembers a term to add to the list when saving. A value is there once
+/// (same words, whatever the case or spaces): the last choice wins, as when
+/// the list is written.
+fn remember(additions: &mut Vec<TermEntry>, entry: TermEntry) {
+    let key = |value: &str| {
+        value
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let wanted = key(&entry.value);
+    additions.retain(|e| key(&e.value) != wanted);
+    additions.push(entry);
 }
 
 /// Counter that keeps provisional output names unique within the process.
@@ -722,8 +839,18 @@ fn save_plan(analyzed: &Analyzed, output: &Path) -> Result<Plan, Problem> {
             "choose where to save the copies",
         ));
     }
-    let chosen = plan(&analyzed.inputs, output, &analyzed.base, false)
+    let mut chosen = plan(&analyzed.inputs, output, &analyzed.base, false)
         .map_err(|err| Problem::from(plan_message(err)))?;
+    if let Some(terms) = &analyzed.terms {
+        let inputs: Vec<PathBuf> = analyzed
+            .inputs
+            .iter()
+            .map(|i| resolve_path(&analyzed.base, i))
+            .collect();
+        let map = analyzed.map_target.as_ref().map(|t| t.path.as_path());
+        check_terms_location(&terms.path, &chosen, &inputs, map).map_err(|e| Problem::from(&e))?;
+        exclude_from_plan(&mut chosen, &terms.path);
+    }
     let same = chosen.files.len() == analyzed.plan.files.len()
         && chosen
             .files
@@ -795,6 +922,7 @@ fn refresh_review(ui: &AppWindow, session: &Shared) {
                         files: count(row.files),
                         reason: row.reason.into(),
                         level: count(row.level),
+                        origin: count(row.origin.index()),
                         replaced: row.replaced,
                         selected: row.selected,
                     })
@@ -921,6 +1049,7 @@ fn reset_manual(ui: &AppWindow, session: &Shared) {
     state.set_add_file_count(0);
     state.set_add_code(SharedString::new());
     state.set_add_query(SharedString::new());
+    state.set_add_to_terms(false);
     refresh_matches(&state);
 }
 
@@ -965,6 +1094,21 @@ fn confirm_manual(ui: &AppWindow, session: &Shared) {
         return;
     };
     let added = guard.review.as_mut().map(|r| r.add(occurrences));
+    // «Also add to my terms list»: written when saving, with the others.
+    let to_list = ui.global::<AppState>().get_add_to_terms()
+        && guard.analyzed.as_ref().is_some_and(|a| a.terms.is_some());
+    if to_list
+        && !matches!(added, Some(Err(_)))
+        && let Some(&kind) = CATEGORIES.get(category)
+    {
+        remember(
+            &mut guard.additions,
+            TermEntry {
+                category: Some(kind),
+                value: value.clone(),
+            },
+        );
+    }
     drop(guard);
     match added {
         Some(Err(ManualHitError::StaleOccurrences)) => {
@@ -978,6 +1122,37 @@ fn confirm_manual(ui: &AppWindow, session: &Shared) {
     }
 }
 
+/// «Always leave as is»: the value is left as it is, in this run and in the
+/// terms list, where it is written when saving.
+fn keep_always(ui: &AppWindow, session: &Shared, id: usize) {
+    let value = {
+        let guard = lock(session);
+        if guard.analyzed.as_ref().is_none_or(|a| a.terms.is_none()) {
+            return;
+        }
+        guard
+            .review
+            .as_ref()
+            .and_then(|r| r.values().get(id))
+            .map(|v| v.value.clone())
+    };
+    let Some(value) = value else {
+        return;
+    };
+    with_view(ui, session, |review, view| {
+        review.select(id);
+        review.act_on_selected(view, Action::Leave);
+    });
+    remember(
+        &mut lock(session).additions,
+        TermEntry {
+            category: None,
+            value,
+        },
+    );
+    refresh_review(ui, session);
+}
+
 /// Fills the Save screen from the review: how many copies and values, and
 /// what is worth a look. Only counts, never values.
 fn refresh_save(ui: &AppWindow, session: &Shared) {
@@ -987,10 +1162,11 @@ fn refresh_save(ui: &AppWindow, session: &Shared) {
     let (Some(review), Some(analyzed)) = (guard.review.as_ref(), guard.analyzed.as_ref()) else {
         return;
     };
-    let summary = save_summary(review, analyzed);
+    let summary = save_summary(review, analyzed, &guard.additions);
     drop(guard);
     state.set_save_copies(count(summary.copies));
     state.set_save_values(count(summary.values));
+    state.set_save_terms_added(count(summary.terms_added));
     state.set_save_notices(model(
         summary
             .notices
@@ -1018,9 +1194,11 @@ struct SaveSummary {
     /// 1 files with health data, 2 scanned PDFs not written, 3 files
     /// skipped or failed.
     notices: Vec<(i32, usize)>,
+    /// Terms that will be added to the terms list.
+    terms_added: usize,
 }
 
-fn save_summary(review: &ReviewState, analyzed: &Analyzed) -> SaveSummary {
+fn save_summary(review: &ReviewState, analyzed: &Analyzed, additions: &[TermEntry]) -> SaveSummary {
     let replaced: Vec<usize> = (0..review.values().len())
         .filter(|&i| review.is_replaced(i))
         .collect();
@@ -1053,6 +1231,11 @@ fn save_summary(review: &ReviewState, analyzed: &Analyzed) -> SaveSummary {
         copies: review.file_count(),
         values: replaced.len(),
         notices,
+        terms_added: if analyzed.terms.is_some() {
+            additions.len()
+        } else {
+            0
+        },
     }
 }
 
@@ -1085,10 +1268,11 @@ fn start_apply(ui: &AppWindow, session: &Shared) {
     // The review leaves memory here: only the analyses with the decisions
     // applied go on, and they are dropped once written.
     let analyses = review.commit();
+    let additions = std::mem::take(&mut lock(session).additions);
     let weak = ui.as_weak();
     let session = session.clone();
     std::thread::spawn(move || {
-        let result = guarded(|| write(analyzed, analyses, &UiProgress(weak.clone())));
+        let result = guarded(|| write(analyzed, analyses, &additions, &UiProgress(weak.clone())));
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let state = ui.global::<AppState>();
             state.set_busy(false);
@@ -1109,10 +1293,13 @@ fn start_apply(ui: &AppWindow, session: &Shared) {
     });
 }
 
-/// Applies the reviewed analyses, saves the map and writes the report.
+/// Applies the reviewed analyses, saves the map, writes the report and, when
+/// the user asked for it, adds `additions` to the terms list. The list is the
+/// last thing written, after the outputs.
 fn write(
     analyzed: Analyzed,
     analyses: Vec<nemo_core::Analysis>,
+    additions: &[TermEntry],
     progress: &dyn ProgressSink,
 ) -> Result<(Report, Written), Problem> {
     let Analyzed {
@@ -1124,7 +1311,10 @@ fn write(
         map_target,
         ner,
         ocr,
+        terms,
     } = analyzed;
+    // What the list did, counted on the decisions taken in the review.
+    let term_stats = terms.as_ref().map(|t| t.list.stats(&analyses));
     set_ready_analyses(&mut files, analyses).map_err(|e| e.to_string())?;
     // Writing offers no cancel: the review screen has no cancel control.
     let result = apply_plan(&plan, files, &mut map, &CancellationToken::new(), progress)
@@ -1147,7 +1337,8 @@ fn write(
             &nemo_host::utc_now(),
         )
     });
-    let report = written_or_error(result, saved)?;
+    let mut report = written_or_error(result, saved)?;
+    report.terms = term_stats;
     let header = Header {
         date: nemo_host::utc_now(),
         mode: if map_target.is_some() {
@@ -1166,6 +1357,16 @@ fn write(
     };
     write_atomically(&plan.report_path, nemo_host::render(&report, &header))
         .map_err(|e| e.to_string())?;
+    if let Some(terms) = &terms {
+        save_entries(&terms.path, additions).map_err(|err: TermsError| {
+            Problem::new(
+                code::TERMS_NOT_SAVED,
+                format!(
+                    "the documents were written, but the terms list could not be updated: {err}"
+                ),
+            )
+        })?;
+    }
     let output = plan.output_dir.clone().unwrap_or_else(|| {
         plan.report_path
             .parent()
@@ -1283,6 +1484,7 @@ mod tests {
         AnalyzeRequest {
             inputs: vec![fixtures()],
             map: None,
+            terms: None,
             use_ner: false,
             use_ocr: false,
         }
@@ -1306,7 +1508,7 @@ mod tests {
         assert_eq!(analyzed.ocr, OcrState::Disabled);
         let analyses =
             ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone()).commit();
-        let (report, written) = write(analyzed, analyses, &NoProgress).unwrap();
+        let (report, written) = write(analyzed, analyses, &[], &NoProgress).unwrap();
         let text = std::fs::read_to_string(&written.report).unwrap();
         std::fs::remove_dir_all(&output).unwrap();
         assert!(matches!(
@@ -1331,7 +1533,7 @@ mod tests {
         let review = ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone());
         assert!(!review.values().is_empty());
         let analyses = review.commit();
-        let (report, written) = write(analyzed, analyses, &NoProgress).unwrap();
+        let (report, written) = write(analyzed, analyses, &[], &NoProgress).unwrap();
         let text = std::fs::read_to_string(&written.report).unwrap();
         std::fs::remove_dir_all(&output).unwrap();
         assert!(report.status_counts().processed > 0);
@@ -1347,7 +1549,7 @@ mod tests {
         let reference = scratch("same-ref");
         let analyzed = analyzed_for(request(), &output);
         let analyses = ReviewState::new(ready_analyses(&analyzed.files), TokenMap::new()).commit();
-        write(analyzed, analyses, &NoProgress).unwrap();
+        write(analyzed, analyses, &[], &NoProgress).unwrap();
 
         let base = fixtures();
         let plan = plan(std::slice::from_ref(&base), &reference, &base, false).unwrap();
@@ -1389,7 +1591,7 @@ mod tests {
         assert!(!map.exists(), "analyzing must not save the map");
         let analyses =
             ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone()).commit();
-        let (_, written) = write(analyzed, analyses, &NoProgress).unwrap();
+        let (_, written) = write(analyzed, analyses, &[], &NoProgress).unwrap();
         let text = std::fs::read_to_string(&written.report).unwrap();
         let saved = map.exists();
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1535,11 +1737,264 @@ mod tests {
         assert!(!recovery_ready("keys.nemomap", true, "", ""));
     }
 
+    const LIST_TEXT: &str = "# invented\norganization: Proyecto Zafiro\nkeep: Camino Real\n";
+
+    /// A folder with one document and, inside it, a terms list.
+    fn terms_input(name: &str, list: &str) -> (PathBuf, PathBuf) {
+        let dir = scratch(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        std::fs::write(
+            dir.join("a.txt"),
+            "Ana Zorbaldo works at Proyecto Zafiro, Camino Real 5.\n",
+        )
+        .unwrap();
+        let terms = dir.join("terms.txt");
+        std::fs::write(&terms, list).unwrap();
+        (dir, terms)
+    }
+
+    fn terms_request(dir: &Path, terms: &Path) -> AnalyzeRequest {
+        AnalyzeRequest {
+            inputs: vec![dir.to_path_buf()],
+            terms: Some(terms.to_path_buf()),
+            ..request()
+        }
+    }
+
+    #[test]
+    fn a_terms_list_is_applied_to_the_analyses_and_is_not_processed_as_a_document() {
+        let (dir, terms) = terms_input("terms-run", LIST_TEXT);
+        let analyzed = analyze(
+            terms_request(&dir, &terms),
+            &CancellationToken::new(),
+            &NoProgress,
+        )
+        .unwrap();
+        assert!(analyzed.plan.files.iter().all(|f| f.input != terms));
+        let review = review_of(&analyzed);
+        let rows: Vec<_> = review
+            .groups(&View {
+                tab: Tab::Replaced,
+                category: None,
+                search: "Zafiro",
+            })
+            .into_iter()
+            .flat_map(|g| g.rows)
+            .collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].origin, crate::review::Origin::Terms);
+    }
+
+    #[test]
+    fn a_terms_list_with_an_error_stops_the_analysis_naming_the_line_and_never_the_value() {
+        let (dir, terms) = terms_input(
+            "terms-bad",
+            "organization: Proyecto Zafiro\nProyecto Zafiro\n",
+        );
+        let err = analyze(
+            terms_request(&dir, &terms),
+            &CancellationToken::new(),
+            &NoProgress,
+        )
+        .err()
+        .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(err.detail.contains("line 2"), "{err:?}");
+        assert!(!err.detail.contains("Zafiro"), "{err:?}");
+    }
+
+    #[test]
+    fn the_terms_list_cannot_be_one_of_the_documents() {
+        let (dir, terms) = terms_input("terms-input", LIST_TEXT);
+        let mut request = terms_request(&dir, &terms);
+        request.inputs = vec![dir.join("a.txt"), terms.clone()];
+        let err = analyze(request, &CancellationToken::new(), &NoProgress)
+            .err()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(err.code, code::TERMS_CLASHES);
+    }
+
+    #[test]
+    fn a_list_that_does_not_exist_yet_is_empty_and_analyzing_does_not_create_it() {
+        let (dir, _) = terms_input("terms-new", LIST_TEXT);
+        let new = dir.join("new-terms.txt");
+        let analyzed = analyze(
+            terms_request(&dir, &new),
+            &CancellationToken::new(),
+            &NoProgress,
+        )
+        .unwrap();
+        let created = new.exists();
+        let values = review_of(&analyzed).values().len();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!created);
+        assert!(values > 0);
+    }
+
+    #[test]
+    fn the_terms_list_cannot_be_inside_the_chosen_output() {
+        let (dir, _) = terms_input("terms-inside", LIST_TEXT);
+        // A list in a new folder that the output would contain.
+        let output = scratch("terms-inside-out");
+        let analyzed = analyze(
+            terms_request(&dir, &output.join("terms.txt")),
+            &CancellationToken::new(),
+            &NoProgress,
+        )
+        .unwrap();
+        let err = save_plan(&analyzed, &output).err().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(err.code, code::TERMS_INSIDE_OUTPUT);
+    }
+
+    #[test]
+    fn the_list_in_the_input_folder_is_left_out_of_the_final_plan_too() {
+        let (dir, terms) = terms_input("terms-final", LIST_TEXT);
+        let output = scratch("terms-final-out");
+        let analyzed = analyze(
+            terms_request(&dir, &terms),
+            &CancellationToken::new(),
+            &NoProgress,
+        )
+        .unwrap();
+        let chosen = save_plan(&analyzed, &output).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(chosen.files.iter().all(|f| f.input != terms));
+    }
+
+    #[test]
+    fn additions_are_written_when_saving_after_the_outputs_and_the_report_counts_the_list() {
+        let (dir, terms) = terms_input("terms-save", LIST_TEXT);
+        let output = scratch("terms-save-out");
+        let analyzed = analyzed_for(terms_request(&dir, &terms), &output);
+        let analyses = review_of(&analyzed).commit();
+        let additions = [
+            TermEntry {
+                category: Some(nemo_core::Category::Person),
+                value: "Ana Zorbaldo".to_owned(),
+            },
+            TermEntry {
+                category: None,
+                value: "Other Place".to_owned(),
+            },
+        ];
+        let (report, written) = write(analyzed, analyses, &additions, &NoProgress).unwrap();
+        let saved = std::fs::read_to_string(&terms).unwrap();
+        let text = std::fs::read_to_string(&written.report).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&output).unwrap();
+        assert_eq!(
+            saved,
+            format!("{LIST_TEXT}person: Ana Zorbaldo\nkeep: Other Place\n")
+        );
+        assert_eq!(report.terms.map(|t| t.replaced), Some(1));
+        assert!(text.contains("Terms list: used"), "{text}");
+        assert!(
+            !text.contains("Zafiro") && !text.contains("Zorbaldo"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_new_list_is_created_only_when_saving_with_additions() {
+        let (dir, _) = terms_input("terms-create", LIST_TEXT);
+        let list = dir.join("mine.txt");
+        let output = scratch("terms-create-out");
+        let analyzed = analyzed_for(terms_request(&dir, &list), &output);
+        assert!(!list.exists(), "choosing a list must not create it");
+        let analyses = review_of(&analyzed).commit();
+        let additions = [TermEntry {
+            category: None,
+            value: "Camino Real".to_owned(),
+        }];
+        write(analyzed, analyses, &additions, &NoProgress).unwrap();
+        let saved = std::fs::read_to_string(&list).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&output).unwrap();
+        assert_eq!(saved, "keep: Camino Real\n");
+    }
+
+    #[test]
+    fn without_additions_the_list_is_not_touched() {
+        let (dir, terms) = terms_input("terms-untouched", LIST_TEXT);
+        let output = scratch("terms-untouched-out");
+        let analyzed = analyzed_for(terms_request(&dir, &terms), &output);
+        let analyses = review_of(&analyzed).commit();
+        write(analyzed, analyses, &[], &NoProgress).unwrap();
+        let after = std::fs::read_to_string(&terms).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&output).unwrap();
+        assert_eq!(after, LIST_TEXT);
+    }
+
+    #[test]
+    fn a_value_is_remembered_once_and_the_last_choice_wins() {
+        let mut additions = Vec::new();
+        let entry = |category, value: &str| TermEntry {
+            category,
+            value: value.to_owned(),
+        };
+        remember(&mut additions, entry(None, "Camino Real"));
+        remember(&mut additions, entry(None, "  camino   real "));
+        assert_eq!(additions.len(), 1);
+        remember(
+            &mut additions,
+            entry(Some(nemo_core::Category::Location), "Camino Real"),
+        );
+        assert_eq!(additions.len(), 1);
+        assert_eq!(additions[0].category, Some(nemo_core::Category::Location));
+        remember(&mut additions, entry(None, "Other"));
+        assert_eq!(additions.len(), 2);
+    }
+
+    #[test]
+    fn the_save_summary_counts_the_terms_that_will_be_added() {
+        let (dir, terms) = terms_input("terms-summary", LIST_TEXT);
+        let analyzed = analyze(
+            terms_request(&dir, &terms),
+            &CancellationToken::new(),
+            &NoProgress,
+        )
+        .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let review = review_of(&analyzed);
+        let entry = TermEntry {
+            category: None,
+            value: "Camino Real".to_owned(),
+        };
+        assert_eq!(save_summary(&review, &analyzed, &[]).terms_added, 0);
+        assert_eq!(
+            save_summary(&review, &analyzed, std::slice::from_ref(&entry)).terms_added,
+            1
+        );
+    }
+
+    #[test]
+    fn the_terms_row_reports_a_missing_file_as_new_and_a_bad_one_with_its_line() {
+        let (dir, terms) = terms_input("terms-row", LIST_TEXT);
+        assert_eq!(
+            check_terms_file(&display(&dir.join("none.txt"))),
+            (false, None)
+        );
+        assert_eq!(check_terms_file(&display(&terms)), (true, None));
+        assert_eq!(check_terms_file(""), (false, None));
+        std::fs::write(&terms, "keep Camino Real\n").unwrap();
+        let (exists, problem) = check_terms_file(&display(&terms));
+        std::fs::remove_dir_all(&dir).unwrap();
+        let detail = problem.unwrap().detail;
+        assert!(exists);
+        assert!(detail.contains("line 1"), "{detail}");
+        assert!(!detail.contains("Camino"), "{detail}");
+    }
+
     #[test]
     fn the_save_summary_counts_copies_values_and_what_is_left_out() {
         let analyzed = analyze(request(), &CancellationToken::new(), &NoProgress).unwrap();
         let review = ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone());
-        let summary = save_summary(&review, &analyzed);
+        let summary = save_summary(&review, &analyzed, &[]);
         assert_eq!(summary.copies, review.file_count());
         assert!(summary.values > 0);
         assert_eq!(

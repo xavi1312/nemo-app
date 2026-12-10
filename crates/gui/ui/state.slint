@@ -30,6 +30,9 @@ export struct ValueRow {
     reason: string,
     // 0 uncertain (Low), 1 Medium, 2 High.
     level: int,
+    // What the terms list did: 0 nothing, 1 found because of a term to
+    // protect, 2 detected but inside a term to keep.
+    origin: int,
     replaced: bool,
     selected: bool,
 }
@@ -108,6 +111,11 @@ export global AppState {
         : error-code == 12 ? @tr("The model for names, organizations and places is damaged. Install it again under Models, or switch it off there.")
         : error-code == 13 ? @tr("Choose where to save the copies.")
         : error-code == 14 ? @tr("The documents are not the same as when they were analyzed. Go back and analyze again.")
+        : error-code == 15 ? @tr("The terms list cannot be inside the output folder: everything there may end up shared.")
+        : error-code == 16 ? @tr("The terms list cannot be one of the documents, an output, the report or the recovery file.")
+        : error-code == 17 ? @tr("The terms list cannot be read. Check that the file exists and that you can open it.")
+        : error-code == 18 ? @tr("The terms list is not a UTF-8 text file.")
+        : error-code == 19 ? @tr("The documents were written, but the terms list could not be updated. Check that you can write in its folder.")
         : error
     }
 
@@ -144,6 +152,15 @@ export global AppState {
     // Asked only when the recovery file does not exist yet.
     in-out property <string> map-password-repeat;
     in property <bool> map-exists;
+    // The optional terms list: a file to choose or a new one, kept when the
+    // wizard starts over, never saved in the preferences. The error is
+    // worded by problem-text(), with its line when the file has an error.
+    in-out property <string> terms-path;
+    in property <bool> terms-exists;
+    in property <string> terms-error;
+    in property <int> terms-error-code;
+    out property <bool> terms-chosen: terms-path != "";
+    callback choose-terms();
     // NER: 0 installed, 1 not installed, 2 not available on this platform,
     // 3 damaged or incompatible.
     in property <int> ner-state;
@@ -246,6 +263,8 @@ export global AppState {
     in property <[int]> add-matches;
     in property <[string]> add-codes;
     in property <string> add-code;
+    // «Also add to my terms list» in the manual add (only with a list).
+    in-out property <bool> add-to-terms;
     // Whether each of add-matches is one of the suggested categories.
     in property <[bool]> add-suggested;
 
@@ -266,6 +285,9 @@ export global AppState {
     callback selection-changed(int, int);
     callback prepare-add(int);
     callback confirm-add();
+    // «Always leave as is»: leave the value (by id) as it is and add it to
+    // the terms list to keep, when saving.
+    callback keep-always(int);
     callback cancel-add();
     callback back();
     callback apply();
@@ -277,6 +299,8 @@ export global AppState {
     // Copies that will be written and distinct values that will be replaced.
     in property <int> save-copies;
     in property <int> save-values;
+    // Terms that will be added to the terms list when saving.
+    in property <int> save-terms-added;
     // Worth a look first. kind: 0 uncertain values left, 1 health data,
     // 2 scanned PDFs not written, 3 files not written.
     in property <[Notice]> save-notices;
