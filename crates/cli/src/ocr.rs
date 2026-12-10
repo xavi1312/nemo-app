@@ -55,6 +55,7 @@ mod tests {
             version: "0",
             files,
             distinct: Default::default(),
+            terms: None,
         }
     }
 

@@ -1355,6 +1355,7 @@ mod tests {
         nemo_core::run(
             &plan,
             &detector,
+            None,
             &mut TokenMap::new(),
             &nemo_core::extract_file,
             &CancellationToken::new(),

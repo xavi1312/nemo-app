@@ -72,7 +72,9 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     let extractor = |path: &Path, cancel: &CancellationToken, progress: &dyn ProgressSink| {
         worker::extract(path, cancel, progress, ocr_runtime.as_ref())
     };
-    let result = run_plan(&plan, &detector, &mut map, &extractor, &cancel, &progress);
+    let result = run_plan(
+        &plan, &detector, None, &mut map, &extractor, &cancel, &progress,
+    );
     progress.finish();
     // Saved even when cancelled: the outputs already written use its tokens.
     if let Some(target) = &target {
