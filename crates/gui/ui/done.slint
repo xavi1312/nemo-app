@@ -1,0 +1,223 @@
+// Done: what was saved, what to do next and the files table.
+
+import { Theme, NemoButton, Card, Pill, Icon, VCenter, Page, Footer, ErrorBanner } from "theme.slint";
+import { AppState } from "state.slint";
+
+// A next step, drawn as a card that can be clicked.
+component NextStep inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in property <string> shape;
+    in property <color> tint;
+    in property <color> tint-bg;
+    callback clicked();
+    background: touch.has-hover ? Theme.background : Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 14px;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.hint;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 16px;
+        padding-bottom: 16px;
+        spacing: 14px;
+        VCenter {
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 10px;
+                background: root.tint-bg;
+                Icon { shape: root.shape; tint: root.tint; size: 18px; }
+            }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.title; font-size: 14px; font-weight: 600; wrap: word-wrap; }
+            Text { text: root.hint; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component HeadCell inherits Text {
+    font-size: 13px;
+    font-weight: 600;
+    color: Theme.muted;
+    vertical-alignment: center;
+}
+
+export component DoneScreen inherits Rectangle {
+    background: Theme.background;
+    // The files table shows the first rows until «Show all».
+    property <bool> show-all;
+    property <int> shown: root.show-all || AppState.files.length <= 5 ? AppState.files.length : 5;
+
+    VerticalLayout {
+        Page {
+            vertical-stretch: 1;
+            column: 800px;
+            top: 36px;
+            spacing: 20px;
+
+            Card {
+                border-radius: 16px;
+                HorizontalLayout {
+                    padding: 24px;
+                    spacing: 20px;
+                    VCenter {
+                        Rectangle {
+                            width: 56px;
+                            height: 56px;
+                            border-radius: 28px;
+                            background: Theme.accent-soft;
+                            Icon { shape: "M5 12l5 5 9-10"; tint: Theme.accent; size: 28px; line: 2.5px; }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 4px;
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: AppState.cancelled ? @tr("Cancelled: the remaining files were not written.")
+                                : @tr("{n} protected copy saved" | "{n} protected copies saved" % AppState.processed);
+                            font-size: 24px;
+                            font-weight: 700;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: AppState.output-shown + " · " + @tr("detected values cleared from memory");
+                            font-size: 14px;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                    }
+                    VCenter { NemoButton { text: @tr("Open report"); clicked => { AppState.open-report(); } } }
+                    VCenter { NemoButton { text: @tr("Open folder"); primary: true; clicked => { AppState.open-output(); } } }
+                }
+            }
+
+            // For example, the report or the folder cannot be opened.
+            ErrorBanner { message: AppState.error != "" ? AppState.problem-text(AppState.error-code, AppState.error) : ""; }
+
+            HorizontalLayout {
+                spacing: 16px;
+                NextStep {
+                    horizontal-stretch: 1;
+                    title: @tr("When the AI answers, put the names back");
+                    hint: @tr("Recover original data with your recovery file");
+                    shape: "M3 12a9 9 0 1 0 3-6.7L3 8 M3 3v5h5";
+                    tint: Theme.cat-person;
+                    tint-bg: Theme.cat-person-bg;
+                    clicked => {
+                        // The recovery file just used is the one to open.
+                        if AppState.pseudonymize && AppState.map-path != "" { AppState.revert-map-path = AppState.map-path; }
+                        AppState.screen = 1;
+                    }
+                }
+                NextStep {
+                    horizontal-stretch: 1;
+                    title: @tr("Protect more documents");
+                    hint: @tr("Use the same recovery file to keep the same codes");
+                    shape: "M12 5v14M5 12h14";
+                    tint: Theme.accent;
+                    tint-bg: Theme.accent-soft;
+                    clicked => { AppState.new-run(); }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    Text { text: @tr("Files"); font-size: 15px; font-weight: 600; horizontal-stretch: 1; }
+                    if AppState.files.length > 5: HorizontalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: root.show-all ? @tr("Showing all {}", AppState.files.length) : @tr("Showing {} of {}", root.shown, AppState.files.length);
+                            font-size: 13px;
+                            color: Theme.muted;
+                            vertical-alignment: center;
+                        }
+                        NemoButton {
+                            text: root.show-all ? @tr("Show fewer") : @tr("Show all");
+                            quiet: true;
+                            control-height: 24px;
+                            font-size: 13px;
+                            clicked => { root.show-all = !root.show-all; }
+                        }
+                    }
+                }
+                Card {
+                    border-radius: 14px;
+                    VerticalLayout {
+                        HorizontalLayout {
+                            padding: 10px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 12px;
+                            HeadCell { text: @tr("Document"); horizontal-stretch: 38; preferred-width: 0px; min-width: 0px; }
+                            HeadCell { text: @tr("Saved as"); horizontal-stretch: 32; preferred-width: 0px; min-width: 0px; }
+                            HeadCell { text: @tr("Status"); horizontal-stretch: 16; preferred-width: 0px; min-width: 0px; }
+                            HeadCell { text: @tr("Replaced"); horizontal-stretch: 14; preferred-width: 0px; min-width: 0px; horizontal-alignment: right; }
+                        }
+                        for file[index] in AppState.files: VerticalLayout {
+                            if index < root.shown: VerticalLayout {
+                                Rectangle { height: 1px; background: index == 0 ? Theme.border : Theme.divider; }
+                                HorizontalLayout {
+                                    padding: 10px;
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    spacing: 12px;
+                                    Text { text: file.input; horizontal-stretch: 38; preferred-width: 0px; min-width: 0px; font-size: 13px; font-weight: 500; overflow: elide; vertical-alignment: center; }
+                                    Text { text: file.output != "" ? file.output : "—"; horizontal-stretch: 32; preferred-width: 0px; min-width: 0px; font-size: 13px; color: Theme.muted; overflow: elide; vertical-alignment: center; }
+                                    HorizontalLayout {
+                                        horizontal-stretch: 16; preferred-width: 0px; min-width: 0px;
+                                        alignment: start;
+                                        VCenter {
+                                            Pill {
+                                                kind: file.status == 0 && file.replaced > 0 ? 0
+                                                    : file.status == 1 ? 0
+                                                    : file.status == 4 ? 3
+                                                    : file.status == 3 ? 2 : 1;
+                                                text: file.status == 0 && file.replaced > 0 ? @tr("Saved")
+                                                    : file.status == 0 ? @tr("Nothing found")
+                                                    : file.status == 1 ? @tr("Saved, renamed")
+                                                    : file.status == 2 ? @tr("Needs OCR")
+                                                    : file.status == 3 ? @tr("Skipped") : @tr("Failed");
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        text: file.status <= 1 ? file.replaced : "—";
+                                        horizontal-stretch: 14; preferred-width: 0px; min-width: 0px;
+                                        horizontal-alignment: right;
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Footer {
+            height: 60px;
+            HorizontalLayout {
+                alignment: center;
+                Text {
+                    text: @tr("Nemo reduces the risk but does not guarantee anonymization. Review the documents before sharing them.");
+                    font-size: 12px;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

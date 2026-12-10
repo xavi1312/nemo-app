@@ -114,11 +114,22 @@ fn install_with(window: &AppWindow, session: Shared) {
         drop(session);
         refresh_inputs(&ui, s);
     });
-    on!(on_choose_output, |ui, s| {
+    on!(on_choose_output, |ui, _s| {
         if let Some(path) = rfd::FileDialog::new().pick_folder() {
-            ui.global::<AppState>()
-                .set_output_path(display(&path).into());
-            refresh_options(&ui, s);
+            let state = ui.global::<AppState>();
+            state.set_output_path(display(&path).into());
+            output_changed(&state);
+        }
+    });
+    on!(on_output_changed, |ui, _s| {
+        output_changed(&ui.global::<AppState>());
+    });
+    on!(on_goto_step, |ui, s, step| {
+        let state = ui.global::<AppState>();
+        clear_problem(&state);
+        state.set_step(step);
+        if step == 3 {
+            refresh_save(&ui, s);
         }
     });
     on!(on_choose_map, |ui, s| {
@@ -204,6 +215,7 @@ fn install_with(window: &AppWindow, session: Shared) {
         reset_manual(&ui, s);
         refresh_review(&ui, s);
     });
+    // Back from the review to «How to protect»: the analysis is dropped.
     on!(on_back, |ui, s| {
         let mut session = lock(s);
         session.review = None;
@@ -212,7 +224,7 @@ fn install_with(window: &AppWindow, session: Shared) {
         reset_manual(&ui, s);
         let state = ui.global::<AppState>();
         clear_problem(&state);
-        state.set_step(0);
+        state.set_step(1);
     });
     on!(on_apply, |ui, s| {
         start_apply(&ui, s);
@@ -234,7 +246,12 @@ fn install_with(window: &AppWindow, session: Shared) {
     on!(on_new_run, |ui, s| {
         *lock(s) = Session::default();
         let state = ui.global::<AppState>();
+        // The recovery file path stays, so the same codes are kept; the
+        // output belongs to one run.
         state.set_map_password(SharedString::new());
+        state.set_map_password_repeat(SharedString::new());
+        state.set_output_path(SharedString::new());
+        output_changed(&state);
         clear_problem(&state);
         state.set_step(0);
         refresh_inputs(&ui, s);
@@ -311,7 +328,7 @@ fn with_review(session: &Shared, f: impl FnOnce(&mut ReviewState)) {
     }
 }
 
-/// Files and folders dropped on the window are added as inputs of the tab
+/// Files and folders dropped on the window are added as inputs of the screen
 /// shown: the wizard's first step, or the texts to restore.
 fn install_drop(window: &AppWindow, session: &Shared, revert: &crate::revert::SharedRevert) {
     use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
@@ -323,11 +340,11 @@ fn install_drop(window: &AppWindow, session: &Shared, revert: &crate::revert::Sh
             && let Some(ui) = weak.upgrade()
         {
             let state = ui.global::<AppState>();
-            if state.get_tab() == 1 {
-                if !state.get_revert_busy() {
+            if state.get_screen() == 1 {
+                if !state.get_revert_busy() && !state.get_revert_done() {
                     crate::revert::add_inputs(&ui, &revert, vec![path.clone()]);
                 }
-            } else if state.get_step() == 0 && !state.get_busy() {
+            } else if state.get_screen() == 0 && state.get_step() == 0 && !state.get_busy() {
                 add_inputs(&ui, &session, vec![path.clone()]);
             }
         }
@@ -441,13 +458,52 @@ fn supported(files: &[PathBuf]) -> Vec<PathBuf> {
 fn refresh_options(ui: &AppWindow, session: &Shared) {
     let state = ui.global::<AppState>();
     let map = state.get_map_path();
-    state.set_map_exists(!map.is_empty() && Path::new(map.as_str()).exists());
+    let exists = !map.is_empty() && Path::new(map.as_str()).exists();
+    state.set_map_exists(exists);
     let ready = !lock(session).inputs.is_empty()
-        && !state.get_output_path().trim().is_empty()
         && (!state.get_pseudonymize()
-            || (!map.trim().is_empty() && !state.get_map_password().is_empty()));
+            || recovery_ready(
+                map.as_str(),
+                exists,
+                state.get_map_password().as_str(),
+                state.get_map_password_repeat().as_str(),
+            ));
     state.set_can_analyze(ready);
     clear_problem(&state);
+}
+
+/// Whether the recovery file settings allow analysing: a path and a password,
+/// typed twice when the file does not exist yet. The output is not needed
+/// until the copies are saved.
+fn recovery_ready(map: &str, exists: bool, password: &str, repeat: &str) -> bool {
+    !map.trim().is_empty() && !password.is_empty() && (exists || password == repeat)
+}
+
+/// What the Save screen says about the typed output; see `AppState.output-hint`.
+fn output_hint(output: &str) -> i32 {
+    let output = output.trim();
+    if output.is_empty() {
+        return 0;
+    }
+    let path = Path::new(output);
+    let markdown = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+        && !path.is_dir();
+    if markdown {
+        return if path.exists() { 4 } else { 3 };
+    }
+    if path.is_dir() {
+        let empty = std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none());
+        return if empty { 2 } else { 4 };
+    }
+    if path.exists() { 4 } else { 1 }
+}
+
+/// The output changed (typed or chosen): word the hint and drop the old problem.
+fn output_changed(state: &AppState<'_>) {
+    state.set_output_hint(output_hint(state.get_output_path().as_str()));
+    clear_problem(state);
 }
 
 /// Forwards progress to the UI: relative paths and counts only.
@@ -469,7 +525,6 @@ impl ProgressSink for UiProgress {
 
 struct AnalyzeRequest {
     inputs: Vec<PathBuf>,
-    output: PathBuf,
     map: Option<(PathBuf, SecretString)>,
     use_ner: bool,
     use_ocr: bool,
@@ -481,7 +536,6 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
     let mut guard = lock(session);
     let request = AnalyzeRequest {
         inputs: guard.inputs.clone(),
-        output: PathBuf::from(state.get_output_path().trim()),
         map: state.get_pseudonymize().then(|| {
             (
                 PathBuf::from(state.get_map_path().trim()),
@@ -521,7 +575,7 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
                     state.set_search(SharedString::new());
                     reset_manual(&ui, &session);
                     refresh_review(&ui, &session);
-                    state.set_step(1);
+                    state.set_step(2);
                 }
                 Err(problem) => show_problem(&state, &problem),
             }
@@ -538,7 +592,7 @@ fn analyze(
 ) -> Result<Analyzed, Problem> {
     let base = platform::common_base(&request.inputs)
         .ok_or_else(|| Problem::from("the inputs have no common folder"))?;
-    let plan = plan(&request.inputs, &request.output, &base, false).map_err(plan_message)?;
+    let plan = provisional_plan(&request.inputs, &base)?;
     let mut detector = Detector::new().map_err(|e| e.to_string())?;
     // A damaged OCR model stops here, never falling back in silence.
     let (ocr, ocr_runtime) = nemo_host::attach_ocr(!request.use_ocr, &plan).map_err(
@@ -586,6 +640,66 @@ fn analyze(
         ner,
         ocr,
     })
+}
+
+/// Counter that keeps provisional output names unique within the process.
+static PROVISIONAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Plans the run with a provisional output: the user chooses the real one
+/// when saving. The path does not exist and nothing is ever written there; it
+/// only has to be outside every input, so it lives in the temporary folder or,
+/// when an input contains that, next to the common base.
+fn provisional_plan(inputs: &[PathBuf], base: &Path) -> Result<Plan, Problem> {
+    let name = format!(
+        "nemo-provisional-{}-{}",
+        std::process::id(),
+        PROVISIONAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    let mut places = vec![std::env::temp_dir()];
+    places.extend(base.parent().map(Path::to_path_buf));
+    let mut nested = None;
+    for place in places {
+        match plan(inputs, &place.join(&name), base, false) {
+            Ok(plan) => return Ok(plan),
+            Err(err @ PlanError::Nested { .. }) => nested = Some(err),
+            Err(other) => return Err(plan_message(other).into()),
+        }
+    }
+    Err(nested.map_or_else(
+        || Problem::from("the documents cannot be analyzed from here"),
+        |err| Problem::from(plan_message(err)),
+    ))
+}
+
+/// Plans the run again with the output chosen at Save and checks it still
+/// fits what was analyzed: the same files in the same order (the analyses are
+/// matched to them), and a recovery file outside the output. Nothing is taken
+/// out of the session here, so a refusal leaves the review as it was.
+fn save_plan(analyzed: &Analyzed, output: &Path) -> Result<Plan, Problem> {
+    if output.as_os_str().is_empty() {
+        return Err(Problem::new(
+            code::OUTPUT_REQUIRED,
+            "choose where to save the copies",
+        ));
+    }
+    let chosen = plan(&analyzed.inputs, output, &analyzed.base, false)
+        .map_err(|err| Problem::from(plan_message(err)))?;
+    let same = chosen.files.len() == analyzed.plan.files.len()
+        && chosen
+            .files
+            .iter()
+            .zip(&analyzed.plan.files)
+            .all(|(a, b)| a.input == b.input && a.relative_input == b.relative_input);
+    if !same {
+        return Err(Problem::new(
+            code::INPUTS_CHANGED,
+            "the documents changed since they were analyzed: analyze again",
+        ));
+    }
+    if let Some(target) = &analyzed.map_target {
+        nemo_host::check_map_location(&target.path, &chosen).map_err(|e| Problem::from(&e))?;
+    }
+    Ok(chosen)
 }
 
 fn plan_message(err: PlanError) -> String {
@@ -744,14 +858,108 @@ fn confirm_manual(ui: &AppWindow, session: &Shared) {
     }
 }
 
+/// Fills the Save screen from the review: how many copies and values, and
+/// what is worth a look. Only counts, never values.
+fn refresh_save(ui: &AppWindow, session: &Shared) {
+    let state = ui.global::<AppState>();
+    output_hint_refresh(&state);
+    let guard = lock(session);
+    let (Some(review), Some(analyzed)) = (guard.review.as_ref(), guard.analyzed.as_ref()) else {
+        return;
+    };
+    let summary = save_summary(review, analyzed);
+    drop(guard);
+    state.set_save_copies(count(summary.copies));
+    state.set_save_values(count(summary.values));
+    state.set_save_notices(model(
+        summary
+            .notices
+            .into_iter()
+            .map(|(kind, n)| Notice {
+                kind,
+                count: count(n),
+            })
+            .collect(),
+    ));
+}
+
+fn output_hint_refresh(state: &AppState<'_>) {
+    state.set_output_hint(output_hint(state.get_output_path().as_str()));
+}
+
+/// What saving will do, from the decisions taken in the review.
+#[derive(Debug, PartialEq, Eq)]
+struct SaveSummary {
+    /// Documents that will be written.
+    copies: usize,
+    /// Distinct values that will be replaced.
+    values: usize,
+    /// `(kind, count)` as `AppState.save-notices`: 0 uncertain values left,
+    /// 1 files with health data, 2 scanned PDFs not written, 3 files
+    /// skipped or failed.
+    notices: Vec<(i32, usize)>,
+}
+
+fn save_summary(review: &ReviewState, analyzed: &Analyzed) -> SaveSummary {
+    let replaced: Vec<usize> = (0..review.values().len())
+        .filter(|&i| review.is_replaced(i))
+        .collect();
+    let health_files: BTreeSet<usize> = replaced
+        .iter()
+        .filter_map(|&i| review.values().get(i))
+        .filter(|value| value.category == nemo_core::Category::Health)
+        .flat_map(|value| value.occurrences.iter().map(|o| o.analysis))
+        .collect();
+    let (mut needs_ocr, mut not_written) = (0, 0);
+    for file in &analyzed.files {
+        match file.outcome {
+            nemo_core::Analyzed::NeedsOcr { .. } => needs_ocr += 1,
+            nemo_core::Analyzed::Skipped { .. } | nemo_core::Analyzed::Failed { .. } => {
+                not_written += 1;
+            }
+            nemo_core::Analyzed::Ready { .. } => {}
+        }
+    }
+    let notices = [
+        (0, review.pending()),
+        (1, health_files.len()),
+        (2, needs_ocr),
+        (3, not_written),
+    ]
+    .into_iter()
+    .filter(|(_, n)| *n > 0)
+    .collect();
+    SaveSummary {
+        copies: review.file_count(),
+        values: replaced.len(),
+        notices,
+    }
+}
+
+/// Saves the copies in the output chosen on the Save screen. The choice is
+/// validated first, with the review untouched: a refusal is shown on the
+/// Save screen and the user can go back or choose another output.
 fn start_apply(ui: &AppWindow, session: &Shared) {
+    let state = ui.global::<AppState>();
+    let output = PathBuf::from(state.get_output_path().trim());
     let mut guard = lock(session);
-    let (Some(review), Some(analyzed)) = (guard.review.take(), guard.analyzed.take()) else {
+    let Some(chosen) = guard.analyzed.as_ref().map(|a| save_plan(a, &output)) else {
+        return;
+    };
+    let chosen = match chosen {
+        Ok(chosen) => chosen,
+        Err(problem) => {
+            drop(guard);
+            show_problem(&state, &problem);
+            return;
+        }
+    };
+    let (Some(review), Some(mut analyzed)) = (guard.review.take(), guard.analyzed.take()) else {
         return;
     };
     drop(guard);
+    analyzed.plan = chosen;
     reset_manual(ui, session);
-    let state = ui.global::<AppState>();
     clear_problem(&state);
     state.set_busy(true);
     // The review leaves memory here: only the analyses with the decisions
@@ -769,7 +977,8 @@ fn start_apply(ui: &AppWindow, session: &Shared) {
                     show_result(&ui, &report, &written);
                     lock(&session).written = Some(written);
                     state.set_map_password(SharedString::new());
-                    state.set_step(2);
+                    state.set_map_password_repeat(SharedString::new());
+                    state.set_step(4);
                 }
                 Err(problem) => {
                     show_problem(&state, &problem);
@@ -950,14 +1159,20 @@ mod tests {
         dir
     }
 
-    fn request(output: &Path) -> AnalyzeRequest {
+    fn request() -> AnalyzeRequest {
         AnalyzeRequest {
             inputs: vec![fixtures()],
-            output: output.to_path_buf(),
             map: None,
             use_ner: false,
             use_ocr: false,
         }
+    }
+
+    /// Analyzes and chooses `output` as the Save screen does.
+    fn analyzed_for(request: AnalyzeRequest, output: &Path) -> Analyzed {
+        let mut analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
+        analyzed.plan = save_plan(&analyzed, output).unwrap();
+        analyzed
     }
 
     #[test]
@@ -965,9 +1180,9 @@ mod tests {
         let output = scratch("ocr-off");
         let image =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/ocr/report.jpg");
-        let mut request = request(&output);
+        let mut request = request();
         request.inputs = vec![image];
-        let analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
+        let analyzed = analyzed_for(request, &output);
         assert_eq!(analyzed.ocr, OcrState::Disabled);
         let analyses =
             ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone()).commit();
@@ -982,10 +1197,17 @@ mod tests {
     }
 
     #[test]
-    fn analyzing_writes_nothing_and_applying_writes_outputs_and_report() {
+    fn analyzing_needs_no_output_and_writes_nothing_and_saving_writes_outputs_and_report() {
         let output = scratch("flow");
-        let analyzed = analyze(request(&output), &CancellationToken::new(), &NoProgress).unwrap();
-        assert!(!output.exists(), "analyzing must not write");
+        let analyzed = analyze(request(), &CancellationToken::new(), &NoProgress).unwrap();
+        // The provisional output is only a name: nothing exists there.
+        let provisional = analyzed.plan.output_dir.clone().unwrap();
+        assert!(!provisional.exists(), "analyzing must not write");
+        assert!(!analyzed.plan.report_path.exists());
+        assert!(!output.exists());
+        let mut analyzed = analyzed;
+        analyzed.plan = save_plan(&analyzed, &output).unwrap();
+        assert!(!output.exists(), "choosing the output must not write");
         let review = ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone());
         assert!(!review.values().is_empty());
         let analyses = review.commit();
@@ -1003,7 +1225,7 @@ mod tests {
     fn the_same_output_as_the_cli_without_review() {
         let output = scratch("same");
         let reference = scratch("same-ref");
-        let analyzed = analyze(request(&output), &CancellationToken::new(), &NoProgress).unwrap();
+        let analyzed = analyzed_for(request(), &output);
         let analyses = ReviewState::new(ready_analyses(&analyzed.files), TokenMap::new()).commit();
         write(analyzed, analyses, &NoProgress).unwrap();
 
@@ -1040,9 +1262,9 @@ mod tests {
         let output = dir.join("out");
         let map = dir.join("names.nemomap");
         std::fs::create_dir_all(&dir).unwrap();
-        let mut request = request(&output);
+        let mut request = request();
         request.map = Some((map.clone(), SecretString::from("invented-pass".to_owned())));
-        let analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
+        let analyzed = analyzed_for(request, &output);
         assert!(!map.exists(), "analyzing must not save the map");
         let analyses =
             ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone()).commit();
@@ -1104,15 +1326,87 @@ mod tests {
     }
 
     #[test]
-    fn a_non_empty_output_is_refused_before_analyzing() {
+    fn a_non_empty_output_is_refused_at_save_and_the_analysis_stays_usable() {
         let output = scratch("busy");
         std::fs::create_dir_all(&output).unwrap();
         std::fs::write(output.join("other.txt"), "x").unwrap();
-        let err = analyze(request(&output), &CancellationToken::new(), &NoProgress)
-            .err()
-            .unwrap();
-        std::fs::remove_dir_all(&output).unwrap();
+        let analyzed = analyze(request(), &CancellationToken::new(), &NoProgress).unwrap();
+        let err = save_plan(&analyzed, &output).err().unwrap();
         assert!(err.detail.contains("empty or new folder"), "{err:?}");
+        assert_eq!(output_hint(&display(&output)), 4);
+        // The same analysis saves into a new folder afterwards.
+        let fresh = output.join("copies");
+        assert_eq!(output_hint(&display(&fresh)), 1);
+        let chosen = save_plan(&analyzed, &fresh).unwrap();
+        std::fs::remove_dir_all(&output).unwrap();
+        assert!(chosen.output_dir.is_some_and(|dir| dir.ends_with("copies")));
+    }
+
+    #[test]
+    fn saving_without_an_output_is_refused_with_its_own_code() {
+        let analyzed = analyze(request(), &CancellationToken::new(), &NoProgress).unwrap();
+        let err = save_plan(&analyzed, Path::new("")).err().unwrap();
+        assert_eq!(err.code, code::OUTPUT_REQUIRED);
+    }
+
+    #[test]
+    fn an_output_that_changes_the_files_is_refused() {
+        let output = scratch("changed");
+        let mut analyzed = analyze(request(), &CancellationToken::new(), &NoProgress).unwrap();
+        // A document that was not there when analyzing.
+        analyzed.plan.files.pop();
+        let err = save_plan(&analyzed, &output).err().unwrap();
+        assert_eq!(err.code, code::INPUTS_CHANGED);
+    }
+
+    #[test]
+    fn the_recovery_file_cannot_be_inside_the_chosen_output() {
+        let dir = scratch("map-inside");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Plans resolve symbolic links (macOS temp folders have one).
+        let dir = dir.canonicalize().unwrap();
+        let mut request = request();
+        request.map = Some((
+            dir.join("names.nemomap"),
+            SecretString::from("invented-pass".to_owned()),
+        ));
+        let mut analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
+        // A recovery file kept in a new folder that the output would contain.
+        let output = dir.join("out");
+        if let Some(target) = analyzed.map_target.as_mut() {
+            target.path = output.join("names.nemomap");
+        }
+        let inside = save_plan(&analyzed, &output).err().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(inside.code, code::RECOVERY_INSIDE_OUTPUT);
+    }
+
+    #[test]
+    fn the_recovery_file_needs_the_password_twice_only_when_it_is_new() {
+        assert!(recovery_ready(
+            "keys.nemomap",
+            false,
+            "invented",
+            "invented"
+        ));
+        assert!(!recovery_ready("keys.nemomap", false, "invented", ""));
+        assert!(!recovery_ready("keys.nemomap", false, "invented", "other"));
+        assert!(recovery_ready("keys.nemomap", true, "invented", ""));
+        assert!(!recovery_ready("", true, "invented", ""));
+        assert!(!recovery_ready("keys.nemomap", true, "", ""));
+    }
+
+    #[test]
+    fn the_save_summary_counts_copies_values_and_what_is_left_out() {
+        let analyzed = analyze(request(), &CancellationToken::new(), &NoProgress).unwrap();
+        let review = ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone());
+        let summary = save_summary(&review, &analyzed);
+        assert_eq!(summary.copies, review.file_count());
+        assert!(summary.values > 0);
+        assert_eq!(
+            summary.notices.iter().find(|(k, _)| *k == 0).map(|n| n.1),
+            Some(review.pending()).filter(|n| *n > 0)
+        );
     }
 }
 
@@ -1265,7 +1559,8 @@ mod ui_tests {
     }
 
     #[test]
-    fn a_value_selected_in_the_preview_is_added_by_hand() {
+    fn the_wizard_adds_a_value_by_hand_and_saves_to_the_output_chosen_at_the_end() {
+        // One test: the window can only be created once per process.
         let session = Shared::default();
         let ui = Ui::new(&session);
         let output = std::env::temp_dir().join(format!("nemo-gui-ui-{}", std::process::id()));
@@ -1273,14 +1568,23 @@ mod ui_tests {
         let fixtures =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/input/contrato.md");
         add_inputs(&ui.app, &session, vec![fixtures]);
-        ui.state().set_output_path(display(&output).into());
         ui.state().set_use_ner(false);
         ui.pump("counting", |ui| ui.state().get_file_count() >= 0);
         ui.state().invoke_options_changed();
+        // No output is needed to analyze.
+        assert!(ui.state().get_output_path().is_empty());
         assert!(ui.state().get_can_analyze());
 
+        ui.state().invoke_goto_step(1);
+        assert_eq!(ui.state().get_step(), 1);
+        // Models and Recover leave the wizard where it was.
+        ui.state().set_screen(2);
+        ui.pump("models", |_| true);
+        ui.state().set_screen(0);
+        assert_eq!(ui.state().get_step(), 1);
+
         ui.state().invoke_analyze();
-        ui.pump("analyzing", |ui| ui.state().get_step() == 1);
+        ui.pump("analyzing", |ui| ui.state().get_step() == 2);
         let before = ui.state().get_distinct_values();
 
         ui.state().set_select_mode(true);
@@ -1319,5 +1623,40 @@ mod ui_tests {
             selected.trim(),
             "the added value is selected"
         );
+
+        // Save: the first output is not empty, so it is refused on this
+        // screen and the review is still there.
+        std::fs::create_dir_all(&output).unwrap();
+        std::fs::write(output.join("other.txt"), "x").unwrap();
+        ui.state().invoke_goto_step(3);
+        assert_eq!(ui.state().get_step(), 3);
+        assert!(ui.state().get_save_copies() > 0);
+        ui.state().set_output_path(display(&output).into());
+        ui.state().invoke_output_changed();
+        assert_eq!(ui.state().get_output_hint(), 4);
+        ui.state().invoke_apply();
+        ui.pump("refusal", |_| true);
+        assert!(!ui.state().get_error().is_empty(), "no refusal shown");
+        assert_eq!(ui.state().get_step(), 3, "stays on the Save screen");
+        assert!(!ui.state().get_busy());
+        {
+            let guard = lock(&session);
+            assert!(guard.review.is_some() && guard.analyzed.is_some());
+        }
+        // Back to the review keeps the decisions; saving there works.
+        ui.state().invoke_goto_step(2);
+        assert!(ui.state().get_error().is_empty());
+        ui.state().invoke_goto_step(3);
+        let fresh = output.join("copies");
+        ui.state().set_output_path(display(&fresh).into());
+        ui.state().invoke_output_changed();
+        assert_eq!(ui.state().get_output_hint(), 1);
+        ui.state().invoke_apply();
+        ui.pump("saving", |ui| ui.state().get_step() == 4);
+        let report = fresh.join("report.md").is_file();
+        let copy = fresh.join("contrato.md").is_file();
+        let _ = std::fs::remove_dir_all(&output);
+        assert!(report && copy, "the copies and the report are written");
+        assert!(lock(&session).review.is_none(), "values leave memory");
     }
 }

@@ -1,47 +1,115 @@
-// Colors and shared building blocks of the reference design (option A).
+// Design tokens and shared building blocks of the v3 interface (direction C):
+// a warm neutral ground, one teal accent that only marks actions, and colour
+// only for data categories. The font is the system sans-serif; codes use the
+// monospace one.
+
+import { ProgressIndicator, ScrollView } from "std-widgets.slint";
+import { AppState } from "state.slint";
 
 export global Theme {
-    out property <color> background: #F6F7F9;
+    // Ground, surfaces and lines.
+    out property <color> background: #F6F6F3;
     out property <color> surface: #FFFFFF;
-    out property <color> border: #E3E6EB;
-    out property <color> border-strong: #C9D0DA;
-    out property <color> divider: #F0F2F5;
-    out property <color> text: #1B1F24;
-    out property <color> muted: #5B6470;
+    out property <color> border: #E2E2DC;
+    out property <color> border-strong: #CFD3D6;
+    out property <color> divider: #F0F0EC;
+    out property <color> track: #DADAD4;
+    out property <color> chip: #EEEEEA;
+    // Text.
+    out property <color> text: #17191C;
+    out property <color> text-soft: #3D434B;
+    out property <color> muted: #5A6069;
     out property <color> faint: #8A929C;
-    out property <color> accent: #2457D6;
+    // The accent: actions only.
+    out property <color> accent: #0B6E69;
+    out property <color> accent-soft: #E3F1EF;
+    out property <color> accent-dark: #08504C;
     out property <color> accent-text: #FFFFFF;
-    out property <color> ok: #2F6B4F;
-    out property <color> ok-bg: #E5F2EB;
-    out property <color> warn: #9A4A06;
-    out property <color> warn-bg: #FEF3C7;
-    out property <color> warn-head: #FFF8E6;
-    out property <color> warn-border: #F2D9A6;
-    out property <color> info: #1E4FBF;
-    out property <color> info-bg: #E6EEFF;
-    out property <color> info-head: #F2F6FF;
+    // Warnings.
+    out property <color> warn: #6B3A00;
+    out property <color> warn-bg: #FFF6E8;
+    out property <color> warn-edge: #C47A1A;
+    out property <color> warn-head: #FFFBF4;
+    out property <color> warn-border: #F1DFC2;
+    out property <color> warn-pill: #FFF1DC;
+    out property <color> warn-pill-text: #7A4200;
+    // Success, information and errors.
+    out property <color> ok: #0A5C40;
+    out property <color> ok-bg: #E2F4EC;
     out property <color> ok-head: #F1F8F4;
-    out property <color> chip: #EEF1F5;
-    out property <length> radius: 12px;
+    out property <color> info: #1D63D8;
+    out property <color> info-bg: #E6EEFC;
+    out property <color> info-head: #F2F6FF;
+    out property <color> danger: #B42318;
+    out property <color> danger-bg: #FDECEA;
+
+    // Data categories: a dot colour and a soft background each.
+    out property <color> cat-person: #6B4EE6;
+    out property <color> cat-person-bg: #EEEAFD;
+    out property <color> cat-identity: #1D63D8;
+    out property <color> cat-identity-bg: #E6EEFC;
+    out property <color> cat-contact: #0B7A55;
+    out property <color> cat-contact-bg: #E2F4EC;
+    out property <color> cat-location: #A85A00;
+    out property <color> cat-location-bg: #FCEFDC;
+    out property <color> cat-health: #C0265E;
+    out property <color> cat-health-bg: #FBE6EE;
+    out property <color> cat-organization: #4B5563;
+    out property <color> cat-organization-bg: #EEF0F3;
+    out property <color> cat-financial: #7A6A00;
+    out property <color> cat-financial-bg: #F6F1D4;
+    out property <color> cat-legal: #3F5B8C;
+    out property <color> cat-legal-bg: #E8EDF6;
+    out property <color> cat-secret: #8C3A3A;
+    out property <color> cat-secret-bg: #F6E6E6;
+    out property <color> cat-technical: #2F6F77;
+    out property <color> cat-technical-bg: #E2F0F2;
+
+    out property <length> radius: 14px;
     out property <length> control-height: 44px;
 }
 
-// A button drawn like the prototype: primary (filled) or secondary (outlined).
+// Centres its children vertically inside a row.
+export component VCenter inherits VerticalLayout {
+    alignment: center;
+    @children
+}
+
+// A line drawing on a 24 × 24 grid, from SVG path data.
+export component Icon inherits Path {
+    in property <string> shape;
+    in property <color> tint: Theme.text;
+    in property <length> size: 16px;
+    in property <length> line: 2px;
+    width: root.size;
+    height: root.size;
+    commands: root.shape;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: root.tint;
+    stroke-width: root.line;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+// A button: primary (filled teal), secondary (outlined) or quiet (teal text).
 export component NemoButton inherits Rectangle {
     in property <string> text;
     in property <bool> primary;
+    in property <bool> quiet;
     in property <bool> enabled: true;
     in property <length> control-height: Theme.control-height;
     in property <length> font-size: 14px;
     callback clicked();
 
-    min-width: label.preferred-width + 32px;
+    min-width: label.preferred-width + (root.quiet ? 16px : 32px);
     height: root.control-height;
-    border-radius: 8px;
-    background: !root.enabled ? Theme.chip
-        : root.primary ? (touch.has-hover ? Theme.accent.darker(0.15) : Theme.accent)
+    border-radius: 10px;
+    background: root.quiet ? transparent
+        : !root.enabled ? Theme.chip
+        : root.primary ? (touch.has-hover ? Theme.accent-dark : Theme.accent)
         : (touch.has-hover ? Theme.background : Theme.surface);
-    border-width: root.primary ? 0 : 1px;
+    border-width: root.primary || root.quiet ? 0 : 1px;
     border-color: Theme.border-strong;
     accessible-role: button;
     accessible-label: root.text;
@@ -50,9 +118,11 @@ export component NemoButton inherits Rectangle {
 
     label := Text {
         text: root.text;
-        color: !root.enabled ? Theme.faint : root.primary ? Theme.accent-text : Theme.text;
+        color: root.quiet ? (root.enabled ? (touch.has-hover ? Theme.accent-dark : Theme.accent) : Theme.faint)
+            : !root.enabled ? Theme.faint
+            : root.primary ? Theme.accent-text : Theme.text;
         font-size: root.font-size;
-        font-weight: root.primary ? 600 : 500;
+        font-weight: root.primary || root.quiet ? 600 : 500;
         vertical-alignment: center;
         horizontal-alignment: center;
     }
@@ -72,125 +142,331 @@ export component Card inherits Rectangle {
     border-radius: Theme.radius;
 }
 
-// One tab of the top bar.
-component Tab inherits Rectangle {
+// A small rounded label. `kind`: 0 good, 1 attention, 2 neutral, 3 problem.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <int> kind: 2;
+    height: 22px;
+    width: label.preferred-width + 20px;
+    border-radius: 11px;
+    background: root.kind == 0 ? Theme.ok-bg : root.kind == 1 ? Theme.warn-pill
+        : root.kind == 3 ? Theme.danger-bg : Theme.chip;
+    label := Text {
+        text: root.text;
+        font-size: 12px;
+        font-weight: 500;
+        color: root.kind == 0 ? Theme.ok : root.kind == 1 ? Theme.warn-pill-text
+            : root.kind == 3 ? Theme.danger : #4B5159;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
+// The round radio mark of a choice card.
+export component RadioDot inherits Rectangle {
+    in property <bool> checked;
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    border-width: root.checked ? 6px : 1.5px;
+    border-color: root.checked ? Theme.accent : #9AA0A6;
+    background: Theme.surface;
+}
+
+// A problem shown on the screen where it happened.
+export component ErrorBanner inherits Rectangle {
+    in property <string> message;
+    visible: root.message != "";
+    height: root.message == "" ? 0px : body.preferred-height + 24px;
+    background: Theme.danger-bg;
+    border-radius: 10px;
+    accessible-role: text;
+    accessible-label: root.message;
+    body := Text {
+        x: 14px;
+        y: 12px;
+        width: parent.width - 28px;
+        text: root.message;
+        wrap: word-wrap;
+        font-size: 13px;
+        color: Theme.danger;
+    }
+}
+
+// One of the header's text buttons.
+component HeaderButton inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     in property <bool> enabled: true;
     callback clicked();
-    width: label.preferred-width + 28px;
-    accessible-role: tab;
+    height: 36px;
+    width: label.preferred-width + 24px;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : Theme.border-strong;
+    background: root.active ? Theme.accent-soft : (touch.has-hover && root.enabled ? Theme.background : Theme.surface);
+    accessible-role: button;
     accessible-label: root.text;
-    accessible-enabled: root.enabled;
     accessible-checked: root.active;
+    accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
     label := Text {
         text: root.text;
-        font-weight: root.active ? 600 : 500;
-        color: !root.enabled && !root.active ? Theme.faint : root.active ? Theme.accent : Theme.muted;
+        font-size: 13px;
+        font-weight: 500;
+        color: !root.enabled && !root.active ? Theme.faint : root.active ? Theme.accent-dark : Theme.text;
+        vertical-alignment: center;
+        horizontal-alignment: center;
     }
-    Rectangle {
-        y: parent.height - 3px;
-        height: 3px;
-        background: root.active ? Theme.accent : transparent;
-    }
-    TouchArea {
+    touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 }
 
-// Top bar with the logo and the two things Nemo does: `tab` 0 protects
-// documents (the wizard), 1 recovers the original data.
+// One step of the progress in the header.
+component ProgressStep inherits VerticalLayout {
+    in property <string> text;
+    // 0 ahead, 1 done, 2 current.
+    in property <int> state;
+    width: 104px;
+    alignment: center;
+    spacing: 6px;
+    Rectangle {
+        height: 4px;
+        border-radius: 2px;
+        background: root.state == 0 ? Theme.track : Theme.accent;
+    }
+    Text {
+        text: root.text;
+        font-size: 12px;
+        font-weight: root.state == 2 ? 600 : 500;
+        color: root.state == 2 ? Theme.accent : root.state == 1 ? Theme.text-soft : Theme.muted;
+        overflow: elide;
+    }
+}
+
+// The header: the logo, the progress of the wizard (or the way back to it
+// from Recover and Models) and, on the right, «Recover data», «Models» and
+// the interface language. Reads and sets `AppState.screen` and
+// `AppState.step`; nothing switches while a task runs.
 export component TopBar inherits Rectangle {
-    in-out property <int> tab;
-    in property <bool> locked;
-    in property <string> first;
-    in property <string> second;
     background: Theme.surface;
-    height: 52px;
+    height: 60px;
+    property <bool> locked: AppState.locked;
 
     HorizontalLayout {
-        padding-left: 28px;
-        padding-right: 28px;
-        spacing: 28px;
-        alignment: start;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 20px;
 
+        // Logo.
         HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
             spacing: 10px;
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                width: 28px;
-                height: 28px;
-                border-radius: 7px;
-                background: Theme.text;
-                Text { text: "N"; color: Theme.accent-text; font-weight: 700; }
+            VCenter {
+                Rectangle {
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 7px;
+                    background: Theme.text;
+                    Text { text: "N"; color: Theme.accent-text; font-weight: 700; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                }
             }
             Text { text: "Nemo"; font-size: 16px; font-weight: 600; vertical-alignment: center; }
         }
+
+        // Progress, or the way back.
+        if AppState.screen == 0: HorizontalLayout {
+            spacing: 8px;
+            alignment: center;
+            for label[index] in [@tr("1 · Documents"), @tr("2 · How to protect"), @tr("3 · Review"), @tr("4 · Save")]: ProgressStep {
+                text: label;
+                // On Done (step 4) every step is done.
+                state: index < AppState.step ? 1 : index == AppState.step ? 2 : 0;
+            }
+        }
+        if AppState.screen != 0: Rectangle {
+            width: back-label.preferred-width + 30px;
+            accessible-role: button;
+            accessible-label: @tr("Back to protecting documents");
+            accessible-enabled: !root.locked;
+            accessible-action-default => { if !root.locked { AppState.screen = 0; } }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                VCenter {
+                    Icon {
+                        shape: "M19 12H5M12 19l-7-7 7-7";
+                        tint: root.locked ? Theme.faint : Theme.accent;
+                        size: 14px;
+                    }
+                }
+                back-label := Text {
+                    text: @tr("Back to protecting documents");
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: root.locked ? Theme.faint : Theme.accent;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea {
+                enabled: !root.locked;
+                mouse-cursor: root.locked ? default : pointer;
+                clicked => { AppState.screen = 0; }
+            }
+        }
+
+        // Recover, Models and the language.
         HorizontalLayout {
-            spacing: 4px;
-            Tab { text: root.first; active: root.tab == 0; enabled: !root.locked; clicked => { root.tab = 0; } }
-            Tab { text: root.second; active: root.tab == 1; enabled: !root.locked; clicked => { root.tab = 1; } }
+            horizontal-stretch: 1;
+            alignment: end;
+            spacing: 6px;
+            VCenter {
+                HeaderButton {
+                    text: @tr("Recover data");
+                    active: AppState.screen == 1;
+                    enabled: !root.locked;
+                    clicked => { AppState.screen = 1; }
+                }
+            }
+            VCenter {
+                HeaderButton {
+                    text: @tr("Models");
+                    active: AppState.screen == 2;
+                    enabled: !root.locked;
+                    clicked => { AppState.screen = 2; }
+                }
+            }
+            // The interface-language menu is added by the language task: it
+            // sets `AppState.language-name` and handles `choose-language`.
+            VCenter { Rectangle {
+                height: 36px;
+                width: language.preferred-width + 62px;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                background: language-touch.has-hover ? Theme.background : Theme.surface;
+                accessible-role: button;
+                accessible-label: @tr("Interface language: {}", AppState.language-name);
+                accessible-action-default => { AppState.choose-language(); }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 6px;
+                    alignment: center;
+                    VCenter { Icon {
+                        shape: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M3 12h18 M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z";
+                        size: 15px;
+                    } }
+                    language := Text {
+                        text: AppState.language-name;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                    VCenter { Icon {
+                        shape: "M6 9l6 6 6-6";
+                        size: 12px;
+                        line: 2.5px;
+                    } }
+                }
+                language-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { AppState.choose-language(); }
+                }
+            } }
         }
     }
 
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
 }
 
-// Header with the step indicator; `step` is 0, 1 or 2.
+// A thin strip with a note above the review. The steps are shown by the
+// header; `step` is kept so existing screens compile.
 export component StepHeader inherits Rectangle {
     in property <int> step;
     in property <string> note;
     background: Theme.surface;
-    height: 52px;
+    height: 44px;
 
     HorizontalLayout {
         padding-left: 28px;
         padding-right: 28px;
-        spacing: 16px;
-        alignment: space-between;
-
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: center;
-            for label[index] in [@tr("Prepare"), @tr("Review"), @tr("Result")]: HorizontalLayout {
-                spacing: 8px;
-                if index > 0: Text { text: "—"; color: #9AA2AD; vertical-alignment: center; }
-                Rectangle {
-                    y: (parent.height - self.height) / 2;
-                    height: 30px;
-                    width: pill.preferred-width + 24px;
-                    border-radius: 15px;
-                    background: index == root.step ? Theme.accent : transparent;
-                    pill := Text {
-                        text: (index < root.step ? "✓ " : (index + 1) + " ") + label;
-                        font-size: 13px;
-                        font-weight: index == root.step ? 600 : 400;
-                        color: index == root.step ? Theme.accent-text
-                            : index < root.step ? Theme.ok : Theme.muted;
-                    }
-                }
-            }
-        }
-
         Text {
             text: root.note;
             font-size: 12px;
             color: Theme.muted;
             vertical-alignment: center;
-            horizontal-alignment: right;
+            overflow: elide;
         }
     }
 
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
 }
 
-// The bar at the bottom of each screen.
+// The bar at the bottom of each screen. Its content is as wide as `column`
+// (or the window), so the buttons line up with the screen's column.
 export component Footer inherits Rectangle {
+    in property <length> column: 100000px;
     background: Theme.surface;
-    height: 72px;
+    height: 76px;
     Rectangle { y: 0; height: 1px; background: Theme.border; }
-    @children
+    HorizontalLayout {
+        alignment: center;
+        padding-left: root.column < 100000px ? 24px : 0px;
+        padding-right: root.column < 100000px ? 24px : 0px;
+        HorizontalLayout {
+            preferred-width: root.column;
+            max-width: root.column;
+            @children
+        }
+    }
+}
+
+// A screen: a centred column that scrolls when the window is small.
+export component Page inherits Rectangle {
+    in property <length> column: 720px;
+    in property <length> top: 44px;
+    in property <length> spacing: 18px;
+    background: Theme.background;
+    ScrollView {
+        content-width: self.visible-width;
+        HorizontalLayout {
+            alignment: center;
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: root.top;
+            padding-bottom: 28px;
+            VerticalLayout {
+                preferred-width: root.column;
+                max-width: root.column;
+                spacing: root.spacing;
+                alignment: start;
+                @children
+            }
+        }
+    }
+}
+
+// The progress and cancel control shown in a footer while a task runs.
+export component TaskProgress inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 14px;
+    VCenter {
+        width: 160px;
+        ProgressIndicator {
+            height: 6px;
+            progress: AppState.progress-total == 0 ? 0 : AppState.progress-index / AppState.progress-total;
+        }
+    }
+    Text {
+        text: root.text;
+        font-size: 13px;
+        color: Theme.muted;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
 }

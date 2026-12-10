@@ -1,9 +1,9 @@
 //! `nemo-gui`: the graphical interface of Nemo (SPEC «Interfaz gráfica»).
 //!
-//! A three-step wizard on top of the same `nemo-core` API as the CLI:
-//! prepare, review the detections, and apply; and a tab that puts the
-//! original data back into texts with codes (`revert`). Documents are
-//! processed locally and never sent anywhere.
+//! A wizard on top of the same `nemo-core` API as the CLI (documents, how to
+//! protect, review the detections, save, done), a screen that puts the
+//! original data back into texts with codes (`revert`) and one that manages
+//! the local models. Documents are processed locally and never sent anywhere.
 
 // No console window on Windows.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]

@@ -1,0 +1,155 @@
+// Step 1 · Documents: what to protect.
+
+import { Theme, NemoButton, Card, Pill, Icon, Page, Footer, ErrorBanner, VCenter } from "theme.slint";
+import { AppState } from "state.slint";
+
+export component DocumentsScreen inherits Rectangle {
+    background: Theme.background;
+
+    // An image is only read when the OCR model is installed and switched on.
+    pure function needs-ocr-model(format: string) -> bool {
+        return format == "IMAGE" && !(AppState.ocr-state == 0 && AppState.use-ocr);
+    }
+
+    VerticalLayout {
+        Page {
+            vertical-stretch: 1;
+            column: 720px;
+
+            Text {
+                text: @tr("Which documents do you want to protect?");
+                font-size: 30px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            Text {
+                text: @tr("Add files or whole folders. The same person gets the same code in all of them.");
+                font-size: 15px;
+                color: Theme.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                background: Theme.surface;
+                border-radius: 16px;
+                border-width: 2px;
+                border-color: #B7C9C6;
+                VerticalLayout {
+                    padding: 28px;
+                    spacing: 12px;
+                    alignment: center;
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 52px;
+                            height: 52px;
+                            border-radius: 14px;
+                            background: Theme.accent-soft;
+                            Icon { shape: "M12 16V4M7 9l5-5 5 5 M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"; tint: Theme.accent; size: 26px; }
+                        }
+                    }
+                    Text { text: @tr("Drop files or folders here"); font-size: 16px; font-weight: 600; horizontal-alignment: center; }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        NemoButton { text: @tr("Add files…"); control-height: 40px; enabled: !AppState.busy; clicked => { AppState.add-files(); } }
+                        NemoButton { text: @tr("Add folder…"); control-height: 40px; enabled: !AppState.busy; clicked => { AppState.add-folder(); } }
+                    }
+                    Text {
+                        text: AppState.ocr-state == 2 ? @tr("Word, Excel, PDF, text, CSV and JSON")
+                            : @tr("Word, Excel, PDF, images, text, CSV and JSON");
+                        font-size: 12px;
+                        color: Theme.muted;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            if AppState.inputs.length > 0: Card {
+                border-radius: 14px;
+                VerticalLayout {
+                    for input[index] in AppState.inputs: Rectangle {
+                        background: !input.is-dir && (input.format == "" || root.needs-ocr-model(input.format)) ? Theme.warn-head : transparent;
+                        VerticalLayout {
+                            if index > 0: Rectangle { height: 1px; background: Theme.divider; }
+                            HorizontalLayout {
+                                padding-left: 18px;
+                                padding-right: 10px;
+                                padding-top: 6px;
+                                padding-bottom: 6px;
+                                spacing: 12px;
+                                Text {
+                                    text: input.path;
+                                    font-size: 14px;
+                                    font-weight: 500;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                if input.is-dir: Text {
+                                    text: input.files < 0 ? @tr("counting files…") : @tr("{n} file" | "{n} files" % input.files);
+                                    color: Theme.muted;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                }
+                                if !input.is-dir && input.format != "" && !root.needs-ocr-model(input.format): Text {
+                                    text: input.format;
+                                    color: Theme.muted;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                }
+                                if !input.is-dir && input.format == "": VCenter { Pill { kind: 1; text: @tr("Unsupported"); } }
+                                if !input.is-dir && root.needs-ocr-model(input.format): VCenter { Pill { kind: 1; text: @tr("Needs the OCR model"); } }
+                                Rectangle {
+                                    width: 32px;
+                                    height: 32px;
+                                    accessible-role: button;
+                                    accessible-label: @tr("Remove input");
+                                    accessible-action-default => { if !AppState.busy { AppState.remove-input(index); } }
+                                    Text { text: "×"; font-size: 18px; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea {
+                                        enabled: !AppState.busy;
+                                        mouse-cursor: pointer;
+                                        clicked => { AppState.remove-input(index); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // For example, a write that failed sends the user back here.
+            ErrorBanner { message: AppState.error != "" ? AppState.problem-text(AppState.error-code, AppState.error) : ""; }
+        }
+
+        Footer {
+            column: 720px;
+            HorizontalLayout {
+                padding-top: 16px;
+                padding-bottom: 16px;
+                spacing: 12px;
+                Text {
+                    text: AppState.inputs.length == 0 ? @tr("Nothing added yet")
+                        : @tr("{n} item" | "{n} items" % AppState.inputs.length) + " · "
+                            + (AppState.file-count < 0 ? @tr("counting files…") : @tr("{n} file" | "{n} files" % AppState.file-count))
+                            + " · " + @tr("nothing is written until step 4");
+                    font-size: 13px;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                NemoButton {
+                    text: @tr("Continue");
+                    primary: true;
+                    font-size: 15px;
+                    enabled: AppState.inputs.length > 0 && AppState.file-count > 0;
+                    clicked => { AppState.goto-step(1); }
+                }
+            }
+        }
+    }
+}

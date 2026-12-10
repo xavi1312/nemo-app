@@ -78,11 +78,23 @@ export struct RevertRow {
 }
 
 export global AppState {
-    // 0 Protect documents (the wizard), 1 Recover original data.
-    in-out property <int> tab;
+    // The screen shown: 0 the wizard that protects documents, 1 Recover
+    // data, 2 Models. Leaving the wizard keeps its step.
+    in-out property <int> screen;
+    // Nothing switches while a task runs.
+    out property <bool> locked: busy || revert-busy || model-busy >= 0;
 
-    // 0 Prepare, 1 Review, 2 Result.
+    // The wizard's step: 0 Documents, 1 How to protect, 2 Review, 3 Save,
+    // 4 Done.
     in-out property <int> step;
+    // Moves to `step`, clearing any problem shown (handled in Rust, which
+    // also fills the Save screen when it is entered).
+    callback goto-step(int);
+
+    // The interface language shown in the header's menu. The language task
+    // sets the name and handles `choose-language`, which opens the menu.
+    in property <string> language-name: "Español";
+    callback choose-language();
     // An error to show; English text from the core, never a detected value.
     in property <string> error;
     // A known problem worded by problem-text(); 0 shows `error` as it is.
@@ -99,8 +111,10 @@ export global AppState {
         : error-code == 8 ? @tr("This recovery file was made with a newer version of Nemo. Update Nemo to use it.")
         : error-code == 9 ? @tr("The recovery file cannot be read or saved. Check that you can write in its folder.")
         : error-code == 10 ? @tr("The documents were written, but the recovery file could not be saved. Without it the original data cannot be recovered.")
-        : error-code == 11 ? @tr("The model for scanned pages and images is damaged. Install it again under Local models, or untick it.")
-        : error-code == 12 ? @tr("The model for names, organizations and places is damaged. Install it again under Local models, or untick it.")
+        : error-code == 11 ? @tr("The model for scanned pages and images is damaged. Install it again under Models, or switch it off there.")
+        : error-code == 12 ? @tr("The model for names, organizations and places is damaged. Install it again under Models, or switch it off there.")
+        : error-code == 13 ? @tr("Choose where to save the copies.")
+        : error-code == 14 ? @tr("The documents are not the same as when they were analyzed. Go back and analyze again.")
         : error
     }
 
@@ -120,6 +134,8 @@ export global AppState {
     in-out property <bool> pseudonymize;
     in-out property <string> map-path;
     in-out property <string> map-password;
+    // Asked only when the recovery file does not exist yet.
+    in-out property <string> map-password-repeat;
     in property <bool> map-exists;
     // NER: 0 installed, 1 not installed, 2 not available on this platform,
     // 3 damaged or incompatible.
@@ -160,6 +176,7 @@ export global AppState {
     callback model-install(int);
     callback model-install-file(int);
     callback model-cancel();
+    // Documents added, and for a new recovery file the passwords match.
     in property <bool> can-analyze;
     in property <bool> busy;
     in property <int> progress-index;
@@ -215,7 +232,19 @@ export global AppState {
     callback back();
     callback apply();
 
-    // Result.
+    // Save: the output is chosen here, right before writing.
+    // 0 nothing typed, 1 a new folder, 2 an empty folder, 3 a .md file,
+    // 4 something that is not an empty folder.
+    in property <int> output-hint;
+    // Copies that will be written and distinct values that will be replaced.
+    in property <int> save-copies;
+    in property <int> save-values;
+    // Worth a look first. kind: 0 uncertain values left, 1 health data,
+    // 2 scanned PDFs not written, 3 files not written.
+    in property <[Notice]> save-notices;
+    callback output-changed();
+
+    // Done.
     in property <int> processed;
     in property <int> replaced;
     in property <int> distinct-replaced;
@@ -227,10 +256,13 @@ export global AppState {
 
     callback open-report();
     callback open-output();
+    // «Protect more documents»: a new run that keeps the recovery file path.
     callback new-run();
 
     // Recover original data (revert).
     in property <[RevertInput]> revert-inputs;
+    // Inputs that are texts (or folders): the ones a run will look at.
+    in property <int> revert-ready;
     in-out property <string> revert-map-path;
     in-out property <string> revert-password;
     // Empty: each result goes next to its text.
@@ -238,7 +270,7 @@ export global AppState {
     in property <bool> revert-busy;
     in property <string> revert-error;
     in property <int> revert-error-code;
-    // Whether a run finished, and its rows.
+    // Whether a run finished, and its rows. «Recover more texts» clears it.
     in property <bool> revert-done;
     in property <int> revert-restored;
     in property <[RevertRow]> revert-results;
@@ -251,4 +283,6 @@ export global AppState {
     callback revert-changed();
     callback revert-run();
     callback revert-open(int);
+    // Starts over with new texts (the results are dropped).
+    callback revert-more();
 }
