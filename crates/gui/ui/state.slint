@@ -99,6 +99,8 @@ export global AppState {
         : error-code == 8 ? @tr("This recovery file was made with a newer version of Nemo. Update Nemo to use it.")
         : error-code == 9 ? @tr("The recovery file cannot be read or saved. Check that you can write in its folder.")
         : error-code == 10 ? @tr("The documents were written, but the recovery file could not be saved. Without it the original data cannot be recovered.")
+        : error-code == 11 ? @tr("The model for scanned pages and images is damaged. Install it again under Local models, or untick it.")
+        : error-code == 12 ? @tr("The model for names, organizations and places is damaged. Install it again under Local models, or untick it.")
         : error
     }
 
@@ -124,6 +126,10 @@ export global AppState {
     in property <int> ner-state;
     in property <string> ner-version;
     in-out property <bool> use-ner: true;
+    // OCR, with the same states as NER.
+    in property <int> ocr-state;
+    in property <string> ocr-version;
+    in-out property <bool> use-ocr: true;
     in property <bool> can-analyze;
     in property <bool> busy;
     in property <int> progress-index;

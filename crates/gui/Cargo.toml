@@ -29,10 +29,10 @@ slint = { version = "=1.19.1", features = ["unstable-winit-030"] }
 slint-build = "=1.19.1"
 
 [features]
-default = ["ner"]
+default = ["ner", "ocr"]
 # Named-entity recognition with the locally installed model. Never opens
 # network connections.
 ner = ["nemo-core/ner", "nemo-host/ner"]
-# Lets the extract worker read pages without text with the OCR model. The GUI
-# has no OCR interface yet. Never opens network connections.
+# Reads scanned PDF pages and images with the locally installed OCR model.
+# Never opens network connections.
 ocr = ["nemo-core/ocr", "nemo-host/ocr"]

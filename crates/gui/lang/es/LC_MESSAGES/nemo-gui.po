@@ -114,8 +114,8 @@ msgstr "Dañado o incompatible · reinstálalo con «nemo model install»"
 msgid "Scanned pages and images (OCR)"
 msgstr "Páginas escaneadas e imágenes (OCR)"
 
-msgid "Not available in this version · scanned PDFs will need OCR"
-msgstr "No disponible en esta versión · los PDF escaneados quedarán pendientes de OCR"
+msgid "Not installed · scanned PDFs will be left pending and images skipped"
+msgstr "No instalado · los PDF escaneados quedarán pendientes y las imágenes se omitirán"
 
 msgid "Install models with “nemo model install” (in-app install comes in a later version)."
 msgstr "Instala los modelos con «nemo model install» (la instalación desde la aplicación llegará en una versión posterior)."
@@ -498,3 +498,9 @@ msgstr "Recuperando…"
 
 msgid "Runs locally · the original data is only written to the copies."
 msgstr "Se ejecuta en local · los datos originales solo se escriben en las copias."
+
+msgid "The model for scanned pages and images is damaged. Install it again under Local models, or untick it."
+msgstr "El modelo de páginas escaneadas e imágenes está dañado. Vuelve a instalarlo en Modelos locales o desmárcalo."
+
+msgid "The model for names, organizations and places is damaged. Install it again under Local models, or untick it."
+msgstr "El modelo de nombres, organizaciones y lugares está dañado. Vuelve a instalarlo en Modelos locales o desmárcalo."

@@ -15,7 +15,7 @@ use nemo_core::{
     analyze_plan, apply_plan, collect_files, plan, ready_analyses, save_map, set_ready_analyses,
     write_atomically,
 };
-use nemo_host::{Header, MapTarget, NerState};
+use nemo_host::{Header, MapTarget, NerState, OcrAttachError, OcrState};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 use crate::platform;
@@ -32,6 +32,7 @@ struct Analyzed {
     map: TokenMap,
     map_target: Option<MapTarget>,
     ner: NerState,
+    ocr: OcrState,
 }
 
 /// Where the last run wrote its outputs.
@@ -73,6 +74,10 @@ fn install_with(window: &AppWindow, session: Shared) {
     state.set_ner_state(ner_state);
     state.set_ner_version(ner_version.into());
     state.set_use_ner(ner_state == 0);
+    let (ocr_state, ocr_version) = platform::ocr_status();
+    state.set_ocr_state(ocr_state);
+    state.set_ocr_version(ocr_version.into());
+    state.set_use_ocr(ocr_state == 0);
 
     let weak = window.as_weak();
     let revert = crate::revert::SharedRevert::default();
@@ -466,6 +471,7 @@ struct AnalyzeRequest {
     output: PathBuf,
     map: Option<(PathBuf, SecretString)>,
     use_ner: bool,
+    use_ocr: bool,
 }
 
 fn start_analysis(ui: &AppWindow, session: &Shared) {
@@ -482,6 +488,7 @@ fn start_analysis(ui: &AppWindow, session: &Shared) {
             )
         }),
         use_ner: state.get_use_ner() && state.get_ner_state() == 0,
+        use_ocr: state.get_use_ocr() && state.get_ocr_state() == 0,
     };
     guard.cancel = Some(cancel.clone());
     drop(guard);
@@ -532,8 +539,22 @@ fn analyze(
         .ok_or_else(|| Problem::from("the inputs have no common folder"))?;
     let plan = plan(&request.inputs, &request.output, &base, false).map_err(plan_message)?;
     let mut detector = Detector::new().map_err(|e| e.to_string())?;
-    let ner = nemo_host::attach(&mut detector, !request.use_ner, &plan, false)
-        .map_err(|e| e.to_string())?;
+    // A damaged OCR model stops here, never falling back in silence.
+    let (ocr, ocr_runtime) = nemo_host::attach_ocr(!request.use_ocr, &plan).map_err(
+        |OcrAttachError::Damaged(cause)| {
+            Problem::new(
+                code::OCR_DAMAGED,
+                format!("the OCR model is damaged or incompatible ({cause})"),
+            )
+        },
+    )?;
+    let ner =
+        nemo_host::attach(&mut detector, !request.use_ner, &plan, ocr.is_on()).map_err(|err| {
+            match err {
+                nemo_host::NerError::Damaged(_) => Problem::new(code::NER_DAMAGED, err.to_string()),
+                other => other.to_string().into(),
+            }
+        })?;
     let (map_target, map) = match request.map {
         Some((path, password)) => {
             let pending =
@@ -546,7 +567,7 @@ fn analyze(
     let files = match analyze_plan(
         &plan,
         &detector,
-        &|path, cancel, progress| nemo_host::extract(path, cancel, progress, None),
+        &|path, cancel, progress| nemo_host::extract(path, cancel, progress, ocr_runtime.as_ref()),
         cancel,
         progress,
     ) {
@@ -562,6 +583,7 @@ fn analyze(
         map,
         map_target,
         ner,
+        ocr,
     })
 }
 
@@ -771,6 +793,7 @@ fn write(
         mut map,
         map_target,
         ner,
+        ocr,
     } = analyzed;
     set_ready_analyses(&mut files, analyses).map_err(|e| e.to_string())?;
     // Writing offers no cancel: the review screen has no cancel control.
@@ -804,8 +827,8 @@ fn write(
         },
         options: Vec::new(),
         ner: ner.header(),
-        ocr: "off (not supported yet)".to_owned(),
-        ocr_on: false,
+        ocr: ocr.header(),
+        ocr_on: ocr.is_on(),
         inputs: inputs
             .iter()
             .map(|input| nemo_host::display_input(input, &base))
@@ -932,7 +955,29 @@ mod tests {
             output: output.to_path_buf(),
             map: None,
             use_ner: false,
+            use_ocr: false,
         }
+    }
+
+    #[test]
+    fn with_ocr_unticked_images_are_skipped_and_the_report_says_so() {
+        let output = scratch("ocr-off");
+        let image =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/ocr/report.jpg");
+        let mut request = request(&output);
+        request.inputs = vec![image];
+        let analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
+        assert_eq!(analyzed.ocr, OcrState::Disabled);
+        let analyses =
+            ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone()).commit();
+        let (report, written) = write(analyzed, analyses, &NoProgress).unwrap();
+        let text = std::fs::read_to_string(&written.report).unwrap();
+        std::fs::remove_dir_all(&output).unwrap();
+        assert!(matches!(
+            &report.files[0].status,
+            FileStatus::Skipped { reason } if reason == nemo_core::IMAGE_WITHOUT_OCR
+        ));
+        assert!(text.contains("off (--no-ocr)"), "{text}");
     }
 
     #[test]

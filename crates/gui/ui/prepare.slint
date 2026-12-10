@@ -92,7 +92,8 @@ export component PrepareScreen inherits Rectangle {
                             alignment: center;
                             Text { text: @tr("Drop files or folders here"); font-weight: 600; horizontal-alignment: center; }
                             Text {
-                                text: "txt, md, csv, tsv, json, docx, xlsx, pdf";
+                                text: AppState.ocr-state == 2 ? "txt, md, csv, tsv, json, docx, xlsx, pdf"
+                                    : "txt, md, csv, tsv, json, docx, xlsx, pdf, png, jpg, tif";
                                 color: Theme.muted;
                                 font-size: 13px;
                                 horizontal-alignment: center;
@@ -279,9 +280,12 @@ export component PrepareScreen inherits Rectangle {
                         }
                         ModelLine {
                             title: @tr("Scanned pages and images (OCR)");
-                            status: @tr("Not available in this version · scanned PDFs will need OCR");
-                            installed: false;
-                            checked: false;
+                            status: AppState.ocr-state == 0 ? @tr("Installed · model {}", AppState.ocr-version)
+                                : AppState.ocr-state == 1 ? @tr("Not installed · scanned PDFs will be left pending and images skipped")
+                                : AppState.ocr-state == 2 ? @tr("Not available on this platform")
+                                : @tr("Damaged or incompatible · reinstall it with “nemo model install”");
+                            installed: AppState.ocr-state == 0;
+                            checked <=> AppState.use-ocr;
                         }
                         Text {
                             text: @tr("Install models with “nemo model install” (in-app install comes in a later version).");

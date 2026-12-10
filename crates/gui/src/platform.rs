@@ -66,6 +66,25 @@ pub fn ner_status() -> (i32, String) {
     (2, String::new())
 }
 
+/// Status of the OCR model, with the same states as [`ner_status`].
+#[cfg(feature = "ocr")]
+pub fn ocr_status() -> (i32, String) {
+    use nemo_core::ocr::{OcrError, installed_version};
+    let Some(dir) = nemo_host::ocr_model_dir() else {
+        return (1, String::new());
+    };
+    match installed_version(&dir) {
+        Ok(version) => (0, version),
+        Err(OcrError::NotInstalled) => (1, String::new()),
+        Err(_) => (3, String::new()),
+    }
+}
+
+#[cfg(not(feature = "ocr"))]
+pub fn ocr_status() -> (i32, String) {
+    (2, String::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

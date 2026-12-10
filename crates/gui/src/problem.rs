@@ -20,6 +20,10 @@ pub mod code {
     pub const RECOVERY_ACCESS: i32 = 9;
     /// The outputs were written but the recovery file was not saved.
     pub const RECOVERY_NOT_SAVED: i32 = 10;
+    /// The installed OCR model cannot be used.
+    pub const OCR_DAMAGED: i32 = 11;
+    /// The installed NER model cannot be used.
+    pub const NER_DAMAGED: i32 = 12;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
