@@ -30,8 +30,8 @@ msgid_plural "{n} files"
 msgstr[0] "{n} fichero"
 msgstr[1] "{n} ficheros"
 
-msgid "Same tokens across all of them"
-msgstr "Los mismos tokens en todas"
+msgid "The same codes in all of them"
+msgstr "Los mismos códigos en todas"
 
 msgid "unsupported"
 msgstr "no compatible"
