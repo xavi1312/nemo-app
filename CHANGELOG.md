@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.0](https://github.com/xavi1312/nemo-app/compare/v0.4.0...v0.5.0) (2026-12-10)
+
+
+### Features
+
+* **gui:** add the v1 Slint wizard on top of a two-phase core run ([#31](https://github.com/xavi1312/nemo-app/issues/31)) ([454e2b6](https://github.com/xavi1312/nemo-app/commit/454e2b6466b4f58e3024de83e1c068fede577a0d))
+* **gui:** v2 with data recovery, model install and plain-language labels ([#33](https://github.com/xavi1312/nemo-app/issues/33)) ([5b37e98](https://github.com/xavi1312/nemo-app/commit/5b37e98f7a17545b2c4aaa70f263c41e02e3dc1f))
+
+
+### Documentation
+
+* **spec:** specify the v1 graphical interface ([#30](https://github.com/xavi1312/nemo-app/issues/30)) ([45e9a25](https://github.com/xavi1312/nemo-app/commit/45e9a251101ba2cf9c1d0fda731d59e40c72f8d2))
+
 ## [0.4.0](https://github.com/xavi1312/nemo-app/compare/v0.3.0...v0.4.0) (2026-12-09)
 
 
