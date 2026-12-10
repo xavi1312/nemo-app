@@ -346,6 +346,85 @@ impl TermList {
     }
 }
 
+/// An entry to add to a terms list: a value to protect with its category,
+/// or to keep when `category` is `None`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TermEntry {
+    pub category: Option<Category>,
+    pub value: String,
+}
+
+impl std::fmt::Debug for TermEntry {
+    // Never prints the value.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TermEntry")
+            .field("category", &self.category)
+            .finish_non_exhaustive()
+    }
+}
+
+impl TermEntry {
+    /// The line of the entry: `<category>: <value>` or `keep: <value>`, with
+    /// the value on a single line.
+    fn line(&self) -> String {
+        let value = self.value.split_whitespace().collect::<Vec<_>>().join(" ");
+        let name = self.category.map_or("keep", Category::as_str);
+        format!("{name}: {value}")
+    }
+}
+
+/// The text of a terms list with `entries` added at the end. A value already
+/// in the list with the same category (or to keep) is not repeated; one
+/// listed with another category, or in the other section, has its line
+/// removed, so it moves instead of being duplicated. Entries without letters
+/// or digits are ignored. Other lines, comments included, are kept as they
+/// are.
+pub fn add_entries(text: &str, entries: &[TermEntry]) -> String {
+    // Default key → the entry to add, the last one winning.
+    let mut pending: Vec<(String, &TermEntry)> = Vec::new();
+    for entry in entries {
+        let key = default_key(&entry.value);
+        if !key.chars().any(char::is_alphanumeric) {
+            continue;
+        }
+        pending.retain(|(k, _)| *k != key);
+        pending.push((key, entry));
+    }
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        let listed = line
+            .trim()
+            .split_once(':')
+            .filter(|_| !line.trim_start().starts_with('#'))
+            .map(|(name, value)| {
+                let name = name.trim();
+                let category = if name.eq_ignore_ascii_case("keep") {
+                    None
+                } else {
+                    parse_category(name)
+                };
+                (category, default_key(value.trim()))
+            });
+        if let Some((category, key)) = listed
+            && let Some(at) = pending.iter().position(|(k, _)| *k == key)
+        {
+            if pending[at].1.category == category {
+                pending.remove(at);
+            } else {
+                continue;
+            }
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    for (_, entry) in pending {
+        out.push_str(&entry.line());
+        out.push('\n');
+    }
+    out
+}
+
 /// True when `hit` was left as is because of a term to keep.
 pub fn is_kept(hit: &Hit) -> bool {
     hit.confidence == Confidence::Low && hit.reason.as_deref() == Some(KEEP_REASON)
@@ -670,6 +749,53 @@ mod tests {
         list.apply_to(&mut analyses);
         let values: Vec<&str> = analyses[0].hits.iter().map(|h| h.value.as_str()).collect();
         assert_eq!(values, ["I"]);
+    }
+
+    #[test]
+    fn add_entries_appends_moves_and_never_duplicates() {
+        let text = "# Mine\nperson: Ana Zorbaldo\nkeep: Camino Real\norganization: Zafiro\n";
+        let entries = [
+            TermEntry {
+                category: Some(Category::Person),
+                value: "ANA ZORBALDO".to_owned(),
+            },
+            TermEntry {
+                category: Some(Category::Person),
+                value: "Camino\nReal".to_owned(),
+            },
+            TermEntry {
+                category: None,
+                value: "Zafiro".to_owned(),
+            },
+            TermEntry {
+                category: Some(Category::Secret),
+                value: "ZX:7".to_owned(),
+            },
+            TermEntry {
+                category: None,
+                value: " - ".to_owned(),
+            },
+        ];
+        let updated = add_entries(text, &entries);
+        assert_eq!(
+            updated,
+            "# Mine\nperson: Ana Zorbaldo\nperson: Camino Real\nkeep: Zafiro\nsecret: ZX:7\n"
+        );
+        assert!(TermList::parse(&updated).is_ok());
+    }
+
+    #[test]
+    fn add_entries_creates_a_list_from_nothing() {
+        let entries = [TermEntry {
+            category: None,
+            value: "Camino Real".to_owned(),
+        }];
+        assert_eq!(add_entries("", &entries), "keep: Camino Real\n");
+        assert_eq!(
+            add_entries("keep: x1", &entries),
+            "keep: x1\nkeep: Camino Real\n"
+        );
+        assert!(!format!("{:?}", entries[0]).contains("Camino"));
     }
 
     #[test]

@@ -56,6 +56,6 @@ pub use substitute::{
     token_kind,
 };
 pub use terms::{
-    KEEP_REASON, MAX_TERMS, MAX_TERMS_BYTES, TERMS_RULE, TermList, TermListError, TermStats,
-    is_kept,
+    KEEP_REASON, MAX_TERMS, MAX_TERMS_BYTES, TERMS_RULE, TermEntry, TermList, TermListError,
+    TermStats, add_entries, is_kept,
 };

@@ -22,6 +22,7 @@ pub mod ocr;
 pub mod package;
 pub mod report;
 pub mod revert;
+pub mod terms;
 pub mod worker;
 
 pub use clock::utc_now;
@@ -30,4 +31,7 @@ pub use model_dir::{ner_model_dir, ocr_model_dir};
 pub use ner::{NerError, NerState, attach};
 pub use ocr::{OcrAttachError, OcrRuntime, OcrState, attach as attach_ocr};
 pub use report::{Header, render};
+pub use terms::{
+    TermsError, check_terms_location, exclude_from_plan, load_terms, prepare_terms, save_entries,
+};
 pub use worker::{Limits, extract, worker_main};

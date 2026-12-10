@@ -36,6 +36,9 @@ pub fn render(report: &Report, header: &Header) -> String {
     let _ = writeln!(out, "- NER: {}", header.ner);
     let _ = writeln!(out, "- OCR: {}", header.ocr);
     let _ = writeln!(out, "- Inputs: {}", header.inputs.join(", "));
+    if report.terms.is_some() {
+        out.push_str("- Terms list: used\n");
+    }
 
     summary(&mut out, report, header.ocr_on);
     review(&mut out, report, header.ocr_on);
@@ -61,6 +64,18 @@ fn summary(out: &mut String, report: &Report, ocr_on: bool) {
     }
     if ocr_on {
         let _ = writeln!(out, "| Read with OCR | {} |", ocr_files(report).count());
+    }
+    if let Some(terms) = &report.terms {
+        out.push_str("\n| Terms list | Count |\n|---|---|\n");
+        let rows = [
+            ("Terms found", terms.found),
+            ("Terms not found", terms.not_found()),
+            ("Replaced by the list", terms.replaced),
+            ("Left as is by the list", terms.kept),
+        ];
+        for (label, n) in rows {
+            let _ = writeln!(out, "| {label} | {n} |");
+        }
     }
 
     let detections = report.detections();

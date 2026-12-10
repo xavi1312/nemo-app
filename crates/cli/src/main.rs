@@ -123,6 +123,10 @@ pub struct ProcessArgs {
     /// Encrypted map file; extended if it exists. Never inside --output.
     #[arg(long, value_name = "FILE", requires = "pseudonymize")]
     pub map: Option<PathBuf>,
+    /// Your terms list: values to always protect (`<category>: <value>`) and to
+    /// always leave as they are (`keep: <value>`), one per line.
+    #[arg(long, value_name = "FILE")]
+    pub terms: Option<PathBuf>,
     /// Do not use the installed NER model: detect with the rules only.
     #[arg(long)]
     pub no_ner: bool,

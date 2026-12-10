@@ -30,6 +30,16 @@ pub fn terminal_summary(report: &Report, report_path: &str) -> String {
     }
     let uncertain: usize = report.files.iter().map(|f| f.uncertain.len()).sum();
     let _ = writeln!(out, "Uncertain detections to review: {uncertain}.");
+    if let Some(terms) = &report.terms {
+        let _ = writeln!(
+            out,
+            "Terms list: {} found, {} not found, {} replaced, {} left as is.",
+            terms.found,
+            terms.not_found(),
+            terms.replaced,
+            terms.kept
+        );
+    }
     let _ = writeln!(out, "Report: {report_path}");
     out
 }

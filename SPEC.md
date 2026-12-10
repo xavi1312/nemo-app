@@ -370,8 +370,8 @@ Los términos se aplican después de `analyze` y antes de revisar y de `apply`, 
 
 ### Informe
 
-- En la cabecera, `terms list used`, **sin su ruta**, igual que el mapa.
-- En el resumen, solo recuentos: términos de la lista encontrados y no encontrados, apariciones sustituidas por la lista y detecciones conservadas por la lista. Nunca los valores.
+- En la cabecera, la línea `Terms list: used`, **sin su ruta**, igual que el mapa.
+- En el resumen, una tabla `Terms list` solo con recuentos: términos de la lista encontrados y no encontrados, apariciones sustituidas por la lista y detecciones conservadas por la lista. Nunca los valores. La terminal muestra los mismos recuentos en una línea.
 - En el detalle por fichero, las detecciones de la lista cuentan en su categoría, como las demás.
 
 ### Privacidad
