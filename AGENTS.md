@@ -11,7 +11,7 @@ crates/
   core/   # paquete `nemo-core`, librería: extracción, detección, sustitución, mapa, informe
   host/   # paquete `nemo-host`, librería compartida por cli y gui: PDF en proceso hijo, informe Markdown, modelos NER y OCR (estado e instalación), bloqueo del mapa, revert; red solo en `net`, detrás de `updater`
   cli/    # binario `nemo` (paquete `nemo-cli`, clap), solo orquesta llamadas a core y host
-  gui/    # binario `nemo-gui` (paquete `nemo-gui`, Slint): pestañas «Proteger documentos» (asistente de 3 pantallas) y «Recuperar datos originales», sobre core y host
+  gui/    # binario `nemo-gui` (paquete `nemo-gui`, Slint): asistente de 4 pasos (Documents → How to protect → Review → Save) y pantallas Models y Recover data, en castellano y catalán, sobre core y host
 ```
 
 `core` no puede depender de `cli`, ni hacer E/S de terminal, ni leer variables de entorno. En el futuro habrá un crate `gui` (Slint) que usará `core` igual que la CLI. Por eso la API de `core` separa `analyze` y `apply`, informa del progreso con eventos y admite cancelación (ver «API del núcleo» en `SPEC.md`). Ten en cuenta esto desde la fase 1, aunque la CLI no lo aproveche todo.
