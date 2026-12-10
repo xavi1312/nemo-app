@@ -108,8 +108,8 @@ msgid "Protect more documents"
 msgstr "Protegeix més documents"
 
 #: done.slint
-msgid "Use the same recovery file to keep the same codes"
-msgstr "Fes servir el mateix arxiu de recuperació per mantenir els mateixos codis"
+msgid "Start again with other files or folders"
+msgstr "Torna a començar amb altres fitxers o carpetes"
 
 #: done.slint
 msgid "Files"
