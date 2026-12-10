@@ -511,7 +511,15 @@ Siguiente fase, después de la CLI. Es un crate `gui` (Slint) que usa la misma A
 - **v1**: el flujo principal (elegir entradas → opciones → analizar → revisar → aplicar → resultado) y el estado de los modelos NER y OCR, solo de lectura.
 - **v2**: `revert` y la instalación de los modelos desde la interfaz.
 - **Fuera**: `update`. La interfaz se actualiza con el instalador o el gestor de paquetes, igual que la CLI.
-- La v1 no contiene código de red. La instalación de modelos de la v2 seguirá la regla de siempre: solo en el módulo de red, detrás de la feature `updater`.
+- La v1 no contiene código de red. La instalación de modelos de la v2 sigue la regla de siempre: solo en el módulo de red (`nemo_host::net`), detrás de la feature `updater`, que la interfaz activa por defecto. Sin ella, la interfaz no contiene código de red y solo instala desde un paquete descargado a mano.
+
+### v2: pestañas, revertir e instalar modelos
+
+- Una barra superior con dos pestañas: **«Proteger documentos»** (el asistente de 3 pantallas) y **«Recuperar datos originales»**. No se puede cambiar de pestaña mientras se analiza, se escribe, se revierte o se instala un modelo.
+- **Recuperar datos originales** es una sola pantalla con las mismas reglas que `revert` (la lógica es compartida, en `nemo_host::revert`): textos `.md`, `.markdown` o `.txt` (ficheros o carpetas, también arrastrándolos), archivo de recuperación y su contraseña, y dónde guardar (junto a cada texto como `<name>.reverted.md`, o una carpeta vacía o nueva). Nunca se sobrescribe un fichero. Por cada fichero se muestra si se ha recuperado, cuántos códigos no están en el archivo de recuperación (con los primeros, que son tokens y no valores) o por qué se ha omitido. La contraseña se borra del formulario después de usarla.
+- **Modelos**: cada modelo (NER y OCR) muestra su estado y una casilla «Usar», marcada solo si está instalado. Se instala con «Instalar» (descarga el paquete más reciente, con progreso y cancelación), «Actualizar» si ya está instalado, o «Instalar desde archivo…» (paquete `nemo-<kind>-<N>.tar.xz` con su `.minisig` al lado). La comprobación de la firma, el desempaquetado y el bloqueo son los de `nemo model install` (`nemo_host::models`). Mientras se instala no se puede analizar.
+- **OCR**: con el modelo instalado y la casilla marcada, las páginas escaneadas y las imágenes se leen como en `process`. Sin él, los PDF escaneados quedan pendientes de OCR y las imágenes se omiten. Un modelo dañado detiene el análisis con un mensaje que pide reinstalarlo, nunca se ignora en silencio.
+- **Vocabulario para el usuario**: la interfaz no habla de «mapa» ni de «tokens». El mapa es el **«Archivo de recuperación»** y su contraseña, la **«Contraseña del archivo de recuperación»**; los tokens son **códigos**. Los errores del mapa se muestran con ese vocabulario y traducidos. La CLI y el informe no cambian.
 
 ### Estructura: asistente de 3 pantallas
 
@@ -571,7 +579,7 @@ El flujo es secuencial y tiene un punto de no retorno («Aplicar» escribe en di
 
 - Multiplataforma: Windows, macOS y Linux. Se compila un ejecutable para cada uno.
 - Rutas: compatibles con Windows (separador `\`, tildes y espacios, más de 260 caracteres) y con sistemas de ficheros que no distinguen mayúsculas. Si dos ficheros de salida coinciden sin tener en cuenta las mayúsculas, se añade un sufijo.
-- Sin telemetría. Sin red, salvo `update`, `model install` y `model status --check`. Nunca se escribe fuera de `--output` y `--map`, salvo en el directorio del modelo, y solo con `nemo model install` o `nemo model remove`.
+- Sin telemetría. Sin red, salvo `update`, `model install`, `model status --check` y la instalación de modelos desde la interfaz gráfica. Nunca se escribe fuera de `--output` y `--map`, salvo en el directorio del modelo, y solo con `nemo model install`, `nemo model remove` o la instalación desde la interfaz gráfica.
 - Ni los logs (`--verbose`) ni el informe muestran **nunca** valores detectados, solo tipos, recuentos y ubicaciones.
 
 ## Tests
