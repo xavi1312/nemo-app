@@ -239,32 +239,55 @@ component HeaderButton inherits Rectangle {
     }
 }
 
-// One step of the progress in the header.
-component ProgressStep inherits VerticalLayout {
-    in property <string> text;
+// One step of the progress in the header, as text: «✓ Documents» when done,
+// «3 · Review» (in the accent colour and bold) when current, muted ahead.
+component ProgressStep inherits Text {
+    in property <string> name;
+    in property <int> number;
     // 0 ahead, 1 done, 2 current.
     in property <int> state;
-    width: 104px;
-    alignment: center;
-    spacing: 6px;
-    Rectangle {
-        height: 4px;
-        border-radius: 2px;
-        background: root.state == 0 ? Theme.track : Theme.accent;
+    text: root.state == 1 ? "✓ " + root.name : root.number + " · " + root.name;
+    font-size: 13px;
+    font-weight: root.state == 2 ? 600 : 400;
+    color: root.state == 2 ? Theme.accent : root.state == 1 ? Theme.text-soft : Theme.muted;
+    vertical-alignment: center;
+}
+
+// The icon-only Preferences button at the far right of the header.
+component PreferencesButton inherits Rectangle {
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : Theme.border-strong;
+    background: root.active ? Theme.accent-soft : (touch.has-hover && root.enabled ? Theme.background : Theme.surface);
+    accessible-role: button;
+    accessible-label: @tr("Preferences");
+    accessible-checked: root.active;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    // Three sliders.
+    Icon {
+        shape: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1 M17 6a2 2 0 1 1-4 0a2 2 0 1 1 4 0 M11 12a2 2 0 1 1-4 0a2 2 0 1 1 4 0 M19 18a2 2 0 1 1-4 0a2 2 0 1 1 4 0";
+        tint: !root.enabled && !root.active ? Theme.faint : root.active ? Theme.accent-dark : Theme.text;
+        size: 17px;
+        line: 1.8px;
     }
-    Text {
-        text: root.text;
-        font-size: 12px;
-        font-weight: root.state == 2 ? 600 : 500;
-        color: root.state == 2 ? Theme.accent : root.state == 1 ? Theme.text-soft : Theme.muted;
-        overflow: elide;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
     }
 }
 
-// The header: the logo, the progress of the wizard (or the way back to it
-// from Recover and Models) and, on the right, «Recover data», «Models» and
-// the interface language. Reads and sets `AppState.screen` and
-// `AppState.step`; nothing switches while a task runs.
+// The header: the logo, the progress of the wizard as text (or the way back
+// to it from Recover and Models) and, on the right, «Recover data», the
+// interface language and the icon-only Preferences button, which opens
+// Models. Reads and sets `AppState.screen` and `AppState.step`; nothing
+// switches while a task runs.
 export component TopBar inherits Rectangle {
     background: Theme.surface;
     height: 60px;
@@ -294,10 +317,11 @@ export component TopBar inherits Rectangle {
 
         // Progress, or the way back.
         if AppState.screen == 0: HorizontalLayout {
-            spacing: 8px;
+            spacing: 18px;
             alignment: center;
-            for label[index] in [@tr("1 · Documents"), @tr("2 · How to protect"), @tr("3 · Review"), @tr("4 · Save")]: ProgressStep {
-                text: label;
+            for name[index] in [@tr("Documents"), @tr("How to protect"), @tr("Review"), @tr("Save")]: ProgressStep {
+                name: name;
+                number: index + 1;
                 // On Done (step 4) every step is done.
                 state: index < AppState.step ? 1 : index == AppState.step ? 2 : 0;
             }
@@ -333,7 +357,7 @@ export component TopBar inherits Rectangle {
             }
         }
 
-        // Recover, Models and the language.
+        // Recover data, the language and Preferences.
         HorizontalLayout {
             horizontal-stretch: 1;
             alignment: end;
@@ -344,14 +368,6 @@ export component TopBar inherits Rectangle {
                     active: AppState.screen == 1;
                     enabled: !root.locked;
                     clicked => { AppState.screen = 1; }
-                }
-            }
-            VCenter {
-                HeaderButton {
-                    text: @tr("Models");
-                    active: AppState.screen == 2;
-                    enabled: !root.locked;
-                    clicked => { AppState.screen = 2; }
                 }
             }
             // The interface language: its native name, and a menu to change
@@ -449,6 +465,14 @@ export component TopBar inherits Rectangle {
                     }
                 }
             } }
+            // Preferences opens the Models screen.
+            VCenter {
+                PreferencesButton {
+                    active: AppState.screen == 2;
+                    enabled: !root.locked;
+                    clicked => { AppState.screen = 2; }
+                }
+            }
         }
     }
 
