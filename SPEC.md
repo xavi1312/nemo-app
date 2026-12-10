@@ -584,6 +584,7 @@ Es un crate `gui` (Slint) que usa la misma API de `core` que la CLI y nunca depe
 - **v2**: `revert` y la instalación de los modelos desde la interfaz.
 - **v3**: el rediseño de este apartado (dirección C): un asistente de cuatro pasos, la carpeta de salida elegida justo antes de escribir, pantallas propias para Modelos y Recuperar, y la interfaz en castellano y catalán con el idioma guardado.
 - **v4**: la lista de términos (ver «Lista de términos»): elegirla al proteger y ampliarla desde la revisión.
+- **v5**: la revisión del tablero 6C con la alta a mano del 7A (ver «Revisión»): un documento cada vez con sus dudas, el texto original y el que verá la IA en paralelo, y un icono de preferencias en la cabecera.
 - **Fuera**: `update`. La interfaz se actualiza con el instalador o el gestor de paquetes, igual que la CLI.
 - La instalación de modelos sigue la regla de siempre: el código de red vive solo en el módulo de red (`nemo_host::net`), detrás de la feature `updater`, que la interfaz activa por defecto. Sin ella, la interfaz no contiene código de red y solo instala desde un paquete descargado a mano.
 
@@ -598,8 +599,8 @@ Es un crate `gui` (Slint) que usa la misma API de `core` que la CLI y nunca depe
 
 - No hay barra lateral. Una **cabecera** fija con:
   - a la izquierda, el logo;
-  - en el centro, el progreso del asistente: **1 · Documents**, **2 · How to protect**, **3 · Review**, **4 · Save**, con los pasos hechos marcados. En la pantalla final todos están hechos;
-  - a la derecha, **«Recover data»**, **«Models»** (un botón de texto, no un icono de ajustes) y el **menú de idioma** (globo y el nombre del idioma actual).
+  - en el centro, el progreso del asistente como **texto**, sin círculos: los pasos hechos como **«✓ Documents»**, el actual como **«3 · Review»** en el color de acento y en negrita, y los siguientes («4 · Save») en gris. En la pantalla final todos están hechos;
+  - a la derecha, **«Recover data»**, el **menú de idioma** (globo y el nombre del idioma actual) y, en el extremo, un **botón de preferencias solo con icono** (controles deslizantes), con la etiqueta accesible «Preferences». Abre la pantalla **Models**, que sigue siendo la misma, y se muestra activo mientras está abierta.
 - En **Models** y **Recover data**, el progreso se sustituye por el enlace **«← Back to protecting documents»**, que vuelve al paso en el que estaba el asistente sin perder nada, y el botón de la pantalla actual se muestra activo.
 - No se puede cambiar de pantalla desde la cabecera mientras se analiza, se escribe, se recupera o se instala un modelo.
 - Cada paso tiene una sola tarea, un título que es una pregunta, y un pie con «Back» a la izquierda y la acción principal a la derecha.
@@ -615,7 +616,7 @@ El flujo es secuencial y tiene un punto de no retorno (guardar escribe en disco)
    - Los modelos instalados se usan por defecto. Aquí solo se muestra, en una línea, qué modelos se usarán, con un enlace a Models para cambiarlo.
    - **«Your terms list»** (opcional): una línea para elegir un fichero de lista existente o uno nuevo (que todavía no se crea), con un enlace que explica el formato. Un fichero con errores se muestra aquí, con el número de línea y el motivo, sin el valor. La ruta elegida se mantiene al volver a Documents con «Protect more documents», igual que el archivo de recuperación, pero no se guarda en las preferencias.
    - El pie ofrece «Back» y **«Analyse N files»**. Al analizar se muestra el progreso con los eventos de `ProgressSink` y se puede cancelar con el `CancellationToken`. Una contraseña incorrecta o un archivo de recuperación inválido se muestran aquí.
-3. **Review**: ver «Revisión». El pie ofrece «Back» y «Continue», con el aviso de cuántas dudosas quedan sin decidir.
+3. **Review**: ver «Revisión». El pie ofrece «Back» y «Continue», con el aviso de cuántas dudas quedan sin decidir («N doubts undecided · they'll stay as they are»).
 4. **Save**: aquí se elige la **carpeta de salida**, o un fichero `.md` si solo hay una entrada, con las mismas reglas que `process` (carpeta vacía o nueva). La pantalla resume qué se va a escribir (copias, valores sustituidos, archivo de recuperación creado o actualizado y, si hay altas, cuántos términos se añadirán a la lista) y una lista **«Worth a look first»** con lo que conviene revisar antes (dudosas sin decidir, datos de salud, ficheros que no se escribirán). Ofrece «Back to review» y **«Save»**.
    - El análisis se hace con un plan provisional. Al guardar, la ruta de salida se valida y se vuelve a planificar con ella. Se comprueba también que el archivo de recuperación no quede dentro de la salida. Si algo falla, el error se muestra en esta pantalla y la revisión sigue intacta.
    - Si falla la escritura, se vuelve a Documents con el error, como en la v2.
@@ -642,34 +643,32 @@ El flujo es secuencial y tiene un punto de no retorno (guardar escribe en disco)
 
 ### Revisión
 
-- **Se revisa por valor, no por aparición.** Cada fila es un valor distinto (el mismo valor normalizado que comparte token), con su categoría (un punto del color de la categoría), el código que recibirá y el número de apariciones y de ficheros. Una decisión sobre un valor se aplica a todas sus apariciones.
-- **Composición**: a la izquierda, la lista de valores; a la derecha, la vista previa del texto con el conmutador **«Result / Original»** y la navegación entre apariciones (‹ ›).
-  - **Result** muestra el texto tal como se escribirá: los códigos como etiquetas del color de su categoría y las dudosas subrayadas.
-  - **Original** muestra el **fichero de entrada tal cual**, sin colores ni códigos, alrededor de la aparición seleccionada. Los ficheros de texto (`.txt`, `.md`, `.csv`, `.tsv`, `.json`) se muestran como están en disco, decodificados igual que al extraerlos. Word, Excel, PDF e imágenes no son texto: se muestra el texto que Nemo ha leído, sin marcas, con una nota que lo explica.
-- **Cabecera de la pantalla**: «Nemo is unsure about N values», con el progreso «X of N decided».
-- **Pestañas** con su recuento: **«To decide»** (dudosas sin decidir), **«Will be replaced»** y **«Left as is»**. Dentro de cada pestaña, los valores se agrupan por categoría, cada grupo con su acción en bloque, por ejemplo «Replace all places». Hay un buscador y un filtro de categoría.
-- **Estado inicial según la confianza**:
+Diseño de referencia: tablero **6C** (revisión) y **7A** (alta a mano) del lienzo de la revisión, en `odd/mockups/`.
 
-  | Confianza | Estado inicial | Acción |
-  |---|---|---|
-  | `Low` (dudosa) | Por decidir; si no se decide, no se sustituye | «Replace» o «Leave as is», con el motivo (`low score: 2/4…`) |
-  | `Medium` | Se sustituye | «Undo» |
-  | `High` | Se sustituye | «Undo» |
-
-- **Teclado**: ↑ ↓ mueven la selección, R sustituye, L deja como está y / va al buscador.
-- **Se puede continuar con dudosas pendientes.** Las que no se decidan quedan sin sustituir, igual que en la CLI, y el informe las lista. El pie indica cuántas quedan. No se obliga a decidirlas todas, porque con cientos de lugares del NER eso lleva a aceptarlas a ciegas.
-- **Añadir a mano**: el usuario selecciona texto en la vista previa y le asigna una categoría; no elige ninguna regla.
-  - La categoría se elige con un **selector con buscador integrado**. Busca por nombre y por ejemplos (DNI, IBAN, email…) sin distinguir mayúsculas ni acentos. Primero aparecen las sugeridas (persona, lugar, organización). Se maneja con el teclado (↑ ↓, Enter, Esc). El diálogo muestra el alcance («4 occurrences in 3 files»), el código que recibirá («Becomes [PERSON_04] in every file») y el botón «Add as <categoría>».
+- **Se revisa por valor, no por aparición.** Un valor es el mismo valor normalizado que comparte código. Una decisión sobre un valor se aplica a todas sus apariciones, en todos los ficheros. Una **duda** es un valor de confianza `Low` que nadie ha decidido y que la lista de términos no conserva; los demás valores ya están decididos de entrada (`Medium` y `High` se ocultan; las conservadas por la lista de términos se dejan como están).
+- **Vocabulario**: en la interfaz, **«Hide»** es sustituir por un código y **«Leave»** («Leave as is») es dejar el valor en el texto. Las acciones de `core` y el informe no cambian de nombre.
+- **Composición**, de izquierda a derecha:
+  - **Barra lateral**: «Your review», el progreso «X of N doubts» con su barra, la línea «M values are already hidden without you doing anything» (los valores que no eran dudas y que el usuario no ha tocado) y la lista de **documentos**. Cada documento muestra una etiqueta: «N doubts», «✓ reviewed» o «✓ no doubts». El documento abierto despliega sus dudas, cada una con su estado (● actual, ○ pendiente, ✓ ocultada, – dejada como está) y los valores **añadidos a mano** («+ X · added by you»). Pulsar un documento o una duda la abre.
+  - **Franja guía**: un segmento por cada duda del documento, «Doubt N of M in this document: “X”», «then, K more in J other documents» y las teclas O, D y →.
+  - **Dos paneles de texto**, siempre a la vez: **«Your document»** (el texto tal como es, con los valores marcados) y **«What the AI will see»** (los valores ocultos como códigos del color de su categoría). Son el texto que Nemo ha leído: para los ficheros de texto (`.txt`, `.md`, `.csv`, `.tsv`, `.json`) es el del disco; para Word, Excel, PDF e imágenes, el panel izquierdo lleva una nota que explica que no es el fichero. Se muestra una ventana de 40 líneas alrededor de la duda actual. No hay conmutador Original/Resultado, ni navegación entre apariciones, ni pestañas, buscador, filtro de categoría ni acciones en bloque.
+- **Las dudas llegan de una en una.** La duda actual se marca en los dos paneles, el panel se desplaza hasta ella y se abre un **popover anclado** a su primera aparición, «Hide “X”?» con «Doubt · categoría», el motivo (`low score: 2/4…`) y los botones **«Hide»**, **«Leave»** y **«Skip»**. Decidir pasa a la siguiente duda pendiente del documento (y da la vuelta al llegar al final). **«Skip»** pasa a la siguiente sin decidir nada; la duda sigue pendiente. Al terminar un documento aparece una tarjeta «This document is ready. Next: <fichero>, with N doubts.» con «Go to next →».
+- **Cualquier valor se puede pulsar, en los dos paneles.** Un valor ocultado abre un popover con «Leave as is»; uno dejado como está, con «Hide»; uno dudoso, el de la duda. El popover dice el código que recibe, el motivo y el número de apariciones y de ficheros. Pulsar fuera, o Esc, lo cierra. Cualquier decisión es por valor.
+- **Teclado** (solo en esta pantalla, y no mientras se escribe, se analiza o se escribe en disco): **O** oculta y **D** deja como está la duda actual (o el valor del popover abierto), **→** pasa a la siguiente duda sin decidir y **Esc** cierra el popover.
+- **Se puede continuar con dudas pendientes.** Las que no se decidan quedan sin sustituir, igual que en la CLI, y el informe las lista. El pie indica cuántas quedan. No se obliga a decidirlas todas, porque con cientos de lugares del NER eso lleva a aceptarlas a ciegas.
+- **Añadir a mano** (tablero 7A): el usuario **selecciona texto en «Your document»**, arrastrando o pulsando una palabra, y se abre un popover anclado a la selección con el contenido del diálogo de siempre; el usuario no elige ninguna regla. No hay botón «Add a value by hand…» ni modo de selección.
+  - La categoría se elige con un **selector con buscador integrado**. Busca por nombre y por ejemplos (DNI, IBAN, email…) sin distinguir mayúsculas ni acentos. Primero aparecen las sugeridas (persona, lugar, organización). Se maneja con el teclado (↑ ↓, Enter, Esc). El popover muestra el alcance («4 occurrences in 3 files»), el código que recibirá («Becomes [PERSON_04] in every file») y el botón «Add as <categoría>».
+  - Con una lista de términos elegida, el popover añade la casilla **«Always hide it (add to my terms list)»**, desmarcada.
+  - **Después de añadir**, un aviso dice «You hid “X” in N places in M documents as CODE» con **«Undo»**. Deshacer saca el valor de la lista de añadidos y deja de ocultarlo; si se había marcado la casilla, también retira el alta de la lista de términos que aún no se ha escrito. El valor aparece en la barra lateral como «+ X · added by you» mientras no se deshaga. El aviso desaparece al tomar otra decisión o cambiar de documento.
   - La detección se añade a **todas las apariciones del valor en todos los ficheros** de la ejecución, solo con palabras completas («Ana» no coincide dentro de «Mariana»). La búsqueda vive en `core` (issue #29), no en la interfaz, y funciona en dos pasos:
-    1. `find_occurrences(value, category, &[Analysis])` busca sin modificar nada. Con `occurrences()` y `files()` el diálogo muestra el alcance.
+    1. `find_occurrences(value, category, &[Analysis])` busca sin modificar nada. Con `occurrences()` y `files()` el popover muestra el alcance.
     2. Al confirmar, `Occurrences::add_to(&mut [Analysis])` añade las detecciones. Si los análisis ya no son los mismos con los que se buscó (por ejemplo, porque se ha vuelto a analizar), devuelve `StaleOccurrences` sin añadir nada. En ese caso la interfaz repite la búsqueda y vuelve a pedir confirmación.
-  - Las detecciones añadidas a mano tienen `rule_id: "manual"` y confianza `High`, así que se sustituyen y se listan con las de confianza alta. Se pueden deshacer como cualquier otra.
+  - Las detecciones añadidas a mano tienen `rule_id: "manual"` y confianza `High`, así que se sustituyen. Se pueden deshacer como cualquier otra: el valor queda en el texto, dejado como está, y se puede volver a ocultar pulsándolo.
   - **Normalización**: el código sale de la categoría, así que solo los secretos se comparan tal cual. Un nombre de usuario o un email añadidos a mano usan la normalización por defecto (sin distinguir mayúsculas, acentos, espacios ni guiones), no la comparación de su propia regla. Se aceptó así para mantener la API simple.
   - Una selección vacía, o sin letras ni dígitos, devuelve `EmptyValue`, de modo que la interfaz no ofrece la acción «Añadir».
   - Si una dudosa (`Low`) se solapa con una detección añadida a mano, se descarta, para que nunca la tape.
 - **Lista de términos** (solo si se ha elegido una en el paso 2):
-  - Las detecciones de la lista aparecen en «Will be replaced» con el motivo «from your terms list», y las conservadas por la lista en «Left as is» con el motivo «in your keep list». Las dos se pueden cambiar como cualquier otra, solo para esta ejecución.
-  - El diálogo de «Añadir a mano» tiene la casilla **«Also add to my terms list»**, y «Leave as is» ofrece **«Always leave as is»**, que añade el valor a conservar.
+  - Las detecciones de la lista se ocultan de entrada y su popover dice «from your terms list»; las conservadas por la lista se dejan como están y dicen «in your keep list». Las dos se pueden cambiar como cualquier otra, solo para esta ejecución, y las conservadas no cuentan como dudas.
+  - El popover de la duda ofrece **«Always leave as is»**, que añade el valor a conservar, y el de añadir a mano, la casilla **«Always hide it (add to my terms list)»**.
   - Estas altas no se escriben al momento: se escriben en el paso 4, al guardar, añadiendo líneas al final del fichero (o creándolo), de forma atómica. Si una línea ya existe, no se repite. Si un valor va a proteger y ya está en conservar, o al revés, se cambia de sección en vez de duplicarlo.
   - Deshacer una detección de la lista no la quita del fichero. Para quitarla, se edita el fichero.
 

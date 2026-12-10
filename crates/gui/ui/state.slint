@@ -12,36 +12,77 @@ export struct InputRow {
     format: string,
 }
 
-export struct CategoryChip {
-    // Category index (see AppState.category-name), or -1 for every category.
-    id: int,
-    // Values of the category in the current tab.
-    count: int,
+// A word of the text shown in a pane of the review, or a code in its place.
+export struct DocWord {
+    text: string,
+    // 0 plain text, 1 part of a value that will be hidden, 2 part of a doubt
+    // nobody decided, 3 part of a value that stays as it is.
+    kind: int,
+    category: int,
+    // Index of the value in the Rust review list, or -1 for plain text.
+    value: int,
+    // Byte offsets of the word in the text of the pane, and where the value it
+    // belongs to starts in the whole text of the file.
+    start: int,
+    end: int,
+    span-start: int,
+    // Position among the words of the pane (for the selection).
+    index: int,
+    // A space follows the word.
+    space: bool,
+    // Part of the occurrence the popover or the guide is on, and its first
+    // word.
+    current: bool,
+    anchor: bool,
+    // A code such as [PERSON_01].
+    code: bool,
 }
 
-export struct ValueRow {
+// A line of the text: its words.
+export struct DocParagraph {
+    words: [DocWord],
+}
+
+// A row of the sidebar under the file on screen.
+export struct DoubtRow {
     // Index of the value in the Rust review list.
-    id: int,
-    value: string,
+    value: int,
+    text: string,
     category: int,
+    // 0 pending, 1 hidden, 2 left as it is.
+    state: int,
+    current: bool,
+    // Added by the user, not a doubt.
+    manual: bool,
+}
+
+// An analysed file in the sidebar.
+export struct ReviewFile {
+    // Position among the analysed files.
+    analysis: int,
+    name: string,
+    // Doubts nobody decided, and all of them.
+    pending: int,
+    total: int,
+    active: bool,
+    // Only for the file on screen.
+    rows: [DoubtRow],
+}
+
+// What the popover of a value says.
+export struct Datum {
+    value: int,
+    text: string,
+    category: int,
+    // 0 a doubt nobody decided, 1 hidden, 2 left as it is.
+    state: int,
     token: string,
+    reason: string,
     occurrences: int,
     files: int,
-    reason: string,
-    // 0 uncertain (Low), 1 Medium, 2 High.
-    level: int,
     // What the terms list did: 0 nothing, 1 found because of a term to
     // protect, 2 detected but inside a term to keep.
     origin: int,
-    replaced: bool,
-    selected: bool,
-}
-
-// The values of one category in the current tab.
-export struct ValueGroup {
-    category: int,
-    count: int,
-    values: [ValueRow],
 }
 
 export struct Notice {
@@ -216,40 +257,54 @@ export global AppState {
     callback analyze();
     callback cancel();
 
-    // Review.
-    // The tab: 0 To decide, 1 Will be replaced, 2 Left as is.
-    in-out property <int> tab;
-    in property <int> count-decide;
-    in property <int> count-replaced;
-    in property <int> count-left;
-    // Uncertain values, and those the user replaced or left.
+    // Review (SPEC «Revisión»): the files with their doubts, a guide strip
+    // and two panes with the text.
+    in property <[ReviewFile]> review-files;
+    // Doubts (values Nemo is unsure about) the user decided, and all of them.
     in property <int> uncertain-total;
     in property <int> uncertain-decided;
-    // The categories of the current tab, for the filter; the first is -1.
-    in property <[CategoryChip]> categories;
-    in-out property <int> category-filter: -1;
-    in-out property <string> search;
-    in property <[ValueGroup]> groups;
-    in property <int> analyzed-files;
-    in property <int> distinct-values;
-    in property <int> pending;
+    // Sure values the user left as they are.
     in property <int> discarded;
-    in property <string> preview-file;
-    // The Original view: the input file exactly as it is on disk, around the
-    // shown occurrence. For Word, Excel, PDF and images, which are not text,
-    // the text Nemo read, and `preview-original-extracted` is true.
-    in property <string> preview-original;
-    in property <bool> preview-original-extracted;
-    // The same text as it will be written, with the tokens in place.
-    in property <styled-text> preview-result;
-    // Show the expected result (the default) or the detections.
-    in-out property <bool> show-result: true;
-    in property <string> preview-plain;
-    in property <string> preview-value;
-    in property <int> preview-index;
-    in property <int> preview-total;
-    in property <bool> has-preview;
-    in-out property <bool> select-mode;
+    // Values hidden without the user doing anything.
+    in property <int> hidden-automatically;
+    // The guide: «Doubt N of M in this document: X», and the doubts that are
+    // left in other documents. `guide-position` is 0 when the document has
+    // nothing left to decide; `guide-segments` has one entry per doubt of
+    // the document: 0 pending, 1 decided, 2 current.
+    in property <int> guide-position;
+    // Index of the current doubt's value in the Rust review list, or -1.
+    in property <int> current-value: -1;
+    in property <int> guide-total;
+    in property <string> guide-value;
+    in property <[int]> guide-segments;
+    in property <int> guide-more;
+    in property <int> guide-more-files;
+    // The next document with doubts (empty when there is none).
+    in property <string> next-file;
+    in property <int> next-file-doubts;
+    // The text on screen. `doc-serial` changes when the view moves by itself,
+    // so the panes scroll to the occurrence.
+    in property <bool> has-doc;
+    // True for Word, Excel, PDF and images: the text Nemo read, not the file.
+    in property <bool> doc-extracted;
+    in property <int> doc-serial;
+    in property <[DocParagraph]> doc-left;
+    in property <[DocParagraph]> doc-ai;
+    // The value whose popover is open (see `datum`), and the pane that
+    // shows it: 0 «Your document», 1 «What the AI will see».
+    in property <bool> datum-open;
+    in property <Datum> datum;
+    in-out property <int> datum-pane: 1;
+    // The words selected in «Your document» (positions in the pane), or -1.
+    in-out property <int> selection-from: -1;
+    in-out property <int> selection-to: -1;
+    // The last value added by hand, for the toast: «You hid X in N places in
+    // M documents as CODE». Empty when there is none.
+    in property <string> toast-value;
+    in property <int> toast-places;
+    in property <int> toast-files;
+    in property <string> toast-code;
+    in property <bool> toast-terms;
     in property <string> add-selection;
     // Occurrences found for the selection, or -1 before searching.
     in property <int> add-occurrences: -1;
@@ -263,25 +318,30 @@ export global AppState {
     in property <[int]> add-matches;
     in property <[string]> add-codes;
     in property <string> add-code;
-    // «Also add to my terms list» in the manual add (only with a list).
+    // «Always hide it (add to my terms list)» in the manual add (only with a
+    // list).
     in-out property <bool> add-to-terms;
     // Whether each of add-matches is one of the suggested categories.
     in property <[bool]> add-suggested;
 
-    // The tab, the search or the category filter changed.
-    callback filter-changed();
-    // Replace (0), leave (1) or undo (2) the value with this id; every
-    // occurrence follows.
+    // Hide (0), leave (1) or undo (2) the value with this index; every
+    // occurrence follows. Deciding the current doubt moves on to the next.
     callback decide(int, int);
-    // The same for the selected value, from the keyboard.
-    callback decide-selected(int);
-    callback move-selection(int);
-    callback select-value(int);
-    // Applies an action (0, 1 or 2) to the values of a category in the tab.
-    callback bulk(int, int);
+    // Moves to the next doubt without deciding this one.
+    callback skip();
+    // Shows another document (position among the analysed files).
+    callback open-file(int);
+    // Goes to the next document with doubts.
+    callback next-file-clicked();
+    // Makes a doubt of the sidebar the current one (index of the value).
+    callback focus-doubt(int);
+    // Opens the popover of a value: its index and where the occurrence
+    // starts in the text of the pane.
+    callback open-datum(int, int);
+    // Closes the popover (and cancels a manual add).
+    callback close-popover();
     callback add-query-changed();
-    callback previous-occurrence();
-    callback next-occurrence();
+    // The selection in «Your document», as byte offsets in its text.
     callback selection-changed(int, int);
     callback prepare-add(int);
     callback confirm-add();
@@ -289,6 +349,8 @@ export global AppState {
     // the terms list to keep, when saving.
     callback keep-always(int);
     callback cancel-add();
+    // Takes back the value added by hand that the toast tells about.
+    callback undo-add();
     callback back();
     callback apply();
 

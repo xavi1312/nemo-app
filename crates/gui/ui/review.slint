@@ -1,10 +1,12 @@
-// Step 3 · Review (SPEC «Revisión», design C3): the values Nemo is unsure
-// about first, tabs for what will be replaced and what is left as it is, and
-// the extracted text on the right.
+// Step 3 · Review (SPEC «Revisión», boards 6C and 7A): the documents and
+// their doubts on the left, a guide strip, and two texts side by side, «Your
+// document» and «What the AI will see». Doubts come one at a time; any value
+// can be clicked to leave it as it is, and selecting text adds a value by
+// hand.
 
 import { ScrollView } from "std-widgets.slint";
-import { Theme, NemoButton, Pill, Footer } from "theme.slint";
-import { AppState, ValueRow, ValueGroup } from "state.slint";
+import { Theme, NemoButton, Pill, Footer, VCenter } from "theme.slint";
+import { AppState, DocWord, DocParagraph, DoubtRow, ReviewFile } from "state.slint";
 
 // A text field with a placeholder, a clear button and keyboard hooks. It
 // never uses the system widget so it can match the design and so keys such
@@ -88,136 +90,6 @@ component SearchField inherits Rectangle {
     }
 }
 
-// A tab of the value list with the number of values in it.
-component TabButton inherits Rectangle {
-    in property <string> text;
-    in property <int> count;
-    in property <bool> active;
-    // The tab that needs the user: its count is highlighted.
-    in property <bool> attention;
-    callback clicked();
-    height: 48px;
-    width: row.preferred-width;
-    accessible-role: tab;
-    accessible-label: root.text + ", " + root.count;
-    accessible-checked: root.active;
-    accessible-action-default => { root.clicked(); }
-
-    row := HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 8px;
-        Text {
-            text: root.text;
-            font-size: 14px;
-            font-weight: root.active ? 600 : 400;
-            color: root.active ? Theme.text : Theme.muted;
-            vertical-alignment: center;
-        }
-        VerticalLayout {
-            alignment: center;
-            Pill {
-                text: root.count;
-                kind: root.attention && root.count > 0 ? 1 : 2;
-            }
-        }
-    }
-    Rectangle {
-        y: parent.height - 2px;
-        height: 2px;
-        background: root.active ? Theme.accent : transparent;
-    }
-    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-}
-
-// «All categories ▾» or the category being filtered.
-component FilterButton inherits Rectangle {
-    in property <int> category;
-    in property <bool> open;
-    callback clicked();
-    height: 34px;
-    width: row.preferred-width + 24px;
-    border-radius: 9px;
-    border-width: 1px;
-    border-color: root.category >= 0 || root.open ? Theme.accent : Theme.border-strong;
-    background: root.category >= 0 ? Theme.accent-soft : Theme.surface;
-    accessible-role: button;
-    accessible-label: AppState.category-name(root.category);
-    accessible-expandable: true;
-    accessible-expanded: root.open;
-    accessible-action-default => { root.clicked(); }
-
-    row := HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 8px;
-        if root.category >= 0: VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: 10px;
-                height: 10px;
-                border-radius: 5px;
-                background: Theme.category-colors[root.category];
-            }
-        }
-        Text {
-            text: root.category >= 0 ? AppState.category-name(root.category) : @tr("All categories");
-            font-size: 13px;
-            color: Theme.text-soft;
-            vertical-alignment: center;
-        }
-        Text { text: "▾"; font-size: 11px; color: Theme.muted; vertical-alignment: center; }
-    }
-    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-}
-
-// One side of the preview switch.
-component Segment inherits Rectangle {
-    in property <string> text;
-    in property <bool> active;
-    callback clicked();
-    height: 30px;
-    width: label.preferred-width + 24px;
-    border-radius: 7px;
-    background: root.active ? Theme.surface : transparent;
-    accessible-role: button;
-    accessible-label: root.text;
-    accessible-checked: root.active;
-    accessible-action-default => { root.clicked(); }
-    label := Text {
-        text: root.text;
-        font-size: 12px;
-        font-weight: root.active ? 600 : 400;
-        color: root.active ? Theme.text : Theme.muted;
-        vertical-alignment: center;
-        horizontal-alignment: center;
-    }
-    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-}
-
-// Switches the preview between the expected result and the original text.
-component PreviewSwitch inherits Rectangle {
-    height: 36px;
-    width: segments.preferred-width;
-    border-radius: 9px;
-    background: Theme.chip;
-    segments := HorizontalLayout {
-        padding: 3px;
-        spacing: 2px;
-        Segment {
-            text: @tr("Result");
-            active: AppState.show-result;
-            clicked => { AppState.show-result = true; }
-        }
-        Segment {
-            text: @tr("Original");
-            active: !AppState.show-result;
-            clicked => { AppState.show-result = false; }
-        }
-    }
-}
-
-// A small button of a row or a group.
 // A labelled tick box, for the choices of the add dialog.
 component TickBox inherits Rectangle {
     in-out property <bool> checked;
@@ -258,191 +130,6 @@ component RowButton inherits NemoButton {
     font-size: 12px;
 }
 
-component ValueLine inherits Rectangle {
-    in property <ValueRow> item;
-    callback interacted();
-    background: root.item.selected ? Theme.row-selected : Theme.surface;
-    accessible-role: list-item;
-    accessible-label: root.item.value;
-    accessible-checked: root.item.selected;
-    accessible-action-default => { AppState.select-value(root.item.id); }
-
-    TouchArea {
-        clicked => {
-            AppState.select-value(root.item.id);
-            root.interacted();
-        }
-    }
-    if root.item.selected: Rectangle { x: 0; width: 3px; background: Theme.accent; }
-
-    HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
-        padding-top: 12px;
-        padding-bottom: 12px;
-        spacing: 12px;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 3px;
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                Text {
-                    text: root.item.value;
-                    font-size: 14px;
-                    font-weight: root.item.selected ? 600 : 500;
-                    overflow: elide;
-                    min-width: min(self.preferred-width, 240px);
-                    color: AppState.tab == 2 ? Theme.muted : Theme.text;
-                }
-                Text {
-                    text: "×" + root.item.occurrences + " " + @tr("in {n} file" | "in {n} files" % root.item.files);
-                    font-size: 12px;
-                    color: Theme.muted;
-                    vertical-alignment: center;
-                }
-            }
-            if root.item.reason != "": Text {
-                text: root.item.reason;
-                font-size: 12px;
-                color: Theme.warn;
-                overflow: elide;
-            }
-            // What the terms list did, worded here so it can be translated.
-            if root.item.origin == 1: Text {
-                text: @tr("from your terms list");
-                font-size: 12px;
-                color: Theme.text-soft;
-                overflow: elide;
-            }
-            if root.item.origin == 2: Text {
-                text: @tr("in your keep list");
-                font-size: 12px;
-                color: Theme.text-soft;
-                overflow: elide;
-            }
-            if root.item.replaced && root.item.token != "": HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                Text { text: @tr("Replaced as"); font-size: 12px; color: Theme.ok; vertical-alignment: center; }
-                Text { text: root.item.token; font-family: "monospace"; font-size: 12px; color: Theme.ok; vertical-alignment: center; }
-            }
-        }
-        HorizontalLayout {
-            spacing: 8px;
-            // Uncertain values to decide, and certain ones that were left.
-            if AppState.tab == 0 || AppState.tab == 2: VerticalLayout {
-                alignment: center;
-                RowButton {
-                    text: @tr("Replace");
-                    primary: AppState.tab == 0 && root.item.selected;
-                    enabled: !AppState.busy;
-                    clicked => { AppState.decide(root.item.id, 0); root.interacted(); }
-                }
-            }
-            if AppState.tab == 0: VerticalLayout {
-                alignment: center;
-                RowButton {
-                    text: @tr("Leave as is");
-                    enabled: !AppState.busy;
-                    clicked => { AppState.decide(root.item.id, 1); root.interacted(); }
-                }
-            }
-            // «Always leave as is» adds the value to the terms list to keep.
-            if AppState.terms-chosen && (AppState.tab == 0 || AppState.tab == 1): VerticalLayout {
-                alignment: center;
-                RowButton {
-                    text: @tr("Always leave as is");
-                    quiet: true;
-                    enabled: !AppState.busy;
-                    clicked => { AppState.keep-always(root.item.id); root.interacted(); }
-                }
-            }
-            // A replaced value, or an uncertain one that was left (one the
-            // terms list keeps has nothing to undo).
-            if AppState.tab == 1 || (AppState.tab == 2 && root.item.level == 0 && root.item.origin != 2): VerticalLayout {
-                alignment: center;
-                RowButton {
-                    text: @tr("Undo");
-                    quiet: true;
-                    enabled: !AppState.busy;
-                    clicked => { AppState.decide(root.item.id, 2); root.interacted(); }
-                }
-            }
-        }
-    }
-    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.divider; }
-}
-
-component GroupHeader inherits Rectangle {
-    in property <ValueGroup> group;
-    callback interacted();
-    background: Theme.background;
-    HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
-        padding-top: 8px;
-        padding-bottom: 8px;
-        spacing: 8px;
-        VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: 10px;
-                height: 10px;
-                border-radius: 5px;
-                background: Theme.category-colors[root.group.category];
-            }
-        }
-        Text {
-            text: AppState.category-name(root.group.category) + " · " + root.group.count;
-            font-size: 13px;
-            font-weight: 600;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-            overflow: elide;
-        }
-        if AppState.tab == 0 || AppState.tab == 2: VerticalLayout {
-            alignment: center;
-            RowButton {
-                control-height: 28px;
-                text: @tr("Replace all");
-                enabled: !AppState.busy;
-                clicked => { AppState.bulk(root.group.category, 0); root.interacted(); }
-            }
-        }
-        if AppState.tab == 0: VerticalLayout {
-            alignment: center;
-            RowButton {
-                control-height: 28px;
-                text: @tr("Leave all");
-                enabled: !AppState.busy;
-                clicked => { AppState.bulk(root.group.category, 1); root.interacted(); }
-            }
-        }
-        if AppState.tab == 1: VerticalLayout {
-            alignment: center;
-            RowButton {
-                control-height: 28px;
-                text: @tr("Undo all");
-                enabled: !AppState.busy;
-                clicked => { AppState.bulk(root.group.category, 2); root.interacted(); }
-            }
-        }
-    }
-    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
-}
-
-component Legend inherits HorizontalLayout {
-    in property <color> swatch;
-    in property <string> text;
-    spacing: 6px;
-    alignment: start;
-    VerticalLayout {
-        alignment: center;
-        Rectangle { width: 14px; height: 3px; background: root.swatch; }
-    }
-    Text { text: root.text; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
-}
 
 // The open list of the category selector: a search field above the
 // categories it finds. The search itself is in Rust (`search_categories`):
@@ -641,9 +328,94 @@ component CategoryPicker inherits VerticalLayout {
     if root.open: PickerBox { closed => { root.open = false; } }
 }
 
-// What the user does with a selection in the preview: the scope of the
-// manual add, the category and the code it gets.
-component AddPopover inherits Rectangle {
+// One word of a pane, or a code in the place of a value. It reports where it
+// is, so the pane can anchor a popover to it and scroll to it, and whether
+// the pointer is over it, so the pane can tell what the user clicked or
+// selected.
+component WordView inherits Rectangle {
+    in property <DocWord> item;
+    // 0 «Your document», 1 «What the AI will see».
+    in property <int> pane;
+    // The pointer, in window coordinates, while it is over the pane.
+    in property <bool> probing;
+    in property <length> probe-x;
+    in property <length> probe-y;
+    callback hovered(DocWord, bool);
+    // The word the popover hangs from moved: its position and height.
+    callback popover-moved(length, length, length);
+    // The occurrence the guide is on moved.
+    callback target-moved(length, length, length);
+
+    out property <bool> under: root.probing
+        && root.probe-x >= root.absolute-position.x
+        && root.probe-x < root.absolute-position.x + root.width
+        && root.probe-y >= root.absolute-position.y
+        && root.probe-y < root.absolute-position.y + root.height;
+    property <bool> selected: root.pane == 0 && AppState.selection-from >= 0
+        && root.item.index >= min(AppState.selection-from, AppState.selection-to)
+        && root.item.index <= max(AppState.selection-from, AppState.selection-to);
+    property <bool> popover-anchor: (root.item.anchor && AppState.datum-open && AppState.datum-pane == root.pane)
+        || (root.pane == 0 && AppState.add-selection != "" && root.item.index == min(AppState.selection-from, AppState.selection-to));
+    property <color> tint: Theme.category-colors[root.item.category];
+    property <color> highlight: root.selected ? #D6E2FF
+        : root.item.kind == 1 ? Theme.category-backgrounds[root.item.category]
+        : root.item.kind == 2 ? Theme.warn-bg
+        : transparent;
+
+    // A normal line of text (1.6 times the font); a value is one chip.
+    property <length> pad: root.item.kind == 0 ? 0px : root.item.code ? 6px : 3px;
+    height: 24px;
+    width: mark.width + gap.width;
+    accessible-role: text;
+    accessible-label: root.item.text;
+
+    function report() {
+        if (root.popover-anchor) {
+            root.popover-moved(root.absolute-position.x, root.absolute-position.y, root.height);
+        }
+        if (root.item.anchor) {
+            root.target-moved(root.absolute-position.x, root.absolute-position.y, root.height);
+        }
+    }
+    init => { root.report(); }
+    changed absolute-position => { root.report(); }
+    changed popover-anchor => { root.report(); }
+    changed under => { root.hovered(root.item, root.under); }
+
+    mark := Rectangle {
+        x: 0px;
+        y: 1px;
+        height: 22px;
+        width: label.preferred-width + 2 * root.pad;
+        border-radius: root.item.code ? 5px : 3px;
+        background: root.highlight;
+        border-width: root.item.current ? 2px : 0px;
+        border-color: root.item.kind == 2 ? Theme.warn-edge : Theme.accent;
+        // Doubts are underlined; values left as they are, thinly.
+        if root.item.kind == 2 || root.item.kind == 3: Rectangle {
+            y: parent.height - (root.item.kind == 2 ? 2px : 1px);
+            height: root.item.kind == 2 ? 2px : 1px;
+            background: root.item.kind == 2 ? Theme.warn-edge : Theme.faint;
+        }
+        label := Text {
+            x: root.pad;
+            height: parent.height;
+            text: root.item.text;
+            font-size: root.item.code ? 13px : 15px;
+            font-family: root.item.code ? "monospace" : "";
+            color: root.item.code ? root.tint : root.item.kind == 3 ? Theme.text-soft : Theme.text;
+            vertical-alignment: center;
+        }
+    }
+    // The space between words, as wide as one of the font.
+    gap := Rectangle {
+        x: mark.width;
+        width: root.item.space ? 4px : 0px;
+    }
+}
+
+// The frame of a popover anchored to a word.
+component PopoverFrame inherits Rectangle {
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
@@ -651,6 +423,107 @@ component AddPopover inherits Rectangle {
     drop-shadow-blur: 24px;
     drop-shadow-color: #14191E29;
     drop-shadow-offset-y: 10px;
+}
+
+// What a click on a value says: why a doubt is one, or what a hidden or left
+// value does, and what the user can do (SPEC «Revisión»).
+component DatumPopover inherits PopoverFrame {
+    height: body.preferred-height;
+    accessible-role: groupbox;
+    accessible-label: AppState.datum.text;
+
+    body := VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: AppState.datum.state == 0 ? @tr("Hide “{}”?", AppState.datum.text)
+                    : AppState.datum.state == 1 ? @tr("“{}” is hidden", AppState.datum.text)
+                    : @tr("“{}” stays as it is", AppState.datum.text);
+                font-size: 14px;
+                font-weight: 600;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+            if AppState.datum.state == 0: Text {
+                text: @tr("Doubt · {}", AppState.category-name(AppState.datum.category));
+                font-size: 12px;
+                color: Theme.warn-pill-text;
+            }
+        }
+        if AppState.datum.reason != "": Text {
+            text: AppState.datum.reason;
+            font-size: 13px;
+            color: Theme.text-soft;
+            wrap: word-wrap;
+        }
+        if AppState.datum.origin == 1: Text {
+            text: @tr("from your terms list");
+            font-size: 13px;
+            color: Theme.text-soft;
+        }
+        if AppState.datum.origin == 2: Text {
+            text: @tr("in your keep list");
+            font-size: 13px;
+            color: Theme.text-soft;
+        }
+        if AppState.datum.state == 1 && AppState.datum.token != "": HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Text { text: @tr("Becomes"); font-size: 13px; color: Theme.text-soft; vertical-alignment: center; }
+            Text { text: AppState.datum.token; font-family: "monospace"; font-size: 13px; color: Theme.category-colors[AppState.datum.category]; vertical-alignment: center; }
+        }
+        Text {
+            text: @tr("{n} occurrence" | "{n} occurrences" % AppState.datum.occurrences) + " "
+                + @tr("in {n} file" | "in {n} files" % AppState.datum.files);
+            font-size: 12px;
+            color: Theme.muted;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            // Hide: for a doubt, or for a value that stays as it is.
+            if AppState.datum.state != 1: RowButton {
+                text: @tr("Hide");
+                primary: true;
+                enabled: !AppState.busy;
+                clicked => { AppState.decide(AppState.datum.value, 0); }
+            }
+            if AppState.datum.state == 0: RowButton {
+                text: @tr("Leave");
+                enabled: !AppState.busy;
+                clicked => { AppState.decide(AppState.datum.value, 1); }
+            }
+            if AppState.datum.state == 1: RowButton {
+                text: @tr("Leave as is");
+                primary: true;
+                enabled: !AppState.busy;
+                clicked => { AppState.decide(AppState.datum.value, 1); }
+            }
+            if AppState.datum.state == 0: RowButton {
+                text: @tr("Skip");
+                quiet: true;
+                enabled: !AppState.busy;
+                clicked => { AppState.skip(); }
+            }
+        }
+        // «Always leave as is» adds the value to the terms list to keep.
+        if AppState.terms-chosen && AppState.datum.state != 2: HorizontalLayout {
+            alignment: start;
+            RowButton {
+                text: @tr("Always leave as is");
+                quiet: true;
+                enabled: !AppState.busy;
+                clicked => { AppState.keep-always(AppState.datum.value); }
+            }
+        }
+    }
+}
+
+// What the user does with a selection in «Your document»: the scope of the
+// manual add, the category and the code it gets.
+component AddPopover inherits PopoverFrame {
     height: body.preferred-height;
     accessible-role: groupbox;
     accessible-label: @tr("Add selected text");
@@ -678,7 +551,7 @@ component AddPopover inherits Rectangle {
         }
         picker := CategoryPicker { }
         if AppState.terms-chosen: TickBox {
-            label: @tr("Also add to my terms list");
+            label: @tr("Always hide it (add to my terms list)");
             checked <=> AppState.add-to-terms;
         }
         HorizontalLayout {
@@ -704,341 +577,579 @@ component AddPopover inherits Rectangle {
     }
 }
 
+// One of the two panes of text. Every word is an element of a wrapping
+// layout (Slint's text cannot tell where a word is), so popovers can hang
+// from a word, the pane can scroll to one, and a click or a drag over the
+// words says what was clicked or selected.
+component DocPane inherits Rectangle {
+    // 0 «Your document», 1 «What the AI will see».
+    in property <int> pane;
+    in property <string> caption;
+    in property <[DocParagraph]> paragraphs;
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: root.pane == 1 ? #B9DAD6 : Theme.border;
+    border-radius: 12px;
+    clip: true;
+
+    // Where the popover hangs, relative to this pane.
+    property <length> anchor-x;
+    property <length> anchor-y;
+    property <length> anchor-h;
+    // The place last scrolled to, so scrolling by hand is left alone.
+    property <length> last-rel: -1px;
+    property <int> last-serial: -1;
+    // The word under the pointer, and the one where the button went down.
+    property <DocWord> hover;
+    property <bool> hover-valid;
+    property <DocWord> press;
+    property <bool> press-valid;
+
+    pure function content-y(window-y: length) -> length {
+        window-y - scroller.absolute-position.y - scroller.content-y
+    }
+
+    // Scrolls to the occurrence the guide is on, once per move of the view.
+    function reveal(window-y: length, h: length) {
+        if (root.content-y(window-y) != root.last-rel || AppState.doc-serial != root.last-serial) {
+            root.last-rel = root.content-y(window-y);
+            root.last-serial = AppState.doc-serial;
+            if (root.content-y(window-y) < -scroller.content-y + 8px
+                || root.content-y(window-y) + h > -scroller.content-y + scroller.visible-height * 0.55) {
+                scroller.content-y = -max(0px, min(root.content-y(window-y) - scroller.visible-height / 4,
+                    scroller.content-height - scroller.visible-height));
+            }
+        }
+    }
+
+    // The button went up: a click on a value opens its popover, a click on a
+    // word or a drag selects.
+    function finish() {
+        if (!root.press-valid) {
+            AppState.close-popover();
+        } else if (root.press.value >= 0 && (root.pane == 1 || !root.hover-valid || root.hover.index == root.press.index)) {
+            AppState.datum-pane = root.pane;
+            AppState.open-datum(root.press.value, root.press.span-start);
+        } else if (root.pane == 0) {
+            if (!root.hover-valid || root.hover.index == root.press.index) {
+                AppState.selection-changed(root.press.start, root.press.end);
+            } else if (root.hover.index > root.press.index) {
+                AppState.selection-changed(root.press.start, root.hover.end);
+            } else {
+                AppState.selection-changed(root.hover.start, root.press.end);
+            }
+        } else {
+            AppState.close-popover();
+        }
+    }
+
+    VerticalLayout {
+        padding-top: 20px;
+        padding-left: 24px;
+        padding-right: 14px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        Text {
+            text: root.caption;
+            font-size: 12px;
+            font-weight: 600;
+            color: root.pane == 1 ? Theme.accent-dark : Theme.muted;
+        }
+        if root.pane == 0 && AppState.doc-extracted: Text {
+            text: @tr("Word, Excel, PDF and images are not text: this is the text Nemo read from the file, without changes.");
+            font-size: 12px;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+        scroller := ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding-right: 10px;
+                padding-bottom: 20px;
+                spacing: 0px;
+                alignment: start;
+                for paragraph in root.paragraphs: FlexboxLayout {
+                    spacing-horizontal: 0px;
+                    spacing-vertical: 0px;
+                    cross-axis-line-alignment: start;
+                    cross-axis-alignment: start;
+                    vertical-stretch: 0;
+                    min-height: paragraph.words.length == 0 ? 24px : 0px;
+                    for word in paragraph.words: WordView {
+                        item: word;
+                        pane: root.pane;
+                        probing: overlay.has-hover || overlay.pressed;
+                        probe-x: overlay.mouse-x + overlay.absolute-position.x;
+                        probe-y: overlay.mouse-y + overlay.absolute-position.y;
+                        hovered(w, on) => {
+                            if (on) {
+                                root.hover = w;
+                                root.hover-valid = true;
+                                if (overlay.pressed && root.pane == 0) {
+                                    AppState.selection-to = w.index;
+                                }
+                            } else if (root.hover.index == w.index) {
+                                root.hover-valid = false;
+                            }
+                        }
+                        popover-moved(x, y, h) => {
+                            root.anchor-x = x - root.absolute-position.x;
+                            root.anchor-y = y - root.absolute-position.y;
+                            root.anchor-h = h;
+                        }
+                        target-moved(x, y, h) => { root.reveal(y, h); }
+                    }
+                }
+            }
+        }
+        // «Document ready» card (below the text, so the overlay does not cover its button).
+        if root.pane == 1 && AppState.guide-position == 0: Rectangle {
+            height: card.preferred-height;
+            background: Theme.ok-head;
+            border-width: 1px;
+            border-color: #CDE8D9;
+            border-radius: 12px;
+            card := HorizontalLayout {
+                padding: 12px;
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: AppState.guide-total == 0 ? @tr("This document has no doubts.") : @tr("This document is ready.");
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.ok;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: AppState.next-file != ""
+                            ? @tr("Next: {}", AppState.next-file) + ", " + @tr("with {n} doubt" | "with {n} doubts" % AppState.next-file-doubts) + "."
+                            : AppState.uncertain-total > 0 ? @tr("Every document is reviewed.") : @tr("Nothing to decide here.");
+                        font-size: 13px;
+                        color: Theme.text-soft;
+                        wrap: word-wrap;
+                    }
+                }
+                if AppState.next-file != "": VerticalLayout {
+                    alignment: center;
+                    NemoButton {
+                        text: @tr("Go to next →");
+                        primary: true;
+                        control-height: 32px;
+                        font-size: 13px;
+                        clicked => { AppState.next-file-clicked(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Catches the clicks and drags over the words (not the scroll bar).
+    overlay := TouchArea {
+        x: scroller.x;
+        y: scroller.y;
+        width: scroller.visible-width;
+        height: scroller.visible-height;
+        mouse-cursor: root.hover-valid && root.hover.value >= 0 ? MouseCursor.pointer
+            : root.pane == 0 ? MouseCursor.text : MouseCursor.default;
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) {
+                    root.press = root.hover;
+                    root.press-valid = root.hover-valid;
+                    if (root.pane == 0) {
+                        AppState.selection-from = root.hover-valid ? root.hover.index : -1;
+                        AppState.selection-to = AppState.selection-from;
+                    }
+                } else if (event.kind == PointerEventKind.up) {
+                    root.finish();
+                }
+            }
+        }
+    }
+
+    // The popover of the selection (manual add) or of a value.
+    if root.pane == 0 && AppState.add-selection != "": AddPopover {
+        width: min(380px, root.width - 16px);
+        x: max(8px, min(root.anchor-x, root.width - self.width - 8px));
+        y: root.anchor-y + root.anchor-h + 4px + self.height <= root.height - 8px
+            ? root.anchor-y + root.anchor-h + 4px
+            : max(8px, root.anchor-y - self.height - 4px);
+    }
+    if AppState.datum-open && AppState.datum-pane == root.pane && !(root.pane == 0 && AppState.add-selection != ""): DatumPopover {
+        width: min(340px, root.width - 16px);
+        x: max(8px, min(root.anchor-x, root.width - self.width - 8px));
+        y: root.anchor-y + root.anchor-h + 4px + self.height <= root.height - 8px
+            ? root.anchor-y + root.anchor-h + 4px
+            : max(8px, root.anchor-y - self.height - 4px);
+    }
+}
+
+// A key and what it does, in the guide strip.
+component KeyHint inherits HorizontalLayout {
+    in property <string> key;
+    in property <string> text;
+    spacing: 5px;
+    VCenter {
+        Rectangle {
+            height: 20px;
+            width: max(20px, keycap.preferred-width + 10px);
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            border-radius: 4px;
+            background: Theme.surface;
+            keycap := Text {
+                text: root.key;
+                font-family: "monospace";
+                font-size: 11px;
+                color: Theme.text-soft;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    Text { text: root.text; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+}
+
+// A doubt (or a value added by hand) under the file on screen.
+component DoubtLine inherits Rectangle {
+    in property <DoubtRow> item;
+    height: 30px;
+    border-radius: 6px;
+    background: root.item.current ? Theme.warn-bg : touch.has-hover ? Theme.background : transparent;
+    accessible-role: button;
+    accessible-label: root.item.text;
+    accessible-action-default => { AppState.focus-doubt(root.item.value); }
+
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 8px;
+        spacing: 8px;
+        Text {
+            width: 14px;
+            text: root.item.manual ? "+" : root.item.state == 1 ? "✓" : root.item.state == 2 ? "–" : root.item.current ? "●" : "○";
+            font-size: 13px;
+            color: root.item.manual ? Theme.accent : root.item.current ? Theme.warn : Theme.text-soft;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.text;
+            font-size: 13px;
+            font-weight: root.item.current ? 600 : 400;
+            color: root.item.manual ? Theme.accent : root.item.current ? Theme.warn : root.item.state == 0 ? Theme.text-soft : Theme.muted;
+            overflow: elide;
+            min-width: 20px;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.item.manual ? "· " + @tr("added by you") : "· " + AppState.category-name(root.item.category);
+            font-size: 12px;
+            color: Theme.muted;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { AppState.focus-doubt(root.item.value); }
+    }
+}
+
+// An analysed file of the sidebar, with its doubts when it is the one on
+// screen.
+component FileEntry inherits VerticalLayout {
+    in property <ReviewFile> item;
+    spacing: 2px;
+
+    Rectangle {
+        height: 40px;
+        border-radius: 8px;
+        background: root.item.active ? Theme.row-selected : file-touch.has-hover ? Theme.background : transparent;
+        accessible-role: button;
+        accessible-label: root.item.name;
+        accessible-checked: root.item.active;
+        accessible-action-default => { AppState.open-file(root.item.analysis); }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 10px;
+            spacing: 8px;
+            Text {
+                text: root.item.name;
+                font-size: 14px;
+                font-weight: root.item.active ? 600 : 400;
+                overflow: elide;
+                min-width: 30px;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            VCenter {
+                Pill {
+                    text: root.item.pending > 0 ? @tr("{n} doubt" | "{n} doubts" % root.item.pending)
+                        : root.item.total > 0 ? @tr("✓ reviewed") : @tr("✓ no doubts");
+                    kind: root.item.pending > 0 ? 1 : 0;
+                }
+            }
+        }
+        file-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { AppState.open-file(root.item.analysis); }
+        }
+    }
+    for row in root.item.rows: DoubtLine { item: row; }
+}
+
 export component ReviewScreen inherits Rectangle {
     background: Theme.background;
-    property <bool> filter-open;
+    property <bool> any-popover: AppState.datum-open || AppState.add-selection != "";
 
     init => { scope.focus(); }
+    // A popover closing leaves the keys to the screen again.
+    changed any-popover => { scope.focus(); }
+
+    // O hides and D leaves the value of the popover (or else the current
+    // doubt).
+    function act(action: int) {
+        if (AppState.datum-open) {
+            AppState.decide(AppState.datum.value, action);
+        } else if (AppState.current-value >= 0) {
+            AppState.decide(AppState.current-value, action);
+        }
+    }
 
     scope := FocusScope {
-        // Keys the focused field did not take: the list's shortcuts.
+        // Keys the focused field did not take: the shortcuts.
         key-pressed(event) => {
-            if (AppState.busy || AppState.select-mode || event.modifiers.control || event.modifiers.meta || event.modifiers.alt) {
+            if (AppState.busy || event.modifiers.control || event.modifiers.meta || event.modifiers.alt) {
                 return reject;
             }
-            if (event.text == Key.UpArrow) { AppState.move-selection(-1); return accept; }
-            if (event.text == Key.DownArrow) { AppState.move-selection(1); return accept; }
-            if (event.text == "r" || event.text == "R") { AppState.decide-selected(0); return accept; }
-            if (event.text == "l" || event.text == "L") { AppState.decide-selected(1); return accept; }
-            if (event.text == "/") { search.focus-field(); return accept; }
+            if (event.text == Key.Escape) {
+                if (AppState.datum-open || AppState.add-selection != "") {
+                    AppState.close-popover();
+                    return accept;
+                }
+                return reject;
+            }
+            if (AppState.add-selection != "") {
+                return reject;
+            }
+            if (event.text == "o" || event.text == "O") { root.act(0); return accept; }
+            if (event.text == "d" || event.text == "D") { root.act(1); return accept; }
+            if (event.text == Key.RightArrow && AppState.guide-position > 0) { AppState.skip(); return accept; }
             reject
         }
 
         VerticalLayout {
-            // Header: what needs the user, and how far along they are.
-            Rectangle {
-                height: 76px;
-                HorizontalLayout {
-                    padding-left: 32px;
-                    padding-right: 32px;
-                    spacing: 24px;
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        spacing: 3px;
-                        Text {
-                            text: AppState.uncertain-total == 0
-                                ? @tr("Nemo is sure about everything")
-                                : @tr("Nemo is unsure about {n} value" | "Nemo is unsure about {n} values" % AppState.uncertain-total);
-                            font-size: 22px;
-                            font-weight: 700;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: AppState.uncertain-total == 0
-                                ? @tr("Check what will be replaced in the next tab.")
-                                : @tr("Decide those first. The other {} are already replaced; you can check them in the next tab.", AppState.count-replaced);
-                            font-size: 14px;
-                            color: Theme.muted;
-                            overflow: elide;
-                        }
-                    }
-                    VerticalLayout {
-                        width: 260px;
-                        alignment: center;
-                        spacing: 6px;
-                        HorizontalLayout {
-                            Text {
-                                text: @tr("{} of {} decided", AppState.uncertain-decided, AppState.uncertain-total);
-                                font-size: 13px;
-                                font-weight: 600;
-                                horizontal-stretch: 1;
-                            }
-                            Text {
-                                text: "\{AppState.uncertain-total == 0 ? 100 : Math.floor(AppState.uncertain-decided * 100 / AppState.uncertain-total)}%";
-                                font-size: 13px;
-                                color: Theme.muted;
-                            }
-                        }
-                        Rectangle {
-                            height: 6px;
-                            border-radius: 3px;
-                            background: Theme.border;
-                            Rectangle {
-                                x: 0;
-                                width: AppState.uncertain-total == 0 ? parent.width : parent.width * AppState.uncertain-decided / AppState.uncertain-total;
-                                border-radius: 3px;
-                                background: Theme.accent;
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Tabs, search and category filter.
-            Rectangle {
-                height: 48px;
-                HorizontalLayout {
-                    padding-left: 32px;
-                    padding-right: 32px;
-                    spacing: 6px;
-                    TabButton {
-                        text: @tr("To decide");
-                        count: AppState.count-decide;
-                        active: AppState.tab == 0;
-                        attention: true;
-                        clicked => { AppState.tab = 0; AppState.filter-changed(); scope.focus(); }
-                    }
-                    TabButton {
-                        text: @tr("Will be replaced");
-                        count: AppState.count-replaced;
-                        active: AppState.tab == 1;
-                        clicked => { AppState.tab = 1; AppState.filter-changed(); scope.focus(); }
-                    }
-                    TabButton {
-                        text: @tr("Left as is");
-                        count: AppState.count-left;
-                        active: AppState.tab == 2;
-                        clicked => { AppState.tab = 2; AppState.filter-changed(); scope.focus(); }
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 0px;
-                        search := SearchField {
-                            width: 200px;
-                            placeholder: @tr("Search values");
-                            hint: "/";
-                            text <=> AppState.search;
-                            edited => { AppState.filter-changed(); }
-                            accepted => { scope.focus(); }
-                            key-pressed(event) => {
-                                if (event.text == Key.Escape) { scope.focus(); return true; }
-                                false
-                            }
-                        }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        FilterButton {
-                            category: AppState.category-filter;
-                            open: root.filter-open;
-                            clicked => { root.filter-open = !root.filter-open; }
-                        }
-                    }
-                }
-                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
-            }
-
             HorizontalLayout {
                 vertical-stretch: 1;
 
-                // Values.
+                // The documents and their doubts.
                 Rectangle {
-                    width: 500px;
+                    width: 290px;
                     background: Theme.surface;
                     VerticalLayout {
+                        padding-top: 20px;
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 4px;
+                        VerticalLayout {
+                            vertical-stretch: 0;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-bottom: 14px;
+                            spacing: 6px;
+                            alignment: start;
+                            Text { text: @tr("Your review"); font-size: 13px; color: Theme.muted; }
+                            Text {
+                                text: @tr("{} of {} doubts", AppState.uncertain-decided, AppState.uncertain-total);
+                                font-size: 20px;
+                                font-weight: 600;
+                            }
+                            Rectangle {
+                                height: 6px;
+                                border-radius: 3px;
+                                background: Theme.track;
+                                Rectangle {
+                                    x: 0;
+                                    width: AppState.uncertain-total == 0 ? parent.width : parent.width * AppState.uncertain-decided / AppState.uncertain-total;
+                                    border-radius: 3px;
+                                    background: Theme.accent;
+                                }
+                            }
+                            Text {
+                                text: @tr("{n} value is already hidden without you doing anything." | "{n} values are already hidden without you doing anything." % AppState.hidden-automatically);
+                                font-size: 13px;
+                                color: Theme.text-soft;
+                                wrap: word-wrap;
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.divider; }
                         ScrollView {
                             vertical-stretch: 1;
                             content-width: self.visible-width;
                             VerticalLayout {
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                spacing: 2px;
                                 alignment: start;
-                                for group in AppState.groups: VerticalLayout {
-                                    GroupHeader { group: group; interacted => { scope.focus(); } }
-                                    for row in group.values: ValueLine { item: row; interacted => { scope.focus(); } }
-                                }
-                                if AppState.groups.length == 0: Text {
-                                    text: AppState.search != "" || AppState.category-filter >= 0 ? @tr("No values match the filter.")
-                                        : AppState.tab == 0 ? @tr("Nothing left to decide.")
-                                        : AppState.tab == 1 ? @tr("No value will be replaced.")
-                                        : @tr("No value is left as it is.");
-                                    color: Theme.muted;
-                                    horizontal-alignment: center;
-                                    height: 80px;
-                                    vertical-alignment: center;
-                                }
+                                for file in AppState.review-files: FileEntry { item: file; }
                             }
                         }
-                        Rectangle {
-                            height: 38px;
-                            HorizontalLayout {
-                                padding-left: 20px;
-                                padding-right: 20px;
-                                spacing: 14px;
-                                Text { text: @tr("↑ ↓ move"); font-size: 12px; color: Theme.muted; vertical-alignment: center; }
-                                Text { text: @tr("R replace"); font-size: 12px; color: Theme.muted; vertical-alignment: center; }
-                                Text { text: @tr("L leave"); font-size: 12px; color: Theme.muted; vertical-alignment: center; }
-                                Text { text: @tr("/ search"); font-size: 12px; color: Theme.muted; vertical-alignment: center; }
-                            }
-                            Rectangle { y: 0; height: 1px; background: Theme.border; }
+                        Rectangle { height: 1px; background: Theme.divider; }
+                        Rectangle { height: 6px; }
+                        Text {
+                            text: @tr("Doubts come to you one by one. If you see something Nemo missed, select it in “Your document” and choose what it is.");
+                            font-size: 12px;
+                            color: Theme.text-soft;
+                            wrap: word-wrap;
                         }
+                        Rectangle { height: 10px; }
                     }
                     Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
                 }
 
-                // Preview.
-                Rectangle {
+                // The guide and the two texts.
+                VerticalLayout {
                     horizontal-stretch: 1;
-                    background: #FBFBF9;
-                    VerticalLayout {
-                        Rectangle {
-                            height: 56px;
-                            HorizontalLayout {
-                                padding-left: 20px;
-                                padding-right: 20px;
-                                spacing: 10px;
-                                // Adding by hand selects in the original text.
-                                if !AppState.select-mode: VerticalLayout {
-                                    alignment: center;
-                                    PreviewSwitch { }
-                                }
-                                Text {
-                                    text: AppState.preview-file;
-                                    font-size: 13px;
-                                    font-weight: 500;
-                                    overflow: elide;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                }
-                                if AppState.has-preview: Text {
-                                    text: @tr("{} of {}", AppState.preview-index, AppState.preview-total);
-                                    font-size: 12px;
-                                    color: Theme.muted;
-                                    vertical-alignment: center;
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    NemoButton {
-                                        control-height: 30px;
-                                        min-width: 30px;
-                                        text: "‹";
-                                        enabled: AppState.has-preview;
-                                        accessible-label: @tr("Previous occurrence");
-                                        clicked => { AppState.previous-occurrence(); }
-                                    }
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    NemoButton {
-                                        control-height: 30px;
-                                        min-width: 30px;
-                                        text: "›";
-                                        enabled: AppState.has-preview;
-                                        accessible-label: @tr("Next occurrence");
-                                        clicked => { AppState.next-occurrence(); }
-                                    }
-                                }
-                            }
-                            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
-                        }
+                    padding-left: 28px;
+                    padding-right: 28px;
+                    padding-top: 20px;
+                    padding-bottom: 14px;
+                    spacing: 14px;
 
-                        ScrollView {
-                            vertical-stretch: 1;
-                            content-width: self.visible-width;
-                            VerticalLayout {
-                                padding: 24px;
-                                if !AppState.select-mode && AppState.show-result: StyledText {
-                                    text: AppState.preview-result;
-                                    default-font-size: 14px;
-                                    default-color: Theme.text;
-                                }
-                                if !AppState.select-mode && !AppState.show-result: VerticalLayout {
-                                    spacing: 12px;
-                                    if AppState.preview-original-extracted: Text {
-                                        text: @tr("Word, Excel, PDF and images are not text: this is the text Nemo read from the file, without changes.");
-                                        font-size: 12px;
-                                        color: Theme.muted;
-                                        wrap: word-wrap;
-                                    }
-                                    Text {
-                                        text: AppState.preview-original;
-                                        font-size: 14px;
-                                        color: Theme.text;
-                                        wrap: word-wrap;
-                                    }
-                                }
-                                if AppState.select-mode: selector := TextInput {
-                                    text: AppState.preview-plain;
-                                    read-only: true;
-                                    wrap: word-wrap;
-                                    font-size: 14px;
-                                    color: Theme.text;
-                                    selection-background-color: #D6E2FF;
-                                    selection-foreground-color: Theme.text;
-                                    cursor-position-changed => {
-                                        AppState.selection-changed(
-                                            self.anchor-position-byte-offset,
-                                            self.cursor-position-byte-offset);
-                                    }
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            height: 44px;
-                            HorizontalLayout {
-                                padding-left: 20px;
-                                padding-right: 20px;
-                                spacing: 14px;
-                                Legend { swatch: Theme.warn-edge; text: @tr("Underlined: uncertain, not replaced"); }
-                                Rectangle { horizontal-stretch: 1; }
-                                if !AppState.select-mode: VerticalLayout {
-                                    alignment: center;
-                                    NemoButton {
-                                        control-height: 32px;
-                                        font-size: 12px;
-                                        text: @tr("Add a value by hand…");
-                                        enabled: AppState.has-preview;
-                                        clicked => { AppState.select-mode = true; }
-                                    }
-                                }
-                            }
-                            Rectangle { y: 0; height: 1px; background: Theme.border; }
-                        }
-                    }
-
-                    // Adding by hand: first select the text, then choose
-                    // its category.
-                    if AppState.select-mode && AppState.add-selection == "": Rectangle {
-                        x: parent.width - self.width - 20px;
-                        y: 66px;
-                        width: 360px;
-                        height: 56px;
+                    Rectangle {
+                        height: 52px;
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: Theme.border;
-                        border-radius: 14px;
+                        border-radius: 12px;
                         HorizontalLayout {
-                            padding-left: 14px;
-                            padding-right: 10px;
-                            spacing: 10px;
-                            Text {
-                                text: @tr("Select the text to add in the preview.");
-                                font-size: 13px;
-                                wrap: word-wrap;
-                                horizontal-stretch: 1;
-                                vertical-alignment: center;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 14px;
+                            VCenter {
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    for segment in AppState.guide-segments: Rectangle {
+                                        width: 26px;
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: segment == 1 ? Theme.accent : segment == 2 ? Theme.warn-edge : Theme.track;
+                                    }
+                                }
                             }
-                            VerticalLayout {
-                                alignment: center;
-                                NemoButton { text: @tr("Cancel"); control-height: 32px; font-size: 12px; clicked => { AppState.cancel-add(); } }
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+                                Text {
+                                    text: AppState.guide-position > 0
+                                        ? @tr("Doubt {} of {} in this document: “{}”", AppState.guide-position, AppState.guide-total, AppState.guide-value)
+                                        : AppState.guide-total > 0 ? @tr("Document reviewed") : @tr("No doubts in this document");
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                    min-width: 80px;
+                                    vertical-alignment: center;
+                                }
+                                if AppState.guide-more > 0: Text {
+                                    text: "· " + (AppState.guide-position > 0
+                                            ? @tr("then, {n} more" | "then, {n} more" % AppState.guide-more)
+                                            : @tr("{n} left" | "{n} left" % AppState.guide-more))
+                                        + " " + @tr("in {n} other document" | "in {n} other documents" % AppState.guide-more-files);
+                                    font-size: 14px;
+                                    color: Theme.muted;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if AppState.guide-position > 0: HorizontalLayout {
+                                spacing: 10px;
+                                alignment: end;
+                                KeyHint { key: "O"; text: @tr("hide"); }
+                                KeyHint { key: "D"; text: @tr("leave"); }
+                                KeyHint { key: "→"; text: @tr("skip"); }
                             }
                         }
                     }
-                    if AppState.select-mode && AppState.add-selection != "": AddPopover {
-                        x: parent.width - self.width - 20px;
-                        y: 66px;
-                        width: 360px;
+
+                    // The value just added by hand.
+                    if AppState.toast-value != "": Rectangle {
+                        height: toast.preferred-height + 16px;
+                        background: Theme.ok-head;
+                        border-width: 1px;
+                        border-color: #CDE8D9;
+                        border-radius: 10px;
+                        accessible-role: text;
+                        accessible-label: @tr("You hid “{}”", AppState.toast-value);
+                        toast := HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 8px;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            spacing: 10px;
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+                                alignment: start;
+                                Text {
+                                    text: @tr("You hid “{}”", AppState.toast-value) + " "
+                                        + @tr("in {n} place" | "in {n} places" % AppState.toast-places) + " "
+                                        + @tr("in {n} document" | "in {n} documents" % AppState.toast-files) + " "
+                                        + @tr("as");
+                                    font-size: 14px;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: AppState.toast-code;
+                                    font-family: "monospace";
+                                    font-size: 13px;
+                                    color: Theme.ok;
+                                    vertical-alignment: center;
+                                }
+                                if AppState.toast-terms: Text {
+                                    text: @tr("It will also be added to your terms list.");
+                                    font-size: 13px;
+                                    color: Theme.text-soft;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                RowButton { text: @tr("Undo"); enabled: !AppState.busy; clicked => { AppState.undo-add(); } }
+                            }
+                        }
+                    }
+
+                    // Two panes of the same width, whatever the text.
+                    Rectangle {
+                        vertical-stretch: 1;
+                        DocPane {
+                            x: 0px;
+                            width: (parent.width - 16px) / 2;
+                            height: parent.height;
+                            pane: 0;
+                            caption: @tr("YOUR DOCUMENT");
+                            paragraphs: AppState.doc-left;
+                        }
+                        DocPane {
+                            x: (parent.width + 16px) / 2;
+                            width: (parent.width - 16px) / 2;
+                            height: parent.height;
+                            pane: 1;
+                            caption: @tr("WHAT THE AI WILL SEE");
+                            paragraphs: AppState.doc-ai;
+                        }
+                    }
+                    Text {
+                        text: @tr("Click any value to see what it covers or to stop hiding it. Select text in “Your document” to hide something Nemo missed.");
+                        font-size: 13px;
+                        color: Theme.muted;
+                        wrap: word-wrap;
                     }
                 }
             }
@@ -1059,9 +1170,11 @@ export component ReviewScreen inherits Rectangle {
                         horizontal-stretch: 1;
                         overflow: elide;
                     }
-                    if AppState.pending > 0 || AppState.discarded > 0: Text {
-                        text: (AppState.pending > 0 ? @tr("{n} uncertain value left as it is" | "{n} uncertain values left as they are" % AppState.pending) : "")
-                            + (AppState.pending > 0 && AppState.discarded > 0 ? " · " : "")
+                    if AppState.uncertain-total - AppState.uncertain-decided > 0 || AppState.discarded > 0: Text {
+                        text: (AppState.uncertain-total - AppState.uncertain-decided > 0
+                                ? @tr("{n} doubt undecided · it will stay as it is" | "{n} doubts undecided · they will stay as they are" % (AppState.uncertain-total - AppState.uncertain-decided))
+                                : "")
+                            + (AppState.uncertain-total - AppState.uncertain-decided > 0 && AppState.discarded > 0 ? " · " : "")
                             + (AppState.discarded > 0 ? @tr("{n} discarded" | "{n} discarded" % AppState.discarded) : "");
                         font-size: 13px;
                         color: Theme.warn;
@@ -1072,65 +1185,6 @@ export component ReviewScreen inherits Rectangle {
                         primary: true;
                         enabled: !AppState.busy;
                         clicked => { AppState.goto-step(3); }
-                    }
-                }
-            }
-        }
-    }
-
-    // The category filter, anchored under its button.
-    if root.filter-open: TouchArea { clicked => { root.filter-open = false; } }
-    if root.filter-open: Rectangle {
-        x: parent.width - self.width - 32px;
-        y: 118px;
-        width: 240px;
-        height: filter-list.preferred-height;
-        background: Theme.surface;
-        border-width: 1px;
-        border-color: Theme.border;
-        border-radius: 12px;
-        drop-shadow-blur: 24px;
-        drop-shadow-color: #14191E29;
-        drop-shadow-offset-y: 10px;
-        accessible-role: list;
-        filter-list := VerticalLayout {
-            padding: 6px;
-            for chip in AppState.categories: Rectangle {
-                height: 36px;
-                border-radius: 8px;
-                background: chip-touch.has-hover || AppState.category-filter == chip.id ? Theme.accent-soft : transparent;
-                accessible-role: list-item;
-                accessible-label: AppState.category-name(chip.id) + ", " + chip.count;
-                accessible-checked: AppState.category-filter == chip.id;
-                accessible-action-default => { AppState.category-filter = chip.id; root.filter-open = false; AppState.filter-changed(); }
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    spacing: 8px;
-                    VerticalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 10px;
-                            height: 10px;
-                            border-radius: 5px;
-                            background: chip.id >= 0 ? Theme.category-colors[chip.id] : transparent;
-                        }
-                    }
-                    Text {
-                        text: chip.id < 0 ? @tr("All categories") : AppState.category-name(chip.id);
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                    Text { text: chip.count; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
-                }
-                chip-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        AppState.category-filter = chip.id;
-                        root.filter-open = false;
-                        AppState.filter-changed();
-                        scope.focus();
                     }
                 }
             }
