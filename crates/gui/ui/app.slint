@@ -12,6 +12,9 @@ export { AppState, InputRow, CategoryChip, ValueRow, ValueGroup, Notice, FileRow
 
 export component AppWindow inherits Window {
     title: "Nemo";
+    // Title bar and task bar on Windows and Linux; the macOS Dock icon is set
+    // from Rust (src/icon.rs).
+    icon: @image-url("../assets/icon.png");
     preferred-width: 1280px;
     preferred-height: 800px;
     min-width: 960px;

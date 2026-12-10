@@ -9,6 +9,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod controller;
+mod icon;
 mod models;
 mod platform;
 mod problem;
@@ -68,6 +69,7 @@ fn main() -> ExitCode {
     if let Err(err) = slint::select_bundled_translation("es") {
         eprintln!("nemo-gui: cannot select the Spanish texts: {err}");
     }
+    icon::show_in_dock();
     controller::install(&window);
     match window.run() {
         Ok(()) => ExitCode::SUCCESS,
