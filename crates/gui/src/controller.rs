@@ -1440,6 +1440,24 @@ mod tests {
     }
 
     #[test]
+    fn a_document_added_to_an_input_folder_after_analyzing_is_refused_at_save() {
+        let input = scratch("grown-input");
+        std::fs::create_dir_all(&input).unwrap();
+        std::fs::write(input.join("a.txt"), "Contact: ana@example.com\n").unwrap();
+        let request = AnalyzeRequest {
+            inputs: vec![input.clone()],
+            ..request()
+        };
+        let analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
+        std::fs::write(input.join("b.txt"), "Contact: joan@example.com\n").unwrap();
+        let output = scratch("grown-output");
+        let err = save_plan(&analyzed, &output).err().unwrap();
+        assert_eq!(err.code, code::INPUTS_CHANGED);
+        assert!(!output.exists(), "nothing is written when refused");
+        std::fs::remove_dir_all(&input).unwrap();
+    }
+
+    #[test]
     fn the_recovery_file_cannot_be_inside_the_chosen_output() {
         let dir = scratch("map-inside");
         std::fs::create_dir_all(&dir).unwrap();
