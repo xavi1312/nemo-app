@@ -504,6 +504,7 @@ impl<'a> Package<'a> {
                 blank_id: &blank_id,
                 blank_used: false,
                 dropped: false,
+                emptied: false,
                 tally: &mut tally,
                 names: &mut layout_names,
             };
@@ -1005,6 +1006,8 @@ struct Scrub<'s, 't> {
     blank_used: bool,
     /// Whether a layout value was removed from this part.
     dropped: bool,
+    /// Whether a layout value was removed from the element being read.
+    emptied: bool,
     tally: &'t mut Tally,
     names: &'t mut Names,
 }
@@ -1158,6 +1161,11 @@ impl Scrub<'_, '_> {
                         write(&mut writer, Event::Text(e.to_owned()))?;
                     } else {
                         self.tally.other += 1;
+                        // A position element keeps a valid value.
+                        if let Some(p) = parent.filter(|p| VALUE_ELEMENTS.contains(p)) {
+                            let default = values::drawing_default(p);
+                            write(&mut writer, Event::Text(BytesText::new(default)))?;
+                        }
                     }
                 }
                 Event::GeneralRef(ref e) => {
@@ -1282,6 +1290,7 @@ impl Scrub<'_, '_> {
     ) -> Result<Option<BytesStart<'static>>, RewriteError> {
         let mut kept: Vec<(String, String)> = Vec::new();
         let mut changed = false;
+        self.emptied = false;
         for attr in e.attributes() {
             let Ok(attr) = attr else {
                 changed = true;
@@ -1407,6 +1416,14 @@ impl Scrub<'_, '_> {
             (Ns::A, "font", "script") if values::script_code(value) => {
                 return Some(value.to_owned());
             }
+            // Languages are checked in every part, the body included.
+            (Ns::W, "lang" | "themeFontLang", "val" | "eastAsia" | "bidi") => {
+                if values::language_tag(value) {
+                    return Some(value.to_owned());
+                }
+                self.tally.other += 1;
+                return None;
+            }
             _ => {}
         }
         // Relationship ids are checked against the kept relationships.
@@ -1420,6 +1437,7 @@ impl Scrub<'_, '_> {
             return Some(value.to_owned());
         }
         self.dropped = true;
+        self.emptied = true;
         None
     }
 
@@ -1615,6 +1633,11 @@ impl Scrub<'_, '_> {
         let start = self
             .attributes(reader, e, ns, name)?
             .unwrap_or_else(|| e.to_owned());
+        // A property that lost a value it requires is removed whole: the
+        // properties of the layout parts are optional.
+        if empty && ns == Ns::W && self.emptied {
+            return Ok(Action::Drop);
+        }
         Ok(Action::Keep(start))
     }
 

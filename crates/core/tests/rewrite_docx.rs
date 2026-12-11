@@ -826,3 +826,107 @@ fn drawing_position_values_keep_only_numbers_and_keywords() {
     assert!(document.contains("<wp:posOffset>12700</wp:posOffset>"));
     assert!(document.contains("<wp:align>center</wp:align>"));
 }
+
+#[test]
+fn language_values_keep_only_language_tags() {
+    let s = Sandbox::new();
+    let body = r#"<w:p><w:r><w:rPr><w:lang w:val="es-ES" w:eastAsia="LauraInv" w:bidi="ar-SA"/></w:rPr><w:t>Primera frase</w:t></w:r><w:r><w:rPr><w:lang w:val="es-Laura" w:eastAsia="zh-CN"/></w:rPr><w:t>Segunda frase</w:t></w:r><w:r><w:rPr><w:lang w:val="x-none"/></w:rPr><w:t>Tercera frase</w:t></w:r></w:p>"#;
+    let input = s.write("a.docx", &small_docx(body, "", "word/document.xml"));
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    assert!(
+        report.files[0].status.is_processed(),
+        "{:?}",
+        report.files[0].status
+    );
+    let parts = entries(&fs::read(s.path("out.docx")).expect("output"));
+    let document = text(&parts["word/document.xml"]);
+    assert!(!document.contains("Laura"), "{document}");
+    for kept in [
+        r#"w:val="es-ES""#,
+        r#"w:bidi="ar-SA""#,
+        r#"w:eastAsia="zh-CN""#,
+        r#"w:val="x-none""#,
+    ] {
+        assert!(document.contains(kept), "{kept} missing: {document}");
+    }
+    let removed = &report.files[0].removed;
+    assert!(
+        removed.get(&Removed::OtherParts).is_some_and(|n| *n >= 2),
+        "{removed:?}"
+    );
+}
+
+#[test]
+fn emptied_values_do_not_leave_elements_without_their_required_value() {
+    let s = Sandbox::new();
+    let anchor = |h: &str, v: &str| {
+        format!(
+            r#"<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column">{h}</wp:positionH><wp:positionV relativeFrom="paragraph">{v}</wp:positionV><wp:extent cx="10" cy="10"/><wp:wrapNone/><wp:docPr id="3" name=""/></wp:anchor></w:drawing></w:r></w:p>"#
+        )
+    };
+    let body = [
+        anchor(
+            "<wp:align>12345678Z</wp:align>",
+            "<wp:posOffset>Laura</wp:posOffset>",
+        ),
+        r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Primer punto</w:t></w:r></w:p>"#.to_owned(),
+    ]
+    .concat();
+    let numbering = format!(
+        r#"{DECL}<w:numbering {W}><w:abstractNum w:abstractNumId="0"><w:nsid w:val="Laura Inventada"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>"#
+    );
+    let fonts = format!(
+        r#"{DECL}<w:fonts {W}><w:font w:name="Calibri"><w:family w:val="swiss"/><w:sig w:usb0="E4002EFF" w:usb1="12345678Z" w:usb2="00000001" w:usb3="00000000" w:csb0="0000019F" w:csb1="00000000"/></w:font></w:fonts>"#
+    );
+    let rels = format!(
+        r#"{DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="{REL}/numbering" Target="numbering.xml"/><Relationship Id="rId4" Type="{REL}/fontTable" Target="fontTable.xml"/></Relationships>"#
+    );
+    let document = format!(r#"{DECL}<w:document {NS}><w:body>{body}</w:body></w:document>"#);
+    let root = format!(
+        r#"{DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="word/document.xml"/></Relationships>"#
+    );
+    let input = s.write(
+        "a.docx",
+        &docx(&[
+            ("[Content_Types].xml", content_types().as_bytes()),
+            ("_rels/.rels", root.as_bytes()),
+            ("word/document.xml", document.as_bytes()),
+            ("word/_rels/document.xml.rels", rels.as_bytes()),
+            ("word/numbering.xml", numbering.as_bytes()),
+            ("word/fontTable.xml", fonts.as_bytes()),
+        ]),
+    );
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    assert!(
+        report.files[0].status.is_processed(),
+        "{:?}",
+        report.files[0].status
+    );
+    let parts = entries(&fs::read(s.path("out.docx")).expect("output"));
+    for (name, data) in &parts {
+        let data = text(data);
+        for value in ["12345678Z", "Laura"] {
+            assert!(!data.contains(value), "{value:?} found in {name}: {data}");
+        }
+    }
+    // A position keeps a valid value instead of an empty one.
+    let document = text(&parts["word/document.xml"]);
+    assert!(
+        document.contains("<wp:align>center</wp:align>"),
+        "{document}"
+    );
+    assert!(
+        document.contains("<wp:posOffset>0</wp:posOffset>"),
+        "{document}"
+    );
+    // A property that lost its required value is removed whole.
+    let numbering = text(&parts["word/numbering.xml"]);
+    assert!(!numbering.contains("nsid"), "{numbering}");
+    assert!(
+        numbering.contains(r#"<w:lvlText w:val="%1."/>"#),
+        "{numbering}"
+    );
+    let fonts = text(&parts["word/fontTable.xml"]);
+    assert!(!fonts.contains("w:sig"), "{fonts}");
+    assert!(fonts.contains(r#"<w:family w:val="swiss"/>"#), "{fonts}");
+}

@@ -623,6 +623,28 @@ pub(super) fn drawing_value(element: &str, value: &str) -> bool {
     }
 }
 
+/// The text a drawing position element gets when its own was removed, so
+/// the element keeps the value it requires.
+pub(super) fn drawing_default(element: &str) -> &'static str {
+    match element {
+        // Valid both horizontally and vertically.
+        "align" => "center",
+        _ => "0",
+    }
+}
+
+/// A language as Word writes it: a tag such as `es-ES`, `zh-Hant-TW` or
+/// `x-none`, or a four-digit hexadecimal language id.
+pub(super) fn language_tag(value: &str) -> bool {
+    static TAG: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(
+            r"^(?:(?:[a-z]{2,3}|x)(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}|none))?|[0-9A-Fa-f]{4})$",
+        )
+        .ok()
+    });
+    value.is_empty() || TAG.as_ref().is_some_and(|re| re.is_match(value))
+}
+
 /// Bookmarks that Word generates (table of contents, cross references, the
 /// last edit position). Bookmarks named by a person are removed.
 pub(super) fn generated_bookmark(name: &str) -> bool {
