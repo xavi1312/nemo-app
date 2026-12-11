@@ -10,9 +10,12 @@ ci = "github"
 # The installers to generate for each app
 installers = ["shell", "powershell"]
 # Target platforms to build apps for (Rust target-triple syntax)
-targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+# Only macOS Apple Silicon and Windows x86_64 are released.
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
 # Path that installers should place binaries in
 install-path = "CARGO_HOME"
+# release.yml runs only for releases, never on pull requests; ci.yml checks them.
+pr-run-mode = "skip"
 # Where to host releases
 hosting = "github"
 # Whether to install an updater program
@@ -40,23 +43,11 @@ allow-dirty = ["ci"]
 msvc-crt-static = false
 # Builds only the packages dist publishes (`cargo build -p nemo-cli`) instead
 # of the whole workspace. nemo-gui is not released yet, and its Slint font
-# stack needs fontconfig's development files, which the Linux release runners
-# do not have.
+# stack needs fontconfig's development files on Linux.
 precise-builds = true
 
 # Pin the actions of the generated release workflow to commit SHAs, as in
 # ci.yml: they run with write access and produce the published binaries.
-# Linux binaries are built on Ubuntu 24.04: the prebuilt ONNX Runtime that
-# `ort` links for NER needs glibc 2.38 (see SPEC.md, NER platforms). dist
-# would otherwise pick ubuntu-22.04, whose glibc is 2.35.
-[dist.github-custom-runners.x86_64-unknown-linux-gnu]
-runner = "ubuntu-24.04"
-host = "x86_64-unknown-linux-gnu"
-
-[dist.github-custom-runners.aarch64-unknown-linux-gnu]
-runner = "ubuntu-24.04-arm"
-host = "aarch64-unknown-linux-gnu"
-
 [dist.github-action-commits]
 "actions/checkout" = "d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
 "actions/upload-artifact" = "cf430e030ddbb5b0abf93d22962f4752f3646cd9" # v7.0.2
