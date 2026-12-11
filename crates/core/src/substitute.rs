@@ -207,9 +207,30 @@ pub enum SubstituteError {
     InvalidSpan { start: usize, end: usize },
 }
 
-/// Replaces every `Medium` and `High` hit with its token. Uncertain (`Low`)
-/// hits are left untouched.
-pub fn apply(analysis: &Analysis, map: &mut TokenMap) -> Result<Output, SubstituteError> {
+/// One value to replace: a byte range of the analyzed text and its token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Replacement {
+    pub start: usize,
+    pub end: usize,
+    pub token: String,
+}
+
+/// Result of [`replacements`]: what [`apply`] replaces, without the text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Replacements {
+    /// Sorted by position, never overlapping.
+    pub items: Vec<Replacement>,
+    pub counts: BTreeMap<Category, usize>,
+    pub tokens: Vec<String>,
+}
+
+/// Decides which hits are replaced and by which token, exactly as [`apply`]
+/// does, so a document rewritten in its own format replaces the same values
+/// as its Markdown output would.
+pub(crate) fn replacements(
+    analysis: &Analysis,
+    map: &mut TokenMap,
+) -> Result<Replacements, SubstituteError> {
     let text = analysis.text.as_str();
     if let Some(bad) = analysis
         .hits
@@ -223,25 +244,45 @@ pub fn apply(analysis: &Analysis, map: &mut TokenMap) -> Result<Output, Substitu
     }
 
     let hits = resolve_overlaps(text, analysis.hits.clone());
-    let mut out = String::with_capacity(text.len());
+    let mut items = Vec::new();
     let mut counts = BTreeMap::new();
     let mut tokens: Vec<String> = Vec::new();
-    let mut cursor = 0;
     for hit in hits.iter().filter(|h| h.confidence > Confidence::Low) {
-        out.push_str(&text[cursor..hit.start]);
         let token = map.token_for(token_kind(hit), hit.category, &text[hit.start..hit.end]);
-        out.push_str(&token);
         if !tokens.contains(&token) {
-            tokens.push(token);
+            tokens.push(token.clone());
         }
         *counts.entry(hit.category).or_insert(0) += 1;
-        cursor = hit.end;
+        items.push(Replacement {
+            start: hit.start,
+            end: hit.end,
+            token,
+        });
+    }
+    Ok(Replacements {
+        items,
+        counts,
+        tokens,
+    })
+}
+
+/// Replaces every `Medium` and `High` hit with its token. Uncertain (`Low`)
+/// hits are left untouched.
+pub fn apply(analysis: &Analysis, map: &mut TokenMap) -> Result<Output, SubstituteError> {
+    let text = analysis.text.as_str();
+    let replaced = replacements(analysis, map)?;
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for item in &replaced.items {
+        out.push_str(&text[cursor..item.start]);
+        out.push_str(&item.token);
+        cursor = item.end;
     }
     out.push_str(&text[cursor..]);
     Ok(Output {
         text: out,
-        counts,
-        tokens,
+        counts: replaced.counts,
+        tokens: replaced.tokens,
     })
 }
 

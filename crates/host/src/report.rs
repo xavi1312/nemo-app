@@ -5,7 +5,7 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use nemo_core::{Category, FileReport, FileStatus, Format, Report};
+use nemo_core::{Category, FileReport, FileStatus, Format, Removed, Report};
 
 /// What the report header shows about the run.
 pub struct Header {
@@ -44,6 +44,7 @@ pub fn render(report: &Report, header: &Header) -> String {
     review(&mut out, report, header.ocr_on);
     files(&mut out, report);
     errors(&mut out, report);
+    removed(&mut out, report);
     renamed(&mut out, report);
 
     let _ = write!(out, "\n---\n{NOTICE}\n");
@@ -251,6 +252,34 @@ fn errors(out: &mut String, report: &Report) {
     }
 }
 
+/// What was removed from outputs rewritten in their own format: kinds and
+/// counts only, never the content.
+fn removed(out: &mut String, report: &Report) {
+    let files: Vec<&FileReport> = report
+        .files
+        .iter()
+        .filter(|f| !f.removed.is_empty())
+        .collect();
+    if files.is_empty() {
+        return;
+    }
+    out.push_str(
+        "\n## Removed from outputs\n\nParts that Nemo does not analyze are removed from \
+         outputs that keep the original format.\n\n",
+    );
+    for file in files {
+        let items: Vec<String> = file
+            .removed
+            .iter()
+            .map(|(kind, n)| match kind {
+                Removed::Metadata => kind.as_str().to_owned(),
+                _ => format!("{n} {}", kind.as_str()),
+            })
+            .collect();
+        let _ = writeln!(out, "- {}: {}", slash(&file.input), items.join(", "));
+    }
+}
+
 fn renamed(out: &mut String, report: &Report) {
     let renamed: Vec<&FileReport> = report
         .files
@@ -293,4 +322,76 @@ fn slash(path: &Path) -> String {
 /// Escapes a value for a Markdown table cell.
 fn cell(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', " ")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    fn header() -> Header {
+        Header {
+            date: "2026-01-01".to_owned(),
+            mode: "anonymize",
+            options: vec!["--keep-format"],
+            ner: "off".to_owned(),
+            ocr: "off".to_owned(),
+            ocr_on: false,
+            inputs: vec!["docs".to_owned()],
+        }
+    }
+
+    fn file(input: &str, removed: BTreeMap<Removed, usize>) -> FileReport {
+        FileReport {
+            input: input.into(),
+            output: Some(input.into()),
+            status: FileStatus::Ok,
+            counts: BTreeMap::new(),
+            uncertain: Vec::new(),
+            renamed_from: None,
+            skipped_parts: 0,
+            ocr_pages: 0,
+            format: Some(Format::Docx),
+            removed,
+        }
+    }
+
+    fn report(files: Vec<FileReport>) -> Report {
+        Report {
+            version: "0",
+            files,
+            distinct: BTreeMap::new(),
+            terms: None,
+        }
+    }
+
+    #[test]
+    fn removed_parts_are_listed_by_kind_and_count() {
+        let removed = BTreeMap::from([
+            (Removed::Metadata, 1),
+            (Removed::Comments, 3),
+            (Removed::Images, 2),
+        ]);
+        let text = render(
+            &report(vec![
+                file("a.docx", removed),
+                file("b.docx", BTreeMap::new()),
+            ]),
+            &header(),
+        );
+        assert!(text.contains("## Removed from outputs"), "{text}");
+        assert!(
+            text.contains("- a.docx: metadata, 3 comments, 2 images\n"),
+            "{text}"
+        );
+        assert!(!text.contains("- b.docx:"), "{text}");
+        assert!(text.contains("- Options: --keep-format"), "{text}");
+    }
+
+    #[test]
+    fn without_removals_there_is_no_removed_section() {
+        let text = render(&report(vec![file("a.docx", BTreeMap::new())]), &header());
+        assert!(!text.contains("Removed from outputs"), "{text}");
+    }
 }

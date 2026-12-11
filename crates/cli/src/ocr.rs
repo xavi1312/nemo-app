@@ -49,6 +49,7 @@ mod tests {
                 skipped_parts: 0,
                 ocr_pages: 0,
                 format: None,
+                removed: Default::default(),
             })
             .collect();
         Report {

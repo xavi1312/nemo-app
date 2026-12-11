@@ -15,7 +15,8 @@ use crate::detect::{Category, Confidence, DetectError, Detector, Hit, resolve_ov
 use crate::extract::{ExtractError, Extracted, Format, IMAGE_EXTENSIONS, IMAGE_WITHOUT_OCR};
 use crate::plan::{Plan, PlannedFile};
 use crate::progress::{CancellationToken, ProgressEvent, ProgressSink};
-use crate::substitute::{Analysis, TokenMap, analyze_text, apply, token_kind};
+use crate::rewrite::{Removed, rewrite};
+use crate::substitute::{Analysis, TokenMap, analyze_text, apply, replacements, token_kind};
 use crate::terms::{TermList, TermStats, TermTally, is_kept};
 
 /// Characters of context shown on each side of an uncertain hit.
@@ -98,6 +99,9 @@ pub struct FileReport {
     /// Pages (of a PDF, a TIFF, or one image) that were read with OCR.
     pub ocr_pages: usize,
     pub format: Option<Format>,
+    /// What was removed from an output rewritten in its own format, per kind.
+    /// Empty for Markdown outputs.
+    pub removed: BTreeMap<Removed, usize>,
 }
 
 /// Number of files per kind of status.
@@ -493,6 +497,7 @@ fn apply_file(
         skipped_parts: 0,
         ocr_pages: 0,
         format: analyzed.format,
+        removed: BTreeMap::new(),
     };
     let (analysis, skipped_parts, ocr_pages) = match analyzed.outcome {
         Analyzed::Skipped { reason } => {
@@ -520,26 +525,29 @@ fn apply_file(
     };
     file.skipped_parts = skipped_parts;
     file.ocr_pages = ocr_pages;
-    let output = match apply(&analysis, map) {
-        Ok(output) => output,
-        Err(err) => {
-            file.status = FileStatus::Failed {
-                reason: err.to_string(),
-            };
+    let written = match analyzed.format {
+        Some(format) if planned.keep_format => rewrite_file(planned, format, &analysis, map),
+        _ => markdown_file(&analysis, map),
+    };
+    let written = match written {
+        Ok(written) => written,
+        Err(reason) => {
+            file.status = FileStatus::Failed { reason };
             return file;
         }
     };
     // A write failure (full disk, permissions, a file in the way) only fails
     // this file; the run goes on.
-    if let Err(RunError::Write { kind, .. }) = write_atomically(&planned.output, &output.text) {
+    if let Err(RunError::Write { kind, .. }) = write_atomically(&planned.output, &written.bytes) {
         file.status = FileStatus::Failed {
             reason: format!("cannot write the output ({kind})"),
         };
         return file;
     }
 
-    used_tokens.extend(output.tokens);
-    file.counts = output.counts;
+    used_tokens.extend(written.tokens);
+    file.counts = written.counts;
+    file.removed = written.removed;
     file.uncertain = uncertain_items(&analysis, map);
     file.output = Some(planned.relative_output.clone());
     if planned.renamed_from.is_some() {
@@ -548,6 +556,48 @@ fn apply_file(
         file.status = FileStatus::Ocr;
     }
     file
+}
+
+/// An output ready to be written, and what it replaced.
+struct Written {
+    bytes: Vec<u8>,
+    counts: BTreeMap<Category, usize>,
+    tokens: Vec<String>,
+    removed: BTreeMap<Removed, usize>,
+}
+
+fn markdown_file(analysis: &Analysis, map: &mut TokenMap) -> Result<Written, String> {
+    let output = apply(analysis, map).map_err(|err| err.to_string())?;
+    Ok(Written {
+        bytes: output.text.into_bytes(),
+        counts: output.counts,
+        tokens: output.tokens,
+        removed: BTreeMap::new(),
+    })
+}
+
+/// Reads the original again and rewrites it in its own format. Tokens are only
+/// taken from `map` once the rewrite succeeded, so a failed file adds nothing
+/// to the map.
+fn rewrite_file(
+    planned: &PlannedFile,
+    format: Format,
+    analysis: &Analysis,
+    map: &mut TokenMap,
+) -> Result<Written, String> {
+    let original = fs::read(&planned.input)
+        .map_err(|err| format!("cannot read the original again ({})", err.kind()))?;
+    let mut scratch = map.clone();
+    let replaced = replacements(analysis, &mut scratch).map_err(|err| err.to_string())?;
+    let rewritten = rewrite(format, &original, &analysis.text, &replaced.items)
+        .map_err(|err| err.to_string())?;
+    *map = scratch;
+    Ok(Written {
+        bytes: rewritten.bytes,
+        counts: replaced.counts,
+        tokens: replaced.tokens,
+        removed: rewritten.removed,
+    })
 }
 
 fn unsupported_reason(path: &Path) -> String {

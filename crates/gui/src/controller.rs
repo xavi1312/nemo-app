@@ -879,7 +879,7 @@ fn save_plan(analyzed: &Analyzed, output: &Path) -> Result<Plan, Problem> {
 fn plan_message(err: PlanError) -> String {
     match err {
         PlanError::OutputNotEmpty { .. } => format!("{err}: choose an empty or new folder"),
-        PlanError::MarkdownOutputNeedsOneFile => {
+        PlanError::FileOutputNeedsOneFile => {
             format!("{err}; choose a folder for several inputs")
         }
         other => other.to_string(),
