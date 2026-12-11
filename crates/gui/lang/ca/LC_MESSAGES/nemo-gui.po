@@ -830,12 +830,40 @@ msgid "Your original documents are never changed."
 msgstr "Els teus documents originals mai no es modifiquen."
 
 #: save.slint
-msgid "Output folder or .md file"
-msgstr "Carpeta de sortida o fitxer .md"
+msgid "Output folder or .{} file"
+msgstr "Carpeta de sortida o fitxer .{}"
 
 #: save.slint
 msgid "Output folder"
 msgstr "Carpeta de sortida"
+
+#: save.slint
+msgid "For an AI"
+msgstr "Per a una IA"
+
+#: save.slint
+msgid "Markdown text, the format AI tools read best."
+msgstr "Text Markdown, el format que millor llegeixen les eines d'IA."
+
+#: save.slint
+msgid "Same as the original"
+msgstr "Igual que l'original"
+
+#: save.slint
+msgid "Word, OpenDocument and PDF keep their layout. Images are removed, and values in PDFs are blacked out."
+msgstr "Word, OpenDocument i PDF conserven la maquetació. Les imatges s'eliminen i, als PDF, els valors es cobreixen amb barres negres."
+
+#: save.slint
+msgid "Folder…"
+msgstr "Carpeta…"
+
+#: save.slint
+msgid ".{} file…"
+msgstr "Fitxer .{}…"
+
+#: save.slint
+msgid "copies"
+msgstr "còpies"
 
 #: save.slint
 msgid "New folder: it will be created, with report.md inside."
@@ -846,8 +874,8 @@ msgid "Empty folder: the copies are written inside it, with report.md."
 msgstr "Carpeta buida: les còpies s'escriuen a dins, amb report.md."
 
 #: save.slint
-msgid "A new .md file: the copy is written there, with its report next to it."
-msgstr "Un fitxer .md nou: la còpia s'escriu allà, amb l'informe al costat."
+msgid "A new .{} file: the copy is written there, with its report next to it."
+msgstr "Un fitxer .{} nou: la còpia s'escriu allà, amb l'informe al costat."
 
 #: save.slint
 msgid "Already in use: choose a new folder or an empty one."
@@ -1136,6 +1164,18 @@ msgstr "La llista de termes no és un fitxer de text UTF-8."
 #: terms list
 msgid "The documents were written, but the terms list could not be updated. Check that you can write in its folder."
 msgstr "Els documents s'han escrit, però no s'ha pogut actualitzar la llista de termes. Comprova que pots escriure a la seva carpeta."
+
+#: state.slint
+msgid "For this document and output format, the file must end in .{}."
+msgstr "Per a aquest document i format de sortida, el fitxer ha d'acabar en .{}."
+
+#: state.slint
+msgid "Only a single document can be saved as a file. Choose a folder for several documents."
+msgstr "Només es pot desar com a fitxer un sol document. Per a diversos documents, tria una carpeta."
+
+#: state.slint
+msgid "The copy cannot replace one of your documents. Choose another name or folder."
+msgstr "La còpia no pot substituir un dels teus documents. Tria un altre nom o una altra carpeta."
 
 #: terms list
 msgid "Your terms list"

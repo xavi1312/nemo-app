@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use nemo_core::{
     CancellationToken, Detector, FileAnalysis, FileStatus, Format, ManualHitError, Occurrences,
-    Plan, PlanError, ProgressEvent, ProgressSink, Report, RunError, SecretString, TermEntry,
-    TermList, TokenMap, analyze_plan, apply_plan, collect_files, plan, ready_analyses,
-    resolve_path, save_map, set_ready_analyses, write_atomically,
+    OutputMode, Plan, PlanError, ProgressEvent, ProgressSink, Report, RunError, SecretString,
+    TermEntry, TermList, TokenMap, analyze_plan, apply_plan, collect_files, output_extension, plan,
+    plan_with_mode, ready_analyses, resolve_path, save_map, set_ready_analyses, write_atomically,
 };
 use nemo_host::{
     Header, MapTarget, NerState, OcrAttachError, OcrState, TermsError, check_terms_location,
@@ -151,15 +151,34 @@ fn install_with(window: &AppWindow, session: Shared) {
         drop(session);
         refresh_inputs(&ui, s);
     });
-    on!(on_choose_output, |ui, _s| {
+    on!(on_choose_output, |ui, s| {
         if let Some(path) = rfd::FileDialog::new().pick_folder() {
             let state = ui.global::<AppState>();
             state.set_output_path(display(&path).into());
-            output_changed(&state);
+            output_changed(&state, &lock(s).inputs);
         }
     });
-    on!(on_output_changed, |ui, _s| {
-        output_changed(&ui.global::<AppState>());
+    // A single document can also be saved as a file, with the extension of
+    // the chosen output format.
+    on!(on_choose_output_file, |ui, s| {
+        let state = ui.global::<AppState>();
+        let inputs = lock(s).inputs.clone();
+        let mode = output_mode(state.get_keep_format());
+        let (Some(input), Some(extension)) = (inputs.first(), file_extension(&inputs, mode)) else {
+            return;
+        };
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter(extension, &[extension])
+            .set_file_name(suggested_file_name(input, mode))
+            .save_file()
+        {
+            state.set_output_path(display(&path).into());
+            output_changed(&state, &inputs);
+        }
+    });
+    // Typed, or the output format changed: the hint follows both.
+    on!(on_output_changed, |ui, s| {
+        output_changed(&ui.global::<AppState>(), &lock(s).inputs);
     });
     on!(on_goto_step, |ui, s, step| {
         let state = ui.global::<AppState>();
@@ -325,7 +344,9 @@ fn install_with(window: &AppWindow, session: Shared) {
         state.set_map_password(SharedString::new());
         state.set_map_password_repeat(SharedString::new());
         state.set_output_path(SharedString::new());
-        output_changed(&state);
+        // The output format belongs to one run too.
+        state.set_keep_format(false);
+        output_changed(&state, &[]);
         clear_problem(&state);
         state.set_step(0);
         refresh_inputs(&ui, s);
@@ -576,19 +597,54 @@ fn recovery_ready(map: &str, exists: bool, password: &str, repeat: &str) -> bool
     !map.trim().is_empty() && !password.is_empty() && (exists || password == repeat)
 }
 
+/// Extensions that make the output a single file, as `nemo_core::plan`
+/// decides it.
+const FILE_OUTPUTS: [&str; 4] = ["md", "docx", "odt", "pdf"];
+
+/// The output format chosen on the Save screen (`AppState.keep-format`).
+fn output_mode(keep_format: bool) -> OutputMode {
+    if keep_format {
+        OutputMode::KeepFormat
+    } else {
+        OutputMode::Markdown
+    }
+}
+
+/// The extension an output file must have, without the dot, when the run is
+/// a single document; `None` when only a folder can be chosen.
+fn file_extension(inputs: &[PathBuf], mode: OutputMode) -> Option<&'static str> {
+    match inputs {
+        [input] if !input.is_dir() => Some(output_extension(input, mode)),
+        _ => None,
+    }
+}
+
+/// The name offered when saving a single document as a file.
+fn suggested_file_name(input: &Path, mode: OutputMode) -> String {
+    let stem = input.file_stem().unwrap_or_default().to_string_lossy();
+    format!("{stem}.anon.{}", output_extension(input, mode))
+}
+
 /// What the Save screen says about the typed output; see `AppState.output-hint`.
-fn output_hint(output: &str) -> i32 {
+/// `file` is the extension a single output file must have, from
+/// [`file_extension`].
+fn output_hint(output: &str, file: Option<&str>) -> i32 {
     let output = output.trim();
     if output.is_empty() {
         return 0;
     }
     let path = Path::new(output);
-    let markdown = path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("md"))
-        && !path.is_dir();
-    if markdown {
+    let ends_in = |extension: &str| {
+        path.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+            && !path.is_dir()
+    };
+    if ends_in(file.unwrap_or("md")) {
         return if path.exists() { 4 } else { 3 };
+    }
+    // Another output format's file: saving would refuse it.
+    if file.is_some() && FILE_OUTPUTS.iter().any(|e| ends_in(e)) {
+        return 5;
     }
     if path.is_dir() {
         let empty = std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none());
@@ -597,9 +653,10 @@ fn output_hint(output: &str) -> i32 {
     if path.exists() { 4 } else { 1 }
 }
 
-/// The output changed (typed or chosen): word the hint and drop the old problem.
-fn output_changed(state: &AppState<'_>) {
-    state.set_output_hint(output_hint(state.get_output_path().as_str()));
+/// The output or its format changed: word the hint for the documents of the
+/// run and drop the old problem.
+fn output_changed(state: &AppState<'_>, inputs: &[PathBuf]) {
+    output_hint_refresh(state, inputs);
     clear_problem(state);
 }
 
@@ -826,28 +883,29 @@ fn provisional_plan(inputs: &[PathBuf], base: &Path) -> Result<Plan, Problem> {
         match plan(inputs, &place.join(&name), base, false) {
             Ok(plan) => return Ok(plan),
             Err(err @ PlanError::Nested { .. }) => nested = Some(err),
-            Err(other) => return Err(plan_message(other).into()),
+            Err(other) => return Err(plan_problem(other)),
         }
     }
     Err(nested.map_or_else(
         || Problem::from("the documents cannot be analyzed from here"),
-        |err| Problem::from(plan_message(err)),
+        plan_problem,
     ))
 }
 
-/// Plans the run again with the output chosen at Save and checks it still
-/// fits what was analyzed: the same files in the same order (the analyses are
-/// matched to them), and a recovery file outside the output. Nothing is taken
-/// out of the session here, so a refusal leaves the review as it was.
-fn save_plan(analyzed: &Analyzed, output: &Path) -> Result<Plan, Problem> {
+/// Plans the run again with the output and the output format chosen at Save
+/// and checks it still fits what was analyzed: the same files in the same
+/// order (the analyses are matched to them), and a recovery file outside the
+/// output. Nothing is taken out of the session here, so a refusal leaves the
+/// review as it was.
+fn save_plan(analyzed: &Analyzed, output: &Path, mode: OutputMode) -> Result<Plan, Problem> {
     if output.as_os_str().is_empty() {
         return Err(Problem::new(
             code::OUTPUT_REQUIRED,
             "choose where to save the copies",
         ));
     }
-    let mut chosen = plan(&analyzed.inputs, output, &analyzed.base, false)
-        .map_err(|err| Problem::from(plan_message(err)))?;
+    let mut chosen = plan_with_mode(&analyzed.inputs, output, &analyzed.base, false, mode)
+        .map_err(plan_problem)?;
     if let Some(terms) = &analyzed.terms {
         let inputs: Vec<PathBuf> = analyzed
             .inputs
@@ -874,6 +932,17 @@ fn save_plan(analyzed: &Analyzed, output: &Path) -> Result<Plan, Problem> {
         nemo_host::check_map_location(&target.path, &chosen).map_err(|e| Problem::from(&e))?;
     }
     Ok(chosen)
+}
+
+/// A plan refusal, with its own code when the UI words it.
+fn plan_problem(err: PlanError) -> Problem {
+    let code = match &err {
+        PlanError::OutputExtension { .. } => code::OUTPUT_EXTENSION,
+        PlanError::FileOutputNeedsOneFile => code::FILE_OUTPUT_NEEDS_ONE_FILE,
+        PlanError::OutputIsInput { .. } => code::OUTPUT_IS_INPUT,
+        _ => code::OTHER,
+    };
+    Problem::new(code, plan_message(err))
 }
 
 fn plan_message(err: PlanError) -> String {
@@ -1236,8 +1305,8 @@ fn keep_always(ui: &AppWindow, session: &Shared, id: usize) {
 /// what is worth a look. Only counts, never values.
 fn refresh_save(ui: &AppWindow, session: &Shared) {
     let state = ui.global::<AppState>();
-    output_hint_refresh(&state);
     let guard = lock(session);
+    output_hint_refresh(&state, &guard.inputs);
     let (Some(review), Some(analyzed)) = (guard.review.as_ref(), guard.analyzed.as_ref()) else {
         return;
     };
@@ -1258,8 +1327,10 @@ fn refresh_save(ui: &AppWindow, session: &Shared) {
     ));
 }
 
-fn output_hint_refresh(state: &AppState<'_>) {
-    state.set_output_hint(output_hint(state.get_output_path().as_str()));
+fn output_hint_refresh(state: &AppState<'_>, inputs: &[PathBuf]) {
+    let file = file_extension(inputs, output_mode(state.get_keep_format()));
+    state.set_output_extension(file.unwrap_or("md").into());
+    state.set_output_hint(output_hint(state.get_output_path().as_str(), file));
 }
 
 /// What saving will do, from the decisions taken in the review.
@@ -1324,8 +1395,9 @@ fn save_summary(review: &ReviewState, analyzed: &Analyzed, additions: &[TermEntr
 fn start_apply(ui: &AppWindow, session: &Shared) {
     let state = ui.global::<AppState>();
     let output = PathBuf::from(state.get_output_path().trim());
+    let mode = output_mode(state.get_keep_format());
     let mut guard = lock(session);
-    let Some(chosen) = guard.analyzed.as_ref().map(|a| save_plan(a, &output)) else {
+    let Some(chosen) = guard.analyzed.as_ref().map(|a| save_plan(a, &output, mode)) else {
         return;
     };
     let chosen = match chosen {
@@ -1547,7 +1619,7 @@ fn show_result(ui: &AppWindow, report: &Report, written: &Written) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nemo_core::NoProgress;
+    use nemo_core::{NoProgress, rewritable};
 
     fn fixtures() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/input")
@@ -1572,7 +1644,7 @@ mod tests {
     /// Analyzes and chooses `output` as the Save screen does.
     fn analyzed_for(request: AnalyzeRequest, output: &Path) -> Analyzed {
         let mut analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
-        analyzed.plan = save_plan(&analyzed, output).unwrap();
+        analyzed.plan = save_plan(&analyzed, output, OutputMode::Markdown).unwrap();
         analyzed
     }
 
@@ -1607,7 +1679,7 @@ mod tests {
         assert!(!analyzed.plan.report_path.exists());
         assert!(!output.exists());
         let mut analyzed = analyzed;
-        analyzed.plan = save_plan(&analyzed, &output).unwrap();
+        analyzed.plan = save_plan(&analyzed, &output, OutputMode::Markdown).unwrap();
         assert!(!output.exists(), "choosing the output must not write");
         let review = ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone());
         assert!(!review.values().is_empty());
@@ -1733,21 +1805,139 @@ mod tests {
         std::fs::create_dir_all(&output).unwrap();
         std::fs::write(output.join("other.txt"), "x").unwrap();
         let analyzed = analyze(request(), &CancellationToken::new(), &NoProgress).unwrap();
-        let err = save_plan(&analyzed, &output).err().unwrap();
+        let err = save_plan(&analyzed, &output, OutputMode::Markdown)
+            .err()
+            .unwrap();
         assert!(err.detail.contains("empty or new folder"), "{err:?}");
-        assert_eq!(output_hint(&display(&output)), 4);
+        assert_eq!(output_hint(&display(&output), None), 4);
         // The same analysis saves into a new folder afterwards.
         let fresh = output.join("copies");
-        assert_eq!(output_hint(&display(&fresh)), 1);
-        let chosen = save_plan(&analyzed, &fresh).unwrap();
+        assert_eq!(output_hint(&display(&fresh), None), 1);
+        let chosen = save_plan(&analyzed, &fresh, OutputMode::Markdown).unwrap();
         std::fs::remove_dir_all(&output).unwrap();
         assert!(chosen.output_dir.is_some_and(|dir| dir.ends_with("copies")));
     }
 
     #[test]
+    fn markdown_is_the_default_output_format() {
+        assert_eq!(output_mode(false), OutputMode::Markdown);
+        assert_eq!(OutputMode::default(), output_mode(false));
+        assert_eq!(output_mode(true), OutputMode::KeepFormat);
+    }
+
+    #[test]
+    fn a_single_file_output_takes_the_extension_of_the_chosen_format() {
+        let input = PathBuf::from("/invented/letter.docx");
+        let inputs = vec![input.clone()];
+        for mode in [OutputMode::Markdown, OutputMode::KeepFormat] {
+            let expected = output_extension(&input, mode);
+            assert_eq!(file_extension(&inputs, mode), Some(expected));
+            assert_eq!(
+                suggested_file_name(&input, mode),
+                format!("letter.anon.{expected}")
+            );
+        }
+        assert_eq!(file_extension(&inputs, OutputMode::Markdown), Some("md"));
+        // Several documents, or a folder, are saved in a folder.
+        let two = [input.clone(), PathBuf::from("/invented/notes.txt")];
+        assert_eq!(file_extension(&two, OutputMode::KeepFormat), None);
+        assert_eq!(file_extension(&[fixtures()], OutputMode::KeepFormat), None);
+        // The hint: a new file with the extension of the format, a file of
+        // another format, or a new folder.
+        let place = scratch("hint");
+        let named = |name: &str| display(&place.join(name));
+        assert_eq!(output_hint(&named("letter.anon.docx"), Some("docx")), 3);
+        assert_eq!(output_hint(&named("letter.anon.md"), Some("docx")), 5);
+        assert_eq!(output_hint(&named("letter.anon.docx"), Some("md")), 5);
+        assert_eq!(output_hint(&named("letter.anon.md"), Some("md")), 3);
+        assert_eq!(output_hint(&named("copies"), Some("md")), 1);
+        // With several documents, as before.
+        assert_eq!(output_hint(&named("letter.anon.md"), None), 3);
+        assert_eq!(output_hint(&named("copies"), None), 1);
+    }
+
+    /// One invented document, alone in a scratch folder.
+    fn single_input(dir: &str, name: &str, contents: &str) -> (PathBuf, AnalyzeRequest) {
+        let dir = scratch(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let input = dir.join(name);
+        std::fs::write(&input, contents).unwrap();
+        let request = AnalyzeRequest {
+            inputs: vec![input],
+            ..request()
+        };
+        (dir, request)
+    }
+
+    #[test]
+    fn saving_plans_with_the_chosen_output_format() {
+        // Planning reads only the name: the contents need not be a document.
+        let (dir, request) = single_input("format", "letter.docx", "not a document");
+        let input = request.inputs[0].clone();
+        let analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
+        let out = dir.join("out");
+        let keep = output_extension(&input, OutputMode::KeepFormat);
+
+        let file = out.join(format!("letter.anon.{keep}"));
+        let kept = save_plan(&analyzed, &file, OutputMode::KeepFormat).unwrap();
+        assert_eq!(kept.files[0].keep_format, rewritable(Format::Docx));
+        let folder = save_plan(&analyzed, &out, OutputMode::KeepFormat).unwrap();
+        assert_eq!(folder.files[0].keep_format, rewritable(Format::Docx));
+        assert!(folder.files[0].output.ends_with(format!("letter.{keep}")));
+
+        let markdown = save_plan(&analyzed, &out, OutputMode::Markdown).unwrap();
+        assert!(!markdown.files[0].keep_format);
+        assert!(markdown.files[0].output.ends_with("letter.md"));
+        // A file of the other format is refused with its own code.
+        let err = save_plan(
+            &analyzed,
+            &out.join("letter.anon.docx"),
+            OutputMode::Markdown,
+        )
+        .err()
+        .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(err.code, code::OUTPUT_EXTENSION);
+    }
+
+    #[test]
+    fn plan_refusals_get_their_own_codes() {
+        let extension = PlanError::OutputExtension { expected: "docx" };
+        assert_eq!(plan_problem(extension).code, code::OUTPUT_EXTENSION);
+        assert_eq!(
+            plan_problem(PlanError::FileOutputNeedsOneFile).code,
+            code::FILE_OUTPUT_NEEDS_ONE_FILE
+        );
+        let itself = PlanError::OutputIsInput {
+            path: PathBuf::from("/invented/letter.md"),
+        };
+        assert_eq!(plan_problem(itself).code, code::OUTPUT_IS_INPUT);
+        assert_eq!(plan_problem(PlanError::NoInputs).code, code::OTHER);
+
+        // As saving finds them: a file for a folder of documents…
+        let analyzed = analyze(request(), &CancellationToken::new(), &NoProgress).unwrap();
+        let all = scratch("one-file").join("all.md");
+        let err = save_plan(&analyzed, &all, OutputMode::Markdown)
+            .err()
+            .unwrap();
+        assert_eq!(err.code, code::FILE_OUTPUT_NEEDS_ONE_FILE);
+        // …and a copy over the document itself.
+        let (dir, request) = single_input("itself", "note.md", "Invented text.\n");
+        let input = request.inputs[0].clone();
+        let analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
+        let err = save_plan(&analyzed, &input, OutputMode::Markdown)
+            .err()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(err.code, code::OUTPUT_IS_INPUT);
+    }
+
+    #[test]
     fn saving_without_an_output_is_refused_with_its_own_code() {
         let analyzed = analyze(request(), &CancellationToken::new(), &NoProgress).unwrap();
-        let err = save_plan(&analyzed, Path::new("")).err().unwrap();
+        let err = save_plan(&analyzed, Path::new(""), OutputMode::Markdown)
+            .err()
+            .unwrap();
         assert_eq!(err.code, code::OUTPUT_REQUIRED);
     }
 
@@ -1757,7 +1947,9 @@ mod tests {
         let mut analyzed = analyze(request(), &CancellationToken::new(), &NoProgress).unwrap();
         // A document that was not there when analyzing.
         analyzed.plan.files.pop();
-        let err = save_plan(&analyzed, &output).err().unwrap();
+        let err = save_plan(&analyzed, &output, OutputMode::Markdown)
+            .err()
+            .unwrap();
         assert_eq!(err.code, code::INPUTS_CHANGED);
     }
 
@@ -1773,7 +1965,9 @@ mod tests {
         let analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
         std::fs::write(input.join("b.txt"), "Contact: joan@example.com\n").unwrap();
         let output = scratch("grown-output");
-        let err = save_plan(&analyzed, &output).err().unwrap();
+        let err = save_plan(&analyzed, &output, OutputMode::Markdown)
+            .err()
+            .unwrap();
         assert_eq!(err.code, code::INPUTS_CHANGED);
         assert!(!output.exists(), "nothing is written when refused");
         std::fs::remove_dir_all(&input).unwrap();
@@ -1796,7 +1990,9 @@ mod tests {
         if let Some(target) = analyzed.map_target.as_mut() {
             target.path = output.join("names.nemomap");
         }
-        let inside = save_plan(&analyzed, &output).err().unwrap();
+        let inside = save_plan(&analyzed, &output, OutputMode::Markdown)
+            .err()
+            .unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(inside.code, code::RECOVERY_INSIDE_OUTPUT);
     }
@@ -1918,7 +2114,9 @@ mod tests {
             &NoProgress,
         )
         .unwrap();
-        let err = save_plan(&analyzed, &output).err().unwrap();
+        let err = save_plan(&analyzed, &output, OutputMode::Markdown)
+            .err()
+            .unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(err.code, code::TERMS_INSIDE_OUTPUT);
     }
@@ -1933,7 +2131,7 @@ mod tests {
             &NoProgress,
         )
         .unwrap();
-        let chosen = save_plan(&analyzed, &output).unwrap();
+        let chosen = save_plan(&analyzed, &output, OutputMode::Markdown).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(chosen.files.iter().all(|f| f.input != terms));
     }
@@ -2380,6 +2578,26 @@ mod ui_tests {
         ui.state().invoke_goto_step(2);
         assert!(ui.state().get_error().is_empty());
         ui.state().invoke_goto_step(3);
+        // «For an AI» is chosen to begin with; a single document can be
+        // saved as a file with the extension of the chosen format.
+        assert!(!ui.state().get_keep_format());
+        assert_eq!(ui.state().get_output_extension().as_str(), "md");
+        ui.state().set_keep_format(true);
+        ui.state().invoke_output_changed();
+        assert_eq!(
+            ui.state().get_output_extension().as_str(),
+            output_extension(Path::new("contrato.md"), OutputMode::KeepFormat)
+        );
+        // The refusals of a plan are worded on screen.
+        ui.state().set_output_extension("docx".into());
+        let worded = ui
+            .state()
+            .invoke_problem_text(code::OUTPUT_EXTENSION, "detail".into());
+        assert!(worded.contains(".docx"), "{worded}");
+        for problem in [code::FILE_OUTPUT_NEEDS_ONE_FILE, code::OUTPUT_IS_INPUT] {
+            let worded = ui.state().invoke_problem_text(problem, "detail".into());
+            assert_ne!(worded.as_str(), "detail");
+        }
         let fresh = output.join("copies");
         ui.state().set_output_path(display(&fresh).into());
         ui.state().invoke_output_changed();
@@ -2391,5 +2609,10 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&output);
         assert!(report && copy, "the copies and the report are written");
         assert!(lock(&session).review.is_none(), "values leave memory");
+
+        // «Protect more documents» starts over with Markdown.
+        ui.state().invoke_new_run();
+        assert!(!ui.state().get_keep_format());
+        assert_eq!(ui.state().get_output_extension().as_str(), "md");
     }
 }
