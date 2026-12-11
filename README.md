@@ -46,7 +46,7 @@ Input formats: `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.docx`, `.xlsx` and
 
 ## Install
 
-macOS and Linux:
+macOS (Apple Silicon):
 
 ```sh
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/xavi1312/nemo-app/releases/latest/download/nemo-cli-installer.sh | sh
@@ -60,11 +60,10 @@ powershell -ExecutionPolicy Bypass -c "irm https://github.com/xavi1312/nemo-app/
 
 Or download the archive for your system, with its SHA-256 checksum, from the
 [latest release](https://github.com/xavi1312/nemo-app/releases/latest):
-macOS (Apple Silicon and Intel), Linux (x86_64 and ARM64) and Windows
-(x86_64).
+macOS (Apple Silicon) and Windows (x86_64). Other systems can build from
+source.
 
-Requirements: on Linux, glibc 2.38 or later (Ubuntu 24.04, Debian 13,
-Fedora 39 or later). On Windows, the Microsoft Visual C++ Redistributable
+Requirements: on Windows, the Microsoft Visual C++ Redistributable
 (x64), which most systems already have; if Windows says `VCRUNTIME140.dll`
 or `MSVCP140.dll` is missing when nemo starts, install it from Microsoft.
 
@@ -236,7 +235,7 @@ version picking and no AI involved:
    minor while below 1.0.0) and the generated `CHANGELOG.md` entry.
 2. Merging it tags `vX.Y.Z` and creates a draft GitHub Release.
 3. [cargo-dist](https://github.com/axodotdev/cargo-dist) builds the binaries
-   for macOS, Linux and Windows, a job signs every archive with
+   for macOS (Apple Silicon) and Windows (x86_64), a job signs every archive with
    [minisign](https://jedisct1.github.io/minisign/), and the binaries and
    signatures are attached and the release is published.
 

@@ -163,7 +163,7 @@ Reglas generales:
   | `tract` INT8 | 8,58 | 841 MiB |
 
   Todas las variantes dieron las mismas detecciones. `tract` es entre 7 y 20 veces más lento. Se usa INT8 porque, con las mismas detecciones, es más rápido y usa casi un tercio de la memoria que FP32.
-- **Plataformas** (comprobado en el CI con el mismo modelo y las mismas detecciones en todas):
+- **Plataformas** (el código las admite todas; solo se publican binarios de macOS Apple Silicon y Windows x86_64, que son los que prueba el CI):
   - **Linux** (x86_64 y ARM64): el ONNX Runtime precompilado exige **glibc 2.38 o superior** (Ubuntu 24.04+, Debian 13+, Fedora 39+). Los binarios de Linux se compilan en Ubuntu 24.04, y ese pasa a ser el mínimo de Nemo en Linux, también sin NER.
   - **Windows**: necesita el runtime de Visual C++ (`VCRUNTIME140.dll`, `MSVCP140.dll`); el ejecutable ya necesitaba `VCRUNTIME140.dll` antes del NER.
   - **macOS Apple Silicon**: `ort` solo publica binarios con CoreML, así que en macOS se activa su feature `coreml` (CoreML es parte del sistema).
@@ -553,13 +553,13 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
 ## Actualizaciones
 
 - **Publicación**: cada versión se publica en GitHub Releases mediante `cargo-dist`, que genera:
-  - los ejecutables para Windows, macOS y Linux;
+  - los ejecutables para Windows x86_64 y macOS Apple Silicon (otros sistemas compilan desde el código fuente);
   - los instaladores;
   - la fórmula de Homebrew (en un *tap* propio);
   - el manifiesto para winget.
   
   El usuario puede actualizar con `brew upgrade` o `winget upgrade`.
-- **Versionado y releases (implementado)**: siempre SemVer, sin elegir la versión a mano y sin IA. `release-please` lee los commits convencionales de `main` (`feat` → minor, `fix` → patch, cambio incompatible → major; por debajo de 1.0.0, un cambio incompatible sube la minor) y mantiene abierto un PR de release con la versión nueva y la entrada de `CHANGELOG.md`, generada de forma determinista a partir de los mensajes de los commits. Al fusionar ese PR se crea el tag `vX.Y.Z` y una GitHub Release en borrador; el workflow `release.yml` de `cargo-dist` se lanza por `workflow_dispatch` con ese tag (los tags creados con `GITHUB_TOKEN` no disparan otros workflows), compila los binarios de macOS (Intel y Apple Silicon), Linux (x86_64 y ARM64) y Windows, los adjunta con sus sumas de comprobación y los instaladores de shell y PowerShell, y publica la Release. La versión vive en `[workspace.package]` de `Cargo.toml`, y la actualiza `release-please`; como `release-please` no sabe actualizar `Cargo.lock`, el mismo workflow ejecuta `cargo update --workspace` en la rama del PR de release y sube el `Cargo.lock` resultante. Homebrew y winget quedan pendientes; de momento se instala con los instaladores de shell y PowerShell (`curl … | sh`).
+- **Versionado y releases (implementado)**: siempre SemVer, sin elegir la versión a mano y sin IA. `release-please` lee los commits convencionales de `main` (`feat` → minor, `fix` → patch, cambio incompatible → major; por debajo de 1.0.0, un cambio incompatible sube la minor) y mantiene abierto un PR de release con la versión nueva y la entrada de `CHANGELOG.md`, generada de forma determinista a partir de los mensajes de los commits. Al fusionar ese PR se crea el tag `vX.Y.Z` y una GitHub Release en borrador; el workflow `release.yml` de `cargo-dist` se lanza por `workflow_dispatch` con ese tag (los tags creados con `GITHUB_TOKEN` no disparan otros workflows), compila los binarios de macOS Apple Silicon y Windows x86_64, los adjunta con sus sumas de comprobación y los instaladores de shell y PowerShell, y publica la Release. La versión vive en `[workspace.package]` de `Cargo.toml`, y la actualiza `release-please`; como `release-please` no sabe actualizar `Cargo.lock`, el mismo workflow ejecuta `cargo update --workspace` en la rama del PR de release y sube el `Cargo.lock` resultante. Homebrew y winget quedan pendientes; de momento se instala con los instaladores de shell y PowerShell (`curl … | sh`).
 - **`nemo update` (implementado)**: comando propio, en el módulo `update` de la CLI y detrás de la feature `updater` (activa por defecto), que:
   1. consulta la última versión en GitHub Releases y la compara con SemVer;
   2. descarga el archivo de su plataforma (`nemo-cli-<target>.tar.xz` o `.zip`) y su firma `.minisig`, solo por HTTPS y con tamaños máximos;
