@@ -158,7 +158,7 @@ fn keep_format_rewrites_a_docx_without_values_and_reports_what_was_removed() {
 
     let report = s.read("a.anon.report.md");
     assert!(report.contains("## Removed from outputs"), "{report}");
-    assert!(report.contains("a.docx: metadata, 1 comments"), "{report}");
+    assert!(report.contains("a.docx: metadata, 1 comment"), "{report}");
     for value in FIXTURE_VALUES {
         assert!(!report.contains(value), "{value:?} found in the report");
     }

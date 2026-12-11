@@ -399,10 +399,13 @@ fn the_rest_of_the_document_is_unchanged() {
             "word/styles.xml",
         ]
     );
-    assert_eq!(text(&parts["word/styles.xml"]), styles());
+    // Style ids are replaced by generated ids; nothing else in the styles
+    // changes.
+    let neutral = |xml: &str| xml.replace(r#""Heading1""#, r#""NemoStyle1""#);
+    assert_eq!(text(&parts["word/styles.xml"]), neutral(&styles()));
     assert_eq!(text(&parts["word/footer1.xml"]), footer());
     let document = text(&parts["word/document.xml"]);
-    assert!(document.contains(UNTOUCHED));
+    assert!(document.contains(&neutral(UNTOUCHED)), "{document}");
     assert!(document.contains(r#"mc:Ignorable="w14">"#), "{document}");
     assert!(document.contains(r#"<w:p><w:r><w:t>Texto sin datos.</w:t></w:r></w:p>"#));
     assert!(document.contains(r#"<w:headerReference w:type="default" r:id="rId7"/>"#));
@@ -556,4 +559,270 @@ fn charts_and_legacy_images_become_blank_and_lose_their_text() {
     let removed = &report.files[0].removed;
     assert_eq!(removed.get(&Removed::Images), Some(&1));
     assert!(removed.get(&Removed::OtherParts).is_some_and(|n| *n >= 2));
+}
+
+/// Values planted in the layout parts (styles, numbering, theme, fonts), as
+/// in the verifier's reproducer. None may reach the output.
+const LAYOUT_VALUES: &[&str] = &[
+    "12345678Z",
+    "laura.inventada@example.com",
+    "Laura",
+    "Inventada",
+    "Cliente",
+    "Ttulo",
+    "Propio",
+    "Letra",
+];
+const A: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
+
+fn layout_styles() -> String {
+    format!(
+        r#"{DECL}<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:hAnsi="Letra Laura 12345678Z"/><w:lang w:val="es-ES" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault></w:docDefaults><w:latentStyles w:defLockedState="0" w:count="376"><w:lsdException w:name="laura.inventada@example.com" w:uiPriority="9" w:qFormat="1"/></w:latentStyles><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="paragraph" w:styleId="Ttulo1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:link w:val="Ttulo1Car"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style><w:style w:type="character" w:customStyle="1" w:styleId="Ttulo1Car"><w:name w:val="Título 1 Car"/><w:link w:val="Ttulo1"/></w:style><w:style w:type="paragraph" w:customStyle="1" w:styleId="Cliente"><w:name w:val="Cliente laura.inventada@example.com"/><w:aliases w:val="Laura Inventada,12345678Z"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="character" w:customStyle="1" w:styleId="ClienteCar"><w:name w:val="Cliente 12345678Z Car"/></w:style><w:style w:type="paragraph" w:customStyle="1" w:styleId="Propio"><w:name w:val="Apartado de Laura"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr></w:style></w:styles>"#
+    )
+}
+
+/// A document whose styles, numbering, theme and fonts hold invented data.
+fn layout_fixture() -> Vec<u8> {
+    let body = r#"<w:p><w:pPr><w:pStyle w:val="Cliente"/></w:pPr><w:r><w:t>Datos del expediente</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Ttulo1"/></w:pPr><w:r><w:t>Primer apartado</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Propio"/></w:pPr><w:r><w:t>Segundo apartado</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:rPr><w:rStyle w:val="ClienteCar"/><w:rFonts w:ascii="Letra Laura 12345678Z" w:hAnsi="Calibri"/></w:rPr><w:t>Primer punto</w:t></w:r></w:p>"#;
+    let numbering = format!(
+        r#"{DECL}<w:numbering {W}><w:abstractNum w:abstractNumId="0"><w:nsid w:val="5A3B1C2D"/><w:multiLevelType w:val="hybridMultilevel"/><w:name w:val="Lista de Laura Inventada"/><w:styleLink w:val="Cliente"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="Cliente"/><w:lvlText w:val="Laura Inventada 12345678Z - %1."/><w:lvlJc w:val="left"/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/><w:lvlText w:val="o"/><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/></w:rPr></w:lvl><w:lvl w:ilvl="2"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2.%3)"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>"#
+    );
+    let theme = format!(
+        r#"{DECL}<a:theme {A} name="Tema de laura.inventada@example.com"><a:themeElements><a:clrScheme name="Colores 12345678Z"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1></a:clrScheme><a:fontScheme name="Fuentes de Laura"><a:majorFont><a:latin typeface="Letra Laura 12345678Z" panose="020F0302020204030204"/><a:ea typeface=""/><a:cs typeface=""/><a:font script="Jpan" typeface="游ゴシック Light"/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="Formato Laura"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst></a:fmtScheme></a:themeElements><a:custClrLst><a:custClr name="Azul de Laura Inventada"><a:srgbClr val="1F4E79"/></a:custClr></a:custClrLst></a:theme>"#
+    );
+    let fonts = format!(
+        r#"{DECL}<w:fonts {W}><w:font w:name="Calibri"><w:panose1 w:val="020F0502020204030204"/><w:family w:val="swiss"/></w:font><w:font w:name="Letra Laura 12345678Z"><w:altName w:val="laura.inventada@example.com"/><w:family w:val="roman"/><w:pitch w:val="variable"/></w:font></w:fonts>"#
+    );
+    let rels = format!(
+        r#"{DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="{REL}/numbering" Target="numbering.xml"/><Relationship Id="rId3" Type="{REL}/theme" Target="theme/theme1.xml"/><Relationship Id="rId4" Type="{REL}/fontTable" Target="fontTable.xml"/></Relationships>"#
+    );
+    let document = format!(r#"{DECL}<w:document {NS}><w:body>{body}</w:body></w:document>"#);
+    let root = format!(
+        r#"{DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="word/document.xml"/></Relationships>"#
+    );
+    docx(&[
+        ("[Content_Types].xml", content_types().as_bytes()),
+        ("_rels/.rels", root.as_bytes()),
+        ("word/document.xml", document.as_bytes()),
+        ("word/_rels/document.xml.rels", rels.as_bytes()),
+        ("word/styles.xml", layout_styles().as_bytes()),
+        ("word/numbering.xml", numbering.as_bytes()),
+        ("word/theme/theme1.xml", theme.as_bytes()),
+        ("word/fontTable.xml", fonts.as_bytes()),
+    ])
+}
+
+/// The layout fixture rewritten, its parts and its report.
+fn layout_rewritten(s: &Sandbox) -> (Vec<u8>, BTreeMap<String, Vec<u8>>, Report) {
+    let input = s.write("estilos.docx", &layout_fixture());
+    let (report, _) = process(s, &input, "out.docx", OutputMode::KeepFormat);
+    assert!(
+        report.files[0].status.is_processed(),
+        "{:?}",
+        report.files[0].status
+    );
+    let bytes = fs::read(s.path("out.docx")).expect("output");
+    let parts = entries(&bytes);
+    (bytes, parts, report)
+}
+
+#[test]
+fn no_value_planted_in_the_layout_parts_reaches_the_output() {
+    let s = Sandbox::new();
+    let (_, parts, report) = layout_rewritten(&s);
+    for name in [
+        "word/styles.xml",
+        "word/numbering.xml",
+        "word/theme/theme1.xml",
+        "word/fontTable.xml",
+    ] {
+        assert!(parts.contains_key(name), "{name} is missing");
+    }
+    for (name, data) in &parts {
+        let data = text(data);
+        for value in LAYOUT_VALUES {
+            assert!(!data.contains(value), "{value:?} found in {name}: {data}");
+        }
+    }
+    // Names, aliases, list names, theme names and fonts were replaced or
+    // removed: the report says so.
+    let removed = &report.files[0].removed;
+    assert!(
+        removed.get(&Removed::OtherParts).is_some_and(|n| *n >= 5),
+        "{removed:?}"
+    );
+}
+
+#[test]
+fn list_numbers_keep_their_placeholders_punctuation_and_bullets() {
+    let s = Sandbox::new();
+    let (_, parts, _) = layout_rewritten(&s);
+    let numbering = text(&parts["word/numbering.xml"]);
+    assert!(
+        numbering.contains(r#"<w:lvlText w:val="- %1."/>"#),
+        "{numbering}"
+    );
+    assert!(
+        numbering.contains(r#"<w:lvlText w:val="o"/>"#),
+        "{numbering}"
+    );
+    assert!(numbering.contains(r#"<w:lvlText w:val="%1.%2.%3)"/>"#));
+    assert!(!numbering.contains("<w:name "), "{numbering}");
+    assert!(numbering.contains(r#"<w:nsid w:val="5A3B1C2D"/>"#));
+}
+
+#[test]
+fn styles_get_neutral_ids_and_keep_built_in_names_and_headings() {
+    let s = Sandbox::new();
+    let (bytes, parts, _) = layout_rewritten(&s);
+    let styles = text(&parts["word/styles.xml"]);
+    for kept in [
+        r#"<w:name w:val="heading 1"/>"#,
+        r#"<w:name w:val="Normal"/>"#,
+        r#"<w:outlineLvl w:val="1"/>"#,
+        r#"<w:lang w:val="es-ES" w:eastAsia="en-US" w:bidi="ar-SA"/>"#,
+    ] {
+        assert!(styles.contains(kept), "{kept} is missing: {styles}");
+    }
+    for gone in ["w:aliases", "latentStyles", "lsdException"] {
+        assert!(!styles.contains(gone), "{gone} is still there: {styles}");
+    }
+    // Every style id is generated, and every reference points to one.
+    let ids: BTreeSet<String> = styles
+        .split(r#"w:styleId=""#)
+        .skip(1)
+        .map(|rest| rest.split('"').next().expect("id").to_owned())
+        .collect();
+    assert_eq!(ids.len(), 6, "{styles}");
+    assert!(ids.iter().all(|id| id.starts_with("NemoStyle")), "{ids:?}");
+    let numbering = text(&parts["word/numbering.xml"]);
+    let document = text(&parts["word/document.xml"]);
+    for (name, xml) in [
+        ("styles", &styles),
+        ("numbering", &numbering),
+        ("document", &document),
+    ] {
+        for tag in ["basedOn", "next", "link", "pStyle", "rStyle", "styleLink"] {
+            for rest in xml.split(&format!(r#"<w:{tag} w:val=""#)).skip(1) {
+                let id = rest.split('"').next().expect("id");
+                assert!(ids.contains(id), "{tag} {id} in {name} is not a style");
+            }
+        }
+    }
+    // The headings read back as before.
+    let cancel = CancellationToken::new();
+    let before = extract_bytes(Format::Docx, &layout_fixture(), &cancel, &NoProgress)
+        .expect("extracts")
+        .text;
+    let after = extract_bytes(Format::Docx, &bytes, &cancel, &NoProgress)
+        .expect("extracts")
+        .text;
+    assert_eq!(after, before);
+    assert!(after.contains("# Primer apartado"), "{after}");
+    assert!(after.contains("## Segundo apartado"), "{after}");
+}
+
+#[test]
+fn fonts_outside_the_allow_list_become_the_generic_font_of_their_family() {
+    let s = Sandbox::new();
+    let (_, parts, _) = layout_rewritten(&s);
+    let fonts = text(&parts["word/fontTable.xml"]);
+    assert!(fonts.contains(r#"<w:font w:name="Calibri">"#), "{fonts}");
+    assert!(
+        fonts.contains(r#"<w:font w:name="Times New Roman">"#),
+        "{fonts}"
+    );
+    assert!(!fonts.contains("altName"), "{fonts}");
+    let document = text(&parts["word/document.xml"]);
+    assert!(
+        document.contains(r#"<w:rFonts w:ascii="Times New Roman" w:hAnsi="Calibri"/>"#),
+        "{document}"
+    );
+    let styles = text(&parts["word/styles.xml"]);
+    assert!(
+        styles.contains(r#"<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsi="Times New Roman"/>"#),
+        "{styles}"
+    );
+    let numbering = text(&parts["word/numbering.xml"]);
+    assert!(numbering.contains(r#"<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>"#));
+    let theme = text(&parts["word/theme/theme1.xml"]);
+    for kept in [
+        r#"<a:latin typeface="Times New Roman" panose="020F0302020204030204"/>"#,
+        r#"<a:latin typeface="Calibri"/>"#,
+        r#"<a:ea typeface=""/>"#,
+        r#"<a:font script="Jpan" typeface="游ゴシック Light"/>"#,
+        r#"name="Office Theme""#,
+        r#"<a:clrScheme name="Office">"#,
+        r#"<a:fontScheme name="Office">"#,
+        r#"<a:fmtScheme name="Office">"#,
+        r#"<a:srgbClr val="1F4E79"/>"#,
+    ] {
+        assert!(theme.contains(kept), "{kept} is missing: {theme}");
+    }
+}
+
+#[test]
+fn date_pictures_and_bare_field_arguments_lose_their_digits() {
+    let s = Sandbox::new();
+    let field = |instr: &str| {
+        format!(
+            r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve">{instr}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>hoy</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#
+        )
+    };
+    let body = [
+        field(r#" DATE \@ "612 345 678" "#),
+        field(r#" DATE \@ "12345678M" "#),
+        field(r#" DATE \@ "dd/MM/yyyy" "#),
+        field(" PAGE 87654321 "),
+        r#"<w:p><w:fldSimple w:instr=" DATE \@ &quot;99999999H&quot; "><w:r><w:t>hoy</w:t></w:r></w:fldSimple></w:p>"#.to_owned(),
+    ]
+    .concat();
+    let input = s.write("a.docx", &small_docx(&body, "", "word/document.xml"));
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    assert!(
+        report.files[0].status.is_processed(),
+        "{:?}",
+        report.files[0].status
+    );
+    let parts = entries(&fs::read(s.path("out.docx")).expect("output"));
+    let document = text(&parts["word/document.xml"]);
+    for gone in ["612", "345", "678", "12345678", "87654321", "99999999"] {
+        assert!(!document.contains(gone), "{gone} found: {document}");
+    }
+    assert!(document.contains(r#"DATE \@ "dd/MM/yyyy""#), "{document}");
+    assert!(document.contains(r#"DATE \@ "M""#), "{document}");
+}
+
+#[test]
+fn drawing_position_values_keep_only_numbers_and_keywords() {
+    let s = Sandbox::new();
+    let anchor = |h: &str, v: &str| {
+        format!(
+            r#"<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column">{h}</wp:positionH><wp:positionV relativeFrom="paragraph">{v}</wp:positionV><wp:extent cx="10" cy="10"/><wp:wrapNone/><wp:docPr id="3" name=""/></wp:anchor></w:drawing></w:r></w:p>"#
+        )
+    };
+    let body = [
+        anchor(
+            "<wp:align>12345678Z</wp:align>",
+            "<wp:posOffset>12700</wp:posOffset>",
+        ),
+        anchor(
+            "<wp:align>center</wp:align>",
+            "<wp:posOffset>Laura</wp:posOffset>",
+        ),
+    ]
+    .concat();
+    let input = s.write("a.docx", &small_docx(&body, "", "word/document.xml"));
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    assert!(
+        report.files[0].status.is_processed(),
+        "{:?}",
+        report.files[0].status
+    );
+    let parts = entries(&fs::read(s.path("out.docx")).expect("output"));
+    let document = text(&parts["word/document.xml"]);
+    assert!(!document.contains("12345678Z"), "{document}");
+    assert!(!document.contains("Laura"), "{document}");
+    assert!(document.contains("<wp:posOffset>12700</wp:posOffset>"));
+    assert!(document.contains("<wp:align>center</wp:align>"));
 }

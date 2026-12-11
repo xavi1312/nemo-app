@@ -273,10 +273,21 @@ fn removed(out: &mut String, report: &Report) {
             .iter()
             .map(|(kind, n)| match kind {
                 Removed::Metadata => kind.as_str().to_owned(),
-                _ => format!("{n} {}", kind.as_str()),
+                _ => format!("{n} {}", removed_noun(*kind, *n)),
             })
             .collect();
         let _ = writeln!(out, "- {}: {}", slash(&file.input), items.join(", "));
+    }
+}
+
+/// `comment` or `comments`… for a count of removed items.
+fn removed_noun(kind: Removed, n: usize) -> &'static str {
+    match kind {
+        Removed::Comments => plural(n, "comment", "comments"),
+        Removed::TrackedDeletions => plural(n, "tracked deletion", "tracked deletions"),
+        Removed::Images => plural(n, "image", "images"),
+        Removed::OtherParts => plural(n, "other part", "other parts"),
+        Removed::Metadata => kind.as_str(),
     }
 }
 
@@ -372,6 +383,7 @@ mod tests {
             (Removed::Metadata, 1),
             (Removed::Comments, 3),
             (Removed::Images, 2),
+            (Removed::OtherParts, 1),
         ]);
         let text = render(
             &report(vec![
@@ -382,7 +394,7 @@ mod tests {
         );
         assert!(text.contains("## Removed from outputs"), "{text}");
         assert!(
-            text.contains("- a.docx: metadata, 3 comments, 2 images\n"),
+            text.contains("- a.docx: metadata, 3 comments, 2 images, 1 other part\n"),
             "{text}"
         );
         assert!(!text.contains("- b.docx:"), "{text}");

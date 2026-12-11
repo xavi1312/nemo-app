@@ -12,6 +12,7 @@
 
 mod docx;
 pub(crate) mod source;
+mod values;
 
 use std::collections::BTreeMap;
 

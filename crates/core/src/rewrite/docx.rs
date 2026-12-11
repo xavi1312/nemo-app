@@ -19,7 +19,8 @@
 //!      names, titles and descriptions (alt text) are removed. Other graphics
 //!      (charts, diagrams, ink) become blank pictures of the same size;
 //!    - field instructions are kept only when they are known to carry no
-//!      text (`PAGE`, `TOC`…); hyperlink targets, embedded objects, content
+//!      text (`PAGE`, `TOC`…), and date pictures lose their digits;
+//!      hyperlink targets, embedded objects, content
 //!      control properties, custom XML, form-field data, symbols, user
 //!      bookmarks and alternate (fallback) content are removed;
 //!    - elements and attributes in namespaces Nemo does not know are removed,
@@ -27,20 +28,23 @@
 //!      shape names…) and declarations of namespaces outside the Office
 //!      specifications;
 //!    - relationships survive only when they point to a kept part, or to an
-//!      image (then to the blank image).
+//!      image (then to the blank image);
+//!    - style ids are replaced by generated ids, and style names, fonts, list
+//!      number texts and theme names are kept only when they pass the
+//!      allow-lists in [`super::values`]; in the layout parts every other
+//!      value must be a number or a keyword, or it is removed.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, Write};
 use std::ops::Range;
-use std::sync::LazyLock;
 
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::name::{Namespace, QName, ResolveResult};
 use quick_xml::{NsReader, Reader, Writer};
-use regex::Regex;
 use zip::write::SimpleFileOptions;
 
 use super::source::{Mapped, Sink};
+use super::values::{self, Names, generated_bookmark, sanitize_field};
 use super::{Removed, RewriteError, Rewritten};
 use crate::extract::docx::{self as extractor, Walker, local, ref_content, text_content};
 use crate::extract::text::{INVISIBLE_CHARS, normalize_mapped};
@@ -238,35 +242,6 @@ const SETTINGS_KEPT: &[&str] = &[
 ];
 /// Removed settings that hold text written by someone (counted).
 const SETTINGS_WITH_TEXT: &[&str] = &["docVars", "mailMerge", "attachedTemplate"];
-
-/// Field instructions that only use keywords, switches, numbers, date
-/// formats and generated bookmark names: they carry no document text. Any
-/// other instruction (`HYPERLINK "mailto:…"`, `MERGEFIELD`, `INCLUDETEXT
-/// "C:\…"`) is removed and the field keeps its last result as plain text.
-static SAFE_FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r#"^\s*(?:(?:PAGE|NUMPAGES|SECTIONPAGES|SECTION|TOC|PAGEREF|NOTEREF|REF|DATE|TIME|SAVEDATE|PRINTDATE|CREATEDATE|EDITTIME|NUMWORDS|NUMCHARS|MERGEFORMAT|CHARFORMAT|ARABIC|Arabic|arabic|ALPHABETIC|Alphabetic|alphabetic|ROMAN|Roman|roman|Upper|Lower|Caps|FirstCap|Ordinal|CardText|OrdText|_(?:Toc|Ref|Hlk)[0-9]+|\\[*#@!a-zA-Z]|"[0-9dMyHhmsAaPp/.:, -]*"|[0-9]+(?:-[0-9]+)?)\s*)*$"#,
-    )
-    .ok()
-});
-
-fn safe_field(instruction: &str) -> bool {
-    SAFE_FIELD
-        .as_ref()
-        .is_some_and(|re| re.is_match(instruction))
-}
-
-/// Bookmarks that Word generates (table of contents, cross references, the
-/// last edit position). Bookmarks named by a person are removed.
-fn generated_bookmark(name: &str) -> bool {
-    if name == "_GoBack" {
-        return true;
-    }
-    ["_Toc", "_Ref", "_Hlk"].iter().any(|prefix| {
-        name.strip_prefix(prefix)
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-    })
-}
 
 pub(super) fn rewrite(
     original: &[u8],
@@ -492,6 +467,15 @@ impl<'a> Package<'a> {
         let root_rels = self.root_rels(&mut metadata)?;
         let content_types = self.read(CONTENT_TYPES)?;
 
+        let families = match self.by_lower.get("word/fonttable.xml").cloned() {
+            Some(name) => self
+                .read(&name)?
+                .map(|xml| values::font_families(&xml))
+                .unwrap_or_default(),
+            None => HashMap::new(),
+        };
+        let mut layout_names = Names::new(families);
+
         let mut files: Vec<(String, Vec<u8>)> = Vec::new();
         let mut blank_used = false;
         let names = self.names.clone();
@@ -519,7 +503,9 @@ impl<'a> Package<'a> {
                 rels: &kept_ids,
                 blank_id: &blank_id,
                 blank_used: false,
+                dropped: false,
                 tally: &mut tally,
+                names: &mut layout_names,
             };
             let out = scrub.run(&xml)?;
             let part_blank = scrub.blank_used;
@@ -531,6 +517,7 @@ impl<'a> Package<'a> {
             }
         }
 
+        tally.other += layout_names.replaced;
         let comments = self.count_comments()?;
         let mut media = 0;
         let mut comment_parts = false;
@@ -1016,7 +1003,10 @@ struct Scrub<'s, 't> {
     rels: &'s HashSet<String>,
     blank_id: &'s str,
     blank_used: bool,
+    /// Whether a layout value was removed from this part.
+    dropped: bool,
     tally: &'t mut Tally,
+    names: &'t mut Names,
 }
 
 impl Scrub<'_, '_> {
@@ -1109,6 +1099,7 @@ impl Scrub<'_, '_> {
                         buf.clear();
                         continue;
                     }
+                    state.in_style = open.last().is_some_and(|o| o.local == "style");
                     let action =
                         self.action(&reader, ns, &name, e, empty, open.len(), &mut state)?;
                     match action {
@@ -1160,8 +1151,9 @@ impl Scrub<'_, '_> {
                     let value = text_content(e);
                     let parent = open.last().map(|o| o.local.as_str());
                     if value.trim().is_empty()
-                        || (parent.is_some_and(|p| VALUE_ELEMENTS.contains(&p))
-                            && layout_value(&value))
+                        || parent.is_some_and(|p| {
+                            VALUE_ELEMENTS.contains(&p) && values::drawing_value(p, &value)
+                        })
                     {
                         write(&mut writer, Event::Text(e.to_owned()))?;
                     } else {
@@ -1187,6 +1179,9 @@ impl Scrub<'_, '_> {
         }
         if !open.is_empty() {
             return Err(corrupt());
+        }
+        if self.dropped {
+            self.tally.other += 1;
         }
         if let PartKind::Text(part) = self.kind {
             let total = walker.text_nodes();
@@ -1247,13 +1242,20 @@ impl Scrub<'_, '_> {
         end: &BytesEnd<'_>,
         state: &mut State,
     ) -> Result<(), RewriteError> {
-        if safe_field(&i.text) {
-            write(writer, Event::Start(i.start))?;
-            write(writer, Event::Text(BytesText::new(&i.text)))?;
-            write(writer, Event::End(end.to_owned()))
-        } else {
-            self.count_field(state);
-            Ok(())
+        match sanitize_field(&i.text) {
+            Some((text, changed)) => {
+                if changed {
+                    self.count_field(state);
+                }
+                write(writer, Event::Start(i.start))?;
+                let escaped = quick_xml::escape::partial_escape(&text);
+                write(writer, Event::Text(BytesText::from_escaped(escaped)))?;
+                write(writer, Event::End(end.to_owned()))
+            }
+            None => {
+                self.count_field(state);
+                Ok(())
+            }
         }
     }
 
@@ -1272,7 +1274,7 @@ impl Scrub<'_, '_> {
     /// The attributes that stay, or `None` when all of them do. Fails closed:
     /// an attribute that cannot be read is removed.
     fn attributes<R>(
-        &self,
+        &mut self,
         reader: &NsReader<R>,
         e: &BytesStart<'_>,
         ns: Ns,
@@ -1314,7 +1316,20 @@ impl Scrub<'_, '_> {
                     // A VML shape's id is the name a person gave it; shape
                     // types keep theirs, which shapes refer to.
                     let vml_name = ns == Ns::V && name != "shapetype" && key == "id";
-                    attr_ns != Ns::Unknown && !vml_name && !TEXT_ATTRIBUTES.contains(&local)
+                    if attr_ns == Ns::Unknown || vml_name || TEXT_ATTRIBUTES.contains(&local) {
+                        false
+                    } else {
+                        match self.value(ns, name, attr_ns, local, &value) {
+                            Some(new) => {
+                                if new != value {
+                                    changed = true;
+                                    value = new;
+                                }
+                                true
+                            }
+                            None => false,
+                        }
+                    }
                 }
             };
             if keep {
@@ -1331,6 +1346,81 @@ impl Scrub<'_, '_> {
             start.push_attribute((key.as_str(), value.as_str()));
         }
         Ok(Some(start))
+    }
+
+    /// The value an attribute keeps, or `None` to remove it: names pass
+    /// their allow-lists or are replaced, and in the layout parts any other
+    /// value must be a number or a keyword.
+    fn value(
+        &mut self,
+        ns: Ns,
+        element: &str,
+        attr_ns: Ns,
+        attr: &str,
+        value: &str,
+    ) -> Option<String> {
+        match (ns, element, attr) {
+            (Ns::W, "style", "styleId") => return Some(self.names.style_id(value)),
+            (Ns::W, e, "val") if values::STYLE_REFERENCES.contains(&e) => {
+                return Some(self.names.style_id(value));
+            }
+            (Ns::W, "name", "val") => return Some(self.names.style_name(value)),
+            (Ns::W, "rFonts", "ascii" | "hAnsi" | "eastAsia" | "cs")
+            | (Ns::W, "font", "name")
+            | (Ns::M, "mathFont", "val") => return Some(self.names.font(value)),
+            (Ns::A, e, "typeface") if values::THEME_FONTS.contains(&e) => {
+                return Some(self.names.font(value));
+            }
+            (Ns::W, "lvlText", "val") => {
+                let kept = values::level_text(value);
+                if kept != value {
+                    self.tally.other += 1;
+                }
+                return Some(kept);
+            }
+            (Ns::W, "fldSimple", "instr") => {
+                // Unsafe instructions are unwrapped by `action`.
+                let (kept, changed) = sanitize_field(value)?;
+                if changed {
+                    self.tally.other += 1;
+                }
+                return Some(kept);
+            }
+            (Ns::A, "theme" | "clrScheme" | "fontScheme" | "fmtScheme", "name") => {
+                let neutral = if element == "theme" {
+                    "Office Theme"
+                } else {
+                    "Office"
+                };
+                let (kept, changed) = values::theme_name(value, neutral);
+                if changed {
+                    self.tally.other += 1;
+                }
+                return Some(kept);
+            }
+            (Ns::A, _, "name") => {
+                if !value.is_empty() {
+                    self.tally.other += 1;
+                }
+                return None;
+            }
+            (Ns::A, "font", "script") if values::script_code(value) => {
+                return Some(value.to_owned());
+            }
+            _ => {}
+        }
+        // Relationship ids are checked against the kept relationships.
+        let layout = matches!(self.kind, PartKind::Layout | PartKind::Settings);
+        if !layout
+            || attr_ns == Ns::R
+            || values::structural(value)
+            || (attr == "uri" && vendor_namespace(value))
+            || (attr == "style" && matches!(ns, Ns::V | Ns::O) && values::css(value))
+        {
+            return Some(value.to_owned());
+        }
+        self.dropped = true;
+        None
     }
 
     /// Relationship ids an element refers to.
@@ -1394,6 +1484,23 @@ impl Scrub<'_, '_> {
                 return Ok(Action::Drop);
             }
             (Ns::W, "annotationRef") => return Ok(Action::Drop),
+            // Style aliases and list names are free text; latent styles
+            // only list Word's own styles and are optional.
+            (Ns::W, "aliases") => {
+                self.tally.other += 1;
+                return Ok(Action::Drop);
+            }
+            (Ns::W, "name") if !state.in_style => {
+                self.tally.other += 1;
+                return Ok(Action::Drop);
+            }
+            (Ns::W, "latentStyles") => return Ok(Action::Drop),
+            (Ns::W, "altName") => {
+                if !attr_value(e, "w:val").is_some_and(|f| values::known_font(&f)) {
+                    self.tally.other += 1;
+                    return Ok(Action::Drop);
+                }
+            }
             (Ns::W, "sym" | "fldData" | "ffData" | "tblCaption" | "tblDescription")
             | (
                 Ns::W,
@@ -1428,7 +1535,7 @@ impl Scrub<'_, '_> {
                 return Ok(Action::Drop);
             }
             (Ns::W, "fldSimple") => {
-                if !attr_value(e, "w:instr").is_some_and(|i| safe_field(&i)) {
+                if !attr_value(e, "w:instr").is_some_and(|i| sanitize_field(&i).is_some()) {
                     self.tally.other += 1;
                     return Ok(if empty { Action::Drop } else { Action::Unwrap });
                 }
@@ -1538,6 +1645,8 @@ struct State {
     bookmarks: HashSet<String>,
     /// Size of the current drawing.
     extent: (String, String),
+    /// Whether the current element is a child of `w:style`.
+    in_style: bool,
 }
 
 fn write(writer: &mut Writer<Vec<u8>>, event: Event<'_>) -> Result<(), RewriteError> {
@@ -1571,16 +1680,6 @@ fn ignorable_prefixes<R>(reader: &NsReader<R>, list: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-/// A layout value such as an offset or an alignment keyword.
-fn layout_value(value: &str) -> bool {
-    let value = value.trim();
-    !value.is_empty()
-        && value.len() <= 32
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
 }
 
 /// The value if it is a non-negative integer, else `0`.
@@ -1642,37 +1741,6 @@ mod tests {
             rels_path("word/theme/theme1.xml"),
             "word/theme/_rels/theme1.xml.rels"
         );
-    }
-
-    #[test]
-    fn only_safe_field_instructions_are_kept() {
-        for safe in [
-            " PAGE ",
-            "PAGE \\* MERGEFORMAT",
-            " TOC \\o \"1-3\" \\h \\z \\u ",
-            " PAGEREF _Toc123456 \\h ",
-            " DATE \\@ \"dd/MM/yyyy\" ",
-            "",
-        ] {
-            assert!(safe_field(safe), "{safe:?}");
-        }
-        for unsafe_ in [
-            " HYPERLINK \"mailto:ana@example.com\" ",
-            " MERGEFIELD Nombre ",
-            " INCLUDETEXT \"C:\\\\Users\\\\x\" ",
-            " REF Ana_Ruiz ",
-            " DATE \\@ \"d 'de' MMMM\" ",
-        ] {
-            assert!(!safe_field(unsafe_), "{unsafe_:?}");
-        }
-    }
-
-    #[test]
-    fn generated_bookmarks_are_recognized() {
-        assert!(generated_bookmark("_GoBack"));
-        assert!(generated_bookmark("_Toc123"));
-        assert!(!generated_bookmark("_Toc"));
-        assert!(!generated_bookmark("Cliente_Ana"));
     }
 
     #[test]
