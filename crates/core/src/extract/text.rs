@@ -3,10 +3,11 @@
 use encoding_rs::{Encoding, WINDOWS_1252};
 
 use super::{ExtractError, Format, table};
+use crate::rewrite::source::{Mapped, Sink, Src, push_char};
 
 /// Characters that are invisible but can split words and hide values:
 /// zero-width characters and the soft hyphen.
-const INVISIBLE_CHARS: &[char] = &[
+pub(crate) const INVISIBLE_CHARS: &[char] = &[
     '\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}', '\u{AD}',
 ];
 /// Records sampled to choose the CSV separator.
@@ -53,6 +54,49 @@ pub(crate) fn normalize(text: &str) -> String {
     // A trailing blank line (from the run handling) is not kept.
     while out.ends_with("\n\n") {
         out.pop();
+    }
+    out
+}
+
+/// [`normalize`] keeping the source map: every character that stays keeps
+/// its origin; the line breaks it writes have none.
+pub(crate) fn normalize_mapped(text: &Mapped) -> Mapped {
+    let raw = text.text();
+    let mut chars: Vec<(char, Option<Src>)> = Vec::with_capacity(raw.len());
+    let mut iter = raw.char_indices().peekable();
+    while let Some((i, c)) = iter.next() {
+        let src = text.src_at(i);
+        if c == '\r' {
+            if iter.peek().is_some_and(|(_, next)| *next == '\n') {
+                iter.next();
+            }
+            chars.push(('\n', src));
+        } else {
+            chars.push((c, src));
+        }
+    }
+    let mut out = Mapped::default();
+    let mut blank_run = 0;
+    for line in chars.split(|(c, _)| *c == '\n') {
+        let line: Vec<&(char, Option<Src>)> = line
+            .iter()
+            .filter(|(c, _)| !INVISIBLE_CHARS.contains(c))
+            .collect();
+        if line.iter().all(|(c, _)| c.is_whitespace()) {
+            blank_run += 1;
+            if blank_run == 1 && !out.is_empty() {
+                out.push_plain("\n");
+            }
+            continue;
+        }
+        blank_run = 0;
+        for (c, src) in line {
+            push_char(&mut out, *c, *src);
+        }
+        out.push_plain("\n");
+    }
+    while out.text().ends_with("\n\n") {
+        out.truncate(out.text().len() - 1);
     }
     out
 }
@@ -111,4 +155,43 @@ pub(super) fn json(bytes: &[u8]) -> Result<String, ExtractError> {
     serde_json::from_str::<serde::de::IgnoredAny>(&text)
         .map_err(|_| ExtractError::Corrupt { format: "json" })?;
     Ok(format!("```json\n{}\n```\n", text.trim()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_mapped_matches_normalize() {
+        let cases = [
+            "",
+            "\n",
+            "a",
+            "a\r\nb\rc\n",
+            "  \n\n\t\nx\n\n\n\ny  \n \u{200B}\n",
+            "Ana\u{AD}Ruiz\u{200B} \r\n\r\n\r\nfin\n\n",
+            "\u{FEFF}\u{2060}\n\nz",
+            "\r\r\n\n",
+        ];
+        for case in cases {
+            let mut mapped = Mapped::default();
+            mapped.push_src(
+                case,
+                Some(Src {
+                    part: 0,
+                    node: 0,
+                    offset: 0,
+                }),
+            );
+            let out = normalize_mapped(&mapped);
+            assert_eq!(out.text(), normalize(case), "{case:?}");
+            // Every kept character still points at itself in the input.
+            for (range, src) in out.origins() {
+                assert_eq!(
+                    &out.text()[range.clone()],
+                    &case[src.offset..src.offset + range.len()].replace('\r', "\n")
+                );
+            }
+        }
+    }
 }

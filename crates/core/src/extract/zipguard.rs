@@ -11,21 +11,21 @@ use super::ExtractError;
 /// (and legacy .doc/.xls files) use this container instead of a zip.
 const OLE_MAGIC: &[u8] = &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
-pub(super) struct ZipLimits {
+pub(crate) struct ZipLimits {
     pub max_entries: usize,
     pub max_entry_bytes: u64,
     pub max_total_bytes: u64,
 }
 
 /// Limits from the spec: 2,000 entries, 60 MB per entry, 150 MB in total.
-pub(super) const LIMITS: ZipLimits = ZipLimits {
+pub(crate) const LIMITS: ZipLimits = ZipLimits {
     max_entries: 2_000,
     max_entry_bytes: 60 * 1024 * 1024,
     max_total_bytes: 150 * 1024 * 1024,
 };
 
 /// An opened zip that tracks how much it has decompressed.
-pub(super) struct GuardedZip<'a> {
+pub(crate) struct GuardedZip<'a> {
     archive: ZipArchive<Cursor<&'a [u8]>>,
     limits: &'a ZipLimits,
     format: &'static str,
@@ -33,7 +33,7 @@ pub(super) struct GuardedZip<'a> {
 }
 
 impl<'a> GuardedZip<'a> {
-    pub(super) fn open(
+    pub(crate) fn open(
         bytes: &'a [u8],
         format: &'static str,
         limits: &'a ZipLimits,
@@ -57,7 +57,7 @@ impl<'a> GuardedZip<'a> {
     }
 
     /// Names of every entry, in archive order.
-    pub(super) fn names(&self) -> Vec<String> {
+    pub(crate) fn names(&self) -> Vec<String> {
         self.archive
             .file_names()
             .filter_map(|name| name.ok().map(|n| n.into_owned()))
@@ -66,7 +66,7 @@ impl<'a> GuardedZip<'a> {
 
     /// Decompresses an entry, or returns `None` if it does not exist. The real
     /// decompressed size is counted, never the size declared in the header.
-    pub(super) fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, ExtractError> {
+    pub(crate) fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, ExtractError> {
         let format = self.format;
         let entry = match self.archive.by_name(name) {
             Ok(entry) => entry,
