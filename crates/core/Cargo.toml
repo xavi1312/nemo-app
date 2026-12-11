@@ -29,6 +29,10 @@ encoding_rs = "0.8.44"
 pdf-extract = "0.12.1"
 quick-xml = "0.42.0"
 regex = "1.13.2"
+# Compares files by identity (device and inode, or the Windows file index), so
+# an output never replaces an input reached through another path. Pure Rust,
+# already in the dependency tree.
+same-file = "1.0.6"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"

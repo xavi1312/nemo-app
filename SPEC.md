@@ -35,7 +35,7 @@ Fuera de esta fase: ver «Ideas para el futuro» al final del documento.
 ## Comandos
 
 ```
-nemo process --input <FILE|DIR>... --output <DIR|FILE.md> [--pseudonymize --map <FILE>] [--terms <FILE>] [--no-ner] [--no-ocr] [--force] [--verbose]
+nemo process --input <FILE|DIR>... --output <DIR|FILE> [--keep-format] [--pseudonymize --map <FILE>] [--terms <FILE>] [--no-ner] [--no-ocr] [--force] [--verbose]
 nemo revert  --map <FILE> --input <FILE|DIR>... [--output <DIR|FILE>]
 nemo update  [--check]
 nemo model install [ner|ocr] [--from <FILE>]
@@ -57,7 +57,8 @@ nemo --version
 - **Directorio**: se recorre de forma recursiva y su estructura se replica en `--output`, por ejemplo `docs/a/contract.docx` → `anon/a/contract.md`. Si se pasa más de un directorio, cada uno se coloca en una subcarpeta con su nombre (`anon/docs/…`, `anon/reports/…`) para que no se mezclen.
 - **Colisiones**: si dos entradas acaban con el mismo nombre de salida (incluso diferenciándose solo por mayúsculas), se añade un sufijo (`contract-2.md`) y se indica en el informe.
 - **Informe**: si la salida es un directorio, se escribe `<output>/report.md`. Si es un fichero `.md`, el informe va al lado como `<name>.report.md`. En los dos casos, al acabar se muestra un resumen breve en la terminal. El contenido está detallado en «Informe».
-- **Sobrescribir**: si `--output` ya contiene ficheros, o el fichero de salida ya existe, se aborta, salvo que se pase `--force`.
+- **Sobrescribir**: si `--output` ya contiene ficheros, o el fichero de salida ya existe, se aborta, salvo que se pase `--force`. Una salida nunca puede ser el mismo fichero que una entrada, ni siquiera con `--force` (ver «Salida en el formato original»).
+- **Formato de salida**: por defecto, Markdown. Con `--keep-format` se conserva el formato original de docx, odt y pdf (ver «Salida en el formato original»).
 - **Directorios anidados**: ninguna ruta de salida puede quedar dentro de una de entrada, ni al revés.
 - Al recorrer directorios se ignoran los ficheros y carpetas ocultos (los que empiezan por `.`, como `.DS_Store` o `.git`) y los enlaces simbólicos, para no entrar en bucles ni salir del directorio indicado.
 - `report.md` está reservado en la raíz de la salida: si una entrada acabaría con ese nombre (por ejemplo `report.txt`), recibe sufijo (`report-2.md`).
@@ -380,6 +381,78 @@ Los términos se aplican después de `analyze` y antes de revisar y de `apply`, 
 - Nunca se cifra: tiene que poder editarse a mano. Si el usuario necesita protegerla, la guarda donde guarde el resto de los documentos sensibles.
 - Ni los logs, ni los errores, ni el informe muestran sus valores.
 
+## Salida en el formato original
+
+### Objetivo y alcance
+
+Markdown es el formato adecuado cuando el destino es un LLM, pero no cuando el destino es una persona: se pierden la maqueta, los estilos y las cabeceras del documento. Para ese caso existe un segundo **modo de salida**, que conserva el formato y la maqueta del original.
+
+- **Markdown** (por defecto): lo de siempre, para pasarlo a un LLM.
+- **Mismo formato que el original**: cada `.docx` sale como `.docx`, cada `.odt` como `.odt` y cada `.pdf` como `.pdf`. El fichero se **reescribe por dentro**: solo cambian los valores sustituidos y lo que haya que quitar por privacidad (ver «Lo que no se lee, se quita»). No se regenera a partir del texto.
+- En este modo, los demás formatos (`.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.xlsx` e imágenes) salen en Markdown, como en el modo por defecto. El informe indica el formato de salida de cada fichero.
+- Nunca se convierte de un formato a otro (por ejemplo, de PDF a docx): sin un motor de maquetación, que exigiría un runtime externo como LibreOffice, la conversión no conserva la maqueta.
+- El modo es único por ejecución: todos los ficheros siguen el mismo.
+
+### Cómo se ocultan los valores
+
+- **docx y odt**: con los mismos tokens que en Markdown (`[PERSON_01]`). En modo seudonimizar, los tokens van al mapa como siempre.
+- **pdf**: con una **barra negra**. Se eliminan los glifos del valor del flujo de contenido de la página y en su lugar se dibuja un rectángulo negro del mismo tamaño. Así no se mueve nada del resto de la página y el valor no se puede recuperar copiando el texto de debajo. La barra es **irreversible**.
+- **Seudonimizar con PDF**: los PDF llevan barras igualmente. Sus valores no van al mapa, porque no se escribe ningún token, y el PDF no se puede revertir. Los demás ficheros de la ejecución se revierten como siempre. Se avisa antes de guardar (ver «Interfaz gráfica») y en el informe, con el número de PDF afectados.
+- **Por qué el PDF no lleva tokens**: un token casi nunca ocupa lo mismo que el valor, así que movería o taparía el texto de al lado, y las fuentes incrustadas en un PDF suelen incluir solo los glifos que usa el documento.
+
+### Lo que no se lee, se quita
+
+En Markdown, lo que el extractor no lee no llega a la salida. En este modo ocurre lo contrario: lo que no se lee se quedaría en la salida tal cual, con los datos personales que contenga. Por eso la regla es: **toda parte del fichero que Nemo no analiza se elimina o se vacía en la salida**. Nunca se copia sin analizar.
+
+- **docx y odt**: metadatos del documento (autor, empresa, última modificación…), comentarios, texto eliminado con control de cambios, imágenes, y cualquier otra parte que el extractor no lea.
+- **pdf**: metadatos (diccionario `Info` y XMP), anotaciones, campos de formulario, marcadores, ficheros adjuntos, imágenes, y cualquier otra parte que el extractor no lea.
+- **Imágenes**: se quitan siempre, porque Nemo no analiza su contenido y pueden llevar datos personales (firmas, fotos, documentos escaneados, capturas). Las páginas de PDF escaneadas son un caso aparte (ver «PDF con páginas escaneadas»).
+  - **Dejan su hueco**: en lugar de la imagen queda un área en blanco del mismo tamaño y en la misma posición, para que no se mueva el texto ni cambie la paginación. En docx y odt, el marco de la imagen se conserva con sus dimensiones y la imagen se sustituye por una imagen en blanco. En pdf, simplemente no se dibuja.
+  - El texto alternativo, el título y la descripción de la imagen también se quitan, porque nadie los ve y pueden incluir datos personales.
+- El informe cuenta, por fichero, lo que se ha quitado y de qué tipo (por ejemplo, `3 comments, metadata`), nunca su contenido.
+
+### PDF con páginas escaneadas
+
+- Si un PDF tiene **alguna** página leída con OCR, el PDF entero sale en Markdown, como en el modo por defecto. No se puede hacer página a página, porque una página en Markdown no cabe dentro de un PDF.
+- **Por qué**: en una página escaneada el texto está en los píxeles, y Nemo solo sabe lo que el OCR ha creído leer. Si el OCR lee mal un valor, no se detecta y en la imagen seguiría viéndose perfectamente, mientras que en Markdown quedaría un texto deformado. Es el único caso en que la salida fiel sería peor para la privacidad que Markdown.
+- El informe indica que ese PDF ha salido en Markdown y por qué.
+- Sin OCR (sin modelo o con `--no-ocr`), un PDF sin ninguna página con texto sigue siendo `needs OCR`, y las páginas sin texto de un PDF mixto se omiten como siempre. Esas páginas tampoco se pueden copiar a la salida sin analizar, así que un PDF mixto también sale en Markdown.
+
+### Los originales no se tocan
+
+- El original solo se **lee**. La salida es siempre un fichero nuevo, escrito de forma atómica dentro de `--output`.
+- Ahora la salida de un fichero suelto puede tener la misma extensión que su entrada, así que la regla general se refuerza: **una salida nunca puede ser el mismo fichero que una entrada**, ni siquiera con `--force`. Se compara la identidad del fichero (dispositivo e inodo, o su equivalente en Windows) y no la ruta, para cubrir las rutas que solo se diferencian en mayúsculas y los enlaces simbólicos.
+
+### CLI
+
+- `nemo process … --keep-format`. Es un interruptor sin valor; sin él, la salida es Markdown como siempre.
+- **Fichero suelto**: con `--keep-format` y una sola entrada de un formato que se puede reescribir, `--output` puede ser un fichero con la misma extensión que la entrada (`--input contract.docx --output contract.anon.docx`). Si la entrada no se puede reescribir, el fichero tiene que acabar en `.md`, como siempre.
+- Una extensión de `--output` que no corresponde al modo (por ejemplo, `.docx` sin `--keep-format`, o `.pdf` con una entrada `.docx`) es un error de argumentos (código `1`). El modo nunca se deduce de la extensión.
+- El informe sigue siendo Markdown (`report.md`, o `<name>.report.md` junto a un fichero suelto) en los dos modos.
+
+### Entregas
+
+Se implementa en tres entregas, cada una con su PR:
+
+1. **Infraestructura y docx**: el modo de salida en `core`, el plan, la CLI y la interfaz gráfica; el mapa de origen (ver «API del núcleo»); la reescritura de docx; la comprobación de identidad de ficheros.
+2. **odt**: la entrada `.odt` (extracción) y su reescritura.
+3. **pdf**: la redacción con barras negras.
+
+Hasta que llegue cada entrega, los formatos que aún no se pueden reescribir salen en Markdown, igual que los demás formatos de este modo.
+
+### API del núcleo
+
+- Cada extractor de un formato que se puede reescribir devuelve, junto al texto, un **mapa de origen**: para cada tramo del texto extraído, de qué parte del fichero viene (un *run* de un XML concreto, o una operación de texto de una página del PDF). El texto que el extractor añade por su cuenta (por ejemplo, `#` o `## Header`) no tiene origen.
+- La reescritura recibe el original, el mapa de origen y las sustituciones ya decididas (tramo y token, o tramo y barra) y devuelve los bytes del fichero de salida, junto con los recuentos de lo que se ha quitado. La detección, la revisión, los tokens y el mapa no cambian.
+- Un valor repartido entre varios *runs* se sustituye por un solo token, que va en el primer *run* y conserva su formato; los demás *runs* pierden su parte del valor.
+- Si un valor no se puede situar en el original (no tiene origen), el fichero falla con un motivo que no incluye el valor, en lugar de escribirse con el valor dentro.
+
+### Fuera de alcance por ahora
+
+- `revert` sobre `.docx` y `.odt`: de momento solo revierte texto (ver «`revert`»).
+- Tokens en PDF en lugar de barras.
+- Salida en el formato original para `.xlsx`.
+
 ## Sustitución
 
 - **Tokens numerados por tipo**, en inglés: `[PERSON_01]`, `[ORG_01]`, `[EMAIL_03]`, `[PHONE_02]`, `[ADDRESS_01]`… Los identificadores españoles conservan su sigla, porque es su nombre propio: `[DNI_01]`, `[NIE_01]`, `[NSS_01]`, `[IBAN_01]`.
@@ -618,6 +691,11 @@ El flujo es secuencial y tiene un punto de no retorno (guardar escribe en disco)
    - El pie ofrece «Back» y **«Analyse N files»**. Al analizar se muestra el progreso con los eventos de `ProgressSink` y se puede cancelar con el `CancellationToken`. Una contraseña incorrecta o un archivo de recuperación inválido se muestran aquí.
 3. **Review**: ver «Revisión». El pie ofrece «Back» y «Continue», con el aviso de cuántas dudas quedan sin decidir («N doubts undecided · they'll stay as they are»).
 4. **Save**: aquí se elige la **carpeta de salida**, o un fichero `.md` si solo hay una entrada, con las mismas reglas que `process` (carpeta vacía o nueva). La pantalla resume qué se va a escribir (copias, valores sustituidos, archivo de recuperación creado o actualizado y, si hay altas, cuántos términos se añadirán a la lista) y una lista **«Worth a look first»** con lo que conviene revisar antes (dudosas sin decidir, datos de salud, ficheros que no se escribirán). Ofrece «Back to review» y **«Save»**.
+   - Encima de la carpeta, un selector con los dos modos de salida (ver «Salida en el formato original»):
+     - **«For an AI»**, seleccionado por defecto, con el subtítulo «Markdown text, the format AI tools read best.»
+     - **«Same as the original»**, con el subtítulo «Word, OpenDocument and PDF keep their layout. Images are removed, and values in PDFs are blacked out.»
+   - Con una sola entrada en el modo «Same as the original», el fichero que se puede elegir tiene la extensión del original.
+   - En modo seudonimizar con «Same as the original», si hay PDF, «Worth a look first» lo avisa: «{n} PDF file can't be undone: values are blacked out.» / «{n} PDF files can't be undone: values are blacked out.»
    - El análisis se hace con un plan provisional. Al guardar, la ruta de salida se valida y se vuelve a planificar con ella. Se comprueba también que el archivo de recuperación no quede dentro de la salida. Si algo falla, el error se muestra en esta pantalla y la revisión sigue intacta.
    - Si falla la escritura, se vuelve a Documents con el error, como en la v2.
 5. **Done**: cabecera de éxito con el destino y «Open report» y «Open folder». Siguientes pasos: **«When the AI answers, put the names back»** (abre Recover data) y **«Protect more documents»**, con el subtítulo «Start again with other files or folders» (vuelve a Documents vacío; si se seudonimizaba, el archivo de recuperación sigue elegido para mantener los mismos códigos). Debajo va la tabla de ficheros con su estado y número de sustituciones, y un pie que recuerda que Nemo reduce el riesgo pero no garantiza la anonimización. Esta pantalla ya no muestra ningún valor.
@@ -722,6 +800,15 @@ Es el logo de la cabecera (cuadrado oscuro con una «N» blanca). Se dibuja con 
   - un término a conservar descarta una detección que queda dentro, pero no una más larga que lo contiene, ni una de la lista ni una añadida a mano;
   - ningún valor de la lista aparece en `report.md`;
   - una lista dentro de un directorio de entrada se omite al recorrerlo.
+- Tests de la salida en el formato original:
+  - ningún valor de las fixtures aparece en **ninguna** parte del fichero de salida: todas las entradas del zip en docx y odt, y todos los objetos del PDF, descomprimidos;
+  - un valor repartido entre varios *runs* se sustituye entero;
+  - los comentarios, el texto eliminado con control de cambios, los metadatos y las imágenes (con su texto alternativo) desaparecen de la salida y el informe los cuenta;
+  - una imagen quitada deja un hueco en blanco del mismo tamaño;
+  - un PDF con alguna página escaneada sale en Markdown y el informe lo indica;
+  - el resto del documento queda igual que en el original (mismas partes y mismos estilos, salvo lo sustituido y lo quitado);
+  - se rechaza una salida que es el mismo fichero que una entrada: misma ruta, ruta que solo cambia en mayúsculas y enlace simbólico, también con `--force`;
+  - el original queda idéntico byte a byte después de la ejecución.
 - Test de red: comprobar que `process` y `revert` no abren ninguna conexión. Basta con que el código de red solo exista en el módulo de red (`update` y `model`) y que una feature de Cargo permita compilar sin él.
 - Test de actualización: un binario con una firma inválida debe rechazarse.
 - CI en GitHub Actions con una matriz `ubuntu-latest`, `macos-latest` y `windows-latest`: `cargo fmt --check`, `cargo clippy -D warnings` y `cargo test`.
@@ -736,7 +823,6 @@ Es el logo de la cabecera (cuadrado oscuro con una «N» blanca). Se dibuja con 
   - en texto libre: edades a rangos, municipios a comarca o provincia, fechas a mes o año;
   - en tablas: k-anonimato;
   - configuración por columnas con `--columns rules.toml`.
-- **Salida en Word (.docx)** que conserve la maqueta del original, como alternativa a Markdown cuando el destino es una persona y no un LLM.
 - **Revisión con un LLM local** (por ejemplo, vía Ollama) como segunda pasada para buscar datos personales que se hayan escapado. Nunca con un LLM remoto.
 - **Versión propia para los diccionarios**, que se puedan actualizar sin cambiar de versión del ejecutable (el modelo NER ya la tiene).
 - **Traducción de los mensajes y del informe** (castellano, catalán) con un sistema de i18n. Por defecto, en inglés.

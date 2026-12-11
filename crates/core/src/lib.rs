@@ -12,6 +12,7 @@ pub mod ocr;
 pub mod plan;
 pub mod progress;
 pub mod review;
+mod rewrite;
 pub mod run;
 pub mod substitute;
 pub mod terms;
@@ -39,13 +40,15 @@ pub use extract::{extract_bytes_ocr, extract_file_ocr};
 pub use manual::{MANUAL_RULE, ManualHitError, Occurrences, find_occurrences};
 pub use map_file::{LoadedMap, MapError, load_map, save_map};
 pub use plan::{
-    Plan, PlanError, PlannedFile, REPORT_FILE, collect_files, plan, relative_to, resolve_path,
+    OutputMode, Plan, PlanError, PlannedFile, REPORT_FILE, collect_files, output_extension, plan,
+    plan_with_mode, relative_to, resolve_path, rewritable,
 };
 pub use progress::{CancellationToken, NoProgress, ProgressEvent, ProgressSink};
 pub use review::{
     Decision, Location, ReviewValue, ValueId, commit_decisions, default_decision, preview_tokens,
     replaced_by_default, review_values,
 };
+pub use rewrite::Removed;
 pub use run::{
     Analyzed, ApplyError, Extractor, FileAnalysis, FileReport, FileStatus, Report, RunError,
     StatusCounts, UNCERTAIN_MARK, UncertainItem, analyze_plan, apply_plan, ready_analyses,

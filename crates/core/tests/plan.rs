@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use nemo_core::{Plan, PlanError, plan};
+use nemo_core::{Format, OutputMode, Plan, PlanError, plan, plan_with_mode, rewritable};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -98,11 +98,11 @@ fn markdown_output_needs_exactly_one_file() {
     s.file("docs/c.txt");
     assert!(matches!(
         run(&s, &[a, b], "out.md", false),
-        Err(PlanError::MarkdownOutputNeedsOneFile)
+        Err(PlanError::FileOutputNeedsOneFile)
     ));
     assert!(matches!(
         run(&s, &[s.path("docs")], "out.md", false),
-        Err(PlanError::MarkdownOutputNeedsOneFile)
+        Err(PlanError::FileOutputNeedsOneFile)
     ));
 }
 
@@ -268,4 +268,189 @@ fn an_input_that_is_the_report_path_is_rejected() {
         run(&s, &[input], "out.md", true),
         Err(PlanError::ReportWouldReplaceInput { .. })
     ));
+}
+
+/// True when the sandbox's file system ignores case, as on macOS and Windows.
+fn case_insensitive(s: &Sandbox) -> bool {
+    let probe = s.file("case-probe.txt");
+    let other = s.path("CASE-PROBE.txt");
+    let insensitive = other.exists();
+    let _ = fs::remove_file(probe);
+    insensitive
+}
+
+#[test]
+fn a_single_output_that_is_the_input_is_rejected_even_with_force() {
+    let s = Sandbox::new();
+    let input = s.file("a.md");
+    for force in [false, true] {
+        assert!(matches!(
+            run(&s, std::slice::from_ref(&input), "a.md", force),
+            Err(PlanError::OutputIsInput { .. })
+        ));
+    }
+    if case_insensitive(&s) {
+        assert!(matches!(
+            run(&s, std::slice::from_ref(&input), "A.md", true),
+            Err(PlanError::OutputIsInput { .. })
+        ));
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&input, s.path("link.md")).expect("symlink");
+        assert!(matches!(
+            run(&s, std::slice::from_ref(&input), "link.md", true),
+            Err(PlanError::OutputIsInput { .. })
+        ));
+    }
+    assert_eq!(fs::read(&input).expect("read"), b"x");
+}
+
+#[test]
+fn an_output_inside_an_input_reached_through_another_case_is_rejected() {
+    let s = Sandbox::new();
+    s.file("docs/a.txt");
+    if !case_insensitive(&s) {
+        return;
+    }
+    assert!(matches!(
+        run(&s, &[s.path("docs")], "DOCS/anon", true),
+        Err(PlanError::Nested { .. })
+    ));
+    s.file("anon/inside.txt");
+    assert!(matches!(
+        run(&s, &[s.path("anon/inside.txt")], "ANON", true),
+        Err(PlanError::Nested { .. })
+    ));
+}
+
+#[test]
+fn a_report_that_would_replace_an_input_through_another_case_is_rejected() {
+    let s = Sandbox::new();
+    let input = s.file("out.report.md");
+    if !case_insensitive(&s) {
+        return;
+    }
+    assert!(matches!(
+        run(&s, &[input], "OUT.md", true),
+        Err(PlanError::ReportWouldReplaceInput { .. })
+    ));
+}
+
+#[test]
+fn a_document_output_file_needs_keep_format() {
+    let s = Sandbox::new();
+    let input = s.file("contract.docx");
+    assert!(matches!(
+        run(&s, std::slice::from_ref(&input), "out.docx", false),
+        Err(PlanError::OutputExtension { expected: "md" })
+    ));
+    assert!(matches!(
+        run(&s, std::slice::from_ref(&input), "out.pdf", false),
+        Err(PlanError::OutputExtension { expected: "md" })
+    ));
+    let kept = plan_with_mode(
+        std::slice::from_ref(&input),
+        &s.path("out.docx"),
+        &s.0,
+        false,
+        OutputMode::KeepFormat,
+    );
+    if rewritable(Format::Docx) {
+        let kept = kept.expect("plans");
+        assert!(kept.files[0].keep_format);
+        assert_eq!(kept.files[0].output, s.path("out.docx"));
+    } else {
+        assert!(matches!(
+            kept,
+            Err(PlanError::OutputExtension { expected: "md" })
+        ));
+    }
+    // An input that cannot keep its format still needs `.md`.
+    let text = s.file("notes.txt");
+    assert!(matches!(
+        plan_with_mode(
+            &[text],
+            &s.path("out.docx"),
+            &s.0,
+            false,
+            OutputMode::KeepFormat
+        ),
+        Err(PlanError::OutputExtension { expected: "md" })
+    ));
+}
+
+#[test]
+fn keep_format_keeps_the_extension_of_rewritable_files_only() {
+    let s = Sandbox::new();
+    s.file("docs/a.docx");
+    s.file("docs/b.txt");
+    s.file("docs/c.pdf");
+    s.file("docs/d.xlsx");
+    let plan = plan_with_mode(
+        &[s.path("docs")],
+        &s.path("anon"),
+        &s.0,
+        false,
+        OutputMode::KeepFormat,
+    )
+    .expect("plans");
+    let outputs: Vec<(String, bool)> = plan
+        .files
+        .iter()
+        .map(|f| (slash(&f.relative_output), f.keep_format))
+        .collect();
+    let docx = if rewritable(Format::Docx) {
+        "a.docx"
+    } else {
+        "a.md"
+    };
+    let pdf = if rewritable(Format::Pdf) {
+        "c.pdf"
+    } else {
+        "c.md"
+    };
+    assert_eq!(
+        outputs,
+        vec![
+            (docx.to_owned(), rewritable(Format::Docx)),
+            ("b.md".to_owned(), false),
+            (pdf.to_owned(), rewritable(Format::Pdf)),
+            ("d.md".to_owned(), false),
+        ]
+    );
+    // The Markdown mode is unchanged.
+    let markdown =
+        nemo_core::plan(&[s.path("docs")], &s.path("anon2"), &s.0, false).expect("plans");
+    assert!(markdown.files.iter().all(|f| !f.keep_format));
+    assert!(
+        markdown
+            .files
+            .iter()
+            .all(|f| f.relative_output.extension().is_some_and(|e| e == "md"))
+    );
+}
+
+#[test]
+fn collision_suffixes_keep_the_output_extension() {
+    let s = Sandbox::new();
+    if !rewritable(Format::Docx) {
+        return;
+    }
+    s.file("x/Contract.docx");
+    s.file("y/contract.docx");
+    let plan = plan_with_mode(
+        &[s.path("x/Contract.docx"), s.path("y/contract.docx")],
+        &s.path("anon"),
+        &s.0,
+        false,
+        OutputMode::KeepFormat,
+    )
+    .expect("plans");
+    let outputs: Vec<String> = plan
+        .files
+        .iter()
+        .map(|f| slash(&f.relative_output))
+        .collect();
+    assert_eq!(outputs, vec!["Contract.docx", "contract-2.docx"]);
 }

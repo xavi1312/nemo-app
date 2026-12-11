@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::{Context, anyhow};
 use indicatif::{ProgressBar, ProgressStyle};
 use nemo_core::{
-    CancellationToken, Detector, PlanError, ProgressEvent, ProgressSink, RunError, TokenMap, plan,
-    relative_to, run as run_plan, save_map, write_atomically,
+    CancellationToken, Detector, OutputMode, PlanError, ProgressEvent, ProgressSink, RunError,
+    TokenMap, plan_with_mode, relative_to, run as run_plan, save_map, write_atomically,
 };
 
 use crate::password::{self, Purpose};
@@ -29,8 +29,13 @@ pub fn run(args: &ProcessArgs) -> ExitCode {
 
 fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     let cwd = std::env::current_dir().context("cannot read the working directory")?;
-    let mut plan = plan(&args.inputs, &args.output, &cwd, args.force)
-        .map_err(|err| anyhow!(plan_message(err)))?;
+    let mode = if args.keep_format {
+        OutputMode::KeepFormat
+    } else {
+        OutputMode::Markdown
+    };
+    let mut plan = plan_with_mode(&args.inputs, &args.output, &cwd, args.force, mode)
+        .map_err(|err| anyhow!(plan_message(err, mode)))?;
     // Before anything else: a bad terms list must stop the run at once.
     let terms = args
         .terms
@@ -111,6 +116,9 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     let mut options = Vec::new();
     if args.force {
         options.push("--force");
+    }
+    if args.keep_format {
+        options.push("--keep-format");
     }
     if args.verbose {
         options.push("--verbose");
@@ -193,11 +201,17 @@ fn open_map(
     Ok(pending.open(password)?)
 }
 
-fn plan_message(err: PlanError) -> String {
+fn plan_message(err: PlanError, mode: OutputMode) -> String {
     match err {
         PlanError::OutputNotEmpty { .. } => format!("{err} (use --force to overwrite)"),
-        PlanError::MarkdownOutputNeedsOneFile => {
+        PlanError::FileOutputNeedsOneFile => {
             format!("{err}; use a directory as --output for several inputs")
+        }
+        PlanError::OutputExtension { expected: "md" } if mode == OutputMode::Markdown => {
+            format!("{err} (use --keep-format to keep the original format)")
+        }
+        PlanError::OutputExtension { expected: "md" } => {
+            format!("{err} (this input cannot keep its format and is written as Markdown)")
         }
         other => other.to_string(),
     }

@@ -38,6 +38,13 @@ pub mod code {
     pub const TERMS_NOT_UTF8: i32 = 18;
     /// The outputs were written but the terms list could not be updated.
     pub const TERMS_NOT_SAVED: i32 = 19;
+    /// The output file does not end in the extension of the chosen format
+    /// (`AppState.output-extension`).
+    pub const OUTPUT_EXTENSION: i32 = 20;
+    /// An output file was chosen for several documents or a folder.
+    pub const FILE_OUTPUT_NEEDS_ONE_FILE: i32 = 21;
+    /// The output would be written over one of the documents.
+    pub const OUTPUT_IS_INPUT: i32 = 22;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

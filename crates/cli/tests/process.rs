@@ -315,6 +315,46 @@ fn markdown_output_with_a_directory_is_rejected() {
 }
 
 #[test]
+fn a_document_output_file_needs_keep_format() {
+    let s = Sandbox::new();
+    s.write("a.docx", b"not read");
+    let out = s.nemo(&["process", "--input", "a.docx", "--output", "a.anon.docx"]);
+    assert_eq!(code(&out), 1);
+    assert!(stderr(&out).contains("--keep-format"), "{}", stderr(&out));
+    assert!(!s.path("a.anon.docx").exists());
+}
+
+#[test]
+fn an_output_that_is_the_input_is_rejected_even_with_force() {
+    let s = Sandbox::new();
+    s.write("a.md", b"Laura Ferzogui");
+    let out = s.nemo(&["process", "--input", "a.md", "--output", "a.md", "--force"]);
+    assert_eq!(code(&out), 1);
+    assert_eq!(s.read("a.md"), "Laura Ferzogui");
+}
+
+#[test]
+fn keep_format_writes_other_formats_as_markdown_and_says_so_in_the_report() {
+    let s = Sandbox::new();
+    s.write("docs/a.txt", b"DNI 12345678Z");
+    let out = s.nemo(&[
+        "process",
+        "--input",
+        "docs",
+        "--output",
+        "anon",
+        "--keep-format",
+    ]);
+    assert_eq!(code(&out), 0, "{}", stderr(&out));
+    let text = s.read("anon/a.md");
+    assert!(
+        !text.contains("12345678Z") && text.contains("_01]"),
+        "{text}"
+    );
+    assert!(s.read("anon/report.md").contains("--keep-format"));
+}
+
+#[test]
 fn nested_output_is_rejected() {
     let s = Sandbox::new();
     s.write("docs/a.txt", b"hola");
