@@ -3,14 +3,14 @@
 //! Every extractor returns normalized text: LF line endings, no zero-width
 //! characters and no runs of blank lines.
 
-mod docx;
+pub(crate) mod docx;
 mod pdf;
 #[cfg(feature = "ocr")]
 mod scan;
 mod table;
-mod text;
+pub(crate) mod text;
 mod xlsx;
-mod zipguard;
+pub(crate) mod zipguard;
 
 use std::io;
 use std::path::Path;
