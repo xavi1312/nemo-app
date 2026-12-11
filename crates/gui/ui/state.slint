@@ -157,6 +157,9 @@ export global AppState {
         : error-code == 17 ? @tr("The terms list cannot be read. Check that the file exists and that you can open it.")
         : error-code == 18 ? @tr("The terms list is not a UTF-8 text file.")
         : error-code == 19 ? @tr("The documents were written, but the terms list could not be updated. Check that you can write in its folder.")
+        : error-code == 20 ? @tr("For this document and output format, the file must end in .{}.", output-extension)
+        : error-code == 21 ? @tr("Only a single document can be saved as a file. Choose a folder for several documents.")
+        : error-code == 22 ? @tr("The copy cannot replace one of your documents. Choose another name or folder.")
         : error
     }
 
@@ -252,6 +255,8 @@ export global AppState {
     callback add-folder();
     callback remove-input(int);
     callback choose-output();
+    // Save a single document as a file with output-extension.
+    callback choose-output-file();
     callback choose-map();
     callback options-changed();
     callback analyze();
@@ -355,8 +360,16 @@ export global AppState {
     callback apply();
 
     // Save: the output is chosen here, right before writing.
-    // 0 nothing typed, 1 a new folder, 2 an empty folder, 3 a .md file,
-    // 4 something that is not an empty folder.
+    // How the copies are written: false Markdown («For an AI»), true in the
+    // format of the original when it can be rewritten («Same as the
+    // original»). It belongs to one run and is never saved.
+    in-out property <bool> keep-format;
+    // The extension, without the dot, a single document's output file must
+    // have in the chosen format.
+    in property <string> output-extension: "md";
+    // 0 nothing typed, 1 a new folder, 2 an empty folder, 3 a new file with
+    // output-extension, 4 something that is not an empty folder, 5 a file
+    // with another output format's extension.
     in property <int> output-hint;
     // Copies that will be written and distinct values that will be replaced.
     in property <int> save-copies;

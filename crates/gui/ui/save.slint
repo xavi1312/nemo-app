@@ -1,7 +1,7 @@
 // Step 4 · Save: where the copies go, chosen right before writing.
 
 import { LineEdit } from "std-widgets.slint";
-import { Theme, NemoButton, Card, Icon, VCenter, Page, Footer, ErrorBanner, TaskProgress } from "theme.slint";
+import { Theme, NemoButton, Card, Icon, RadioDot, VCenter, Page, Footer, ErrorBanner, TaskProgress } from "theme.slint";
 import { AppState } from "state.slint";
 
 component Stat inherits HorizontalLayout {
@@ -10,6 +10,40 @@ component Stat inherits HorizontalLayout {
     spacing: 5px;
     Text { text: root.number; font-size: 14px; font-weight: 700; vertical-alignment: center; }
     Text { text: root.label; font-size: 14px; color: Theme.text-soft; vertical-alignment: center; }
+}
+
+// One of the two output formats: a compact choice card.
+component FormatChoice inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in property <bool> selected;
+    callback clicked();
+    background: Theme.surface;
+    border-radius: 14px;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.hint;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            RadioDot { checked: root.selected; }
+        }
+        VerticalLayout {
+            spacing: 3px;
+            alignment: start;
+            horizontal-stretch: 1;
+            Text { text: root.title; font-size: 15px; font-weight: 600; }
+            Text { text: root.hint; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 export component SaveScreen inherits Rectangle {
@@ -36,6 +70,33 @@ export component SaveScreen inherits Rectangle {
                 wrap: word-wrap;
             }
 
+            // The output format, chosen before the folder: with a single
+            // document it decides the extension of the output file.
+            HorizontalLayout {
+                spacing: 12px;
+                FormatChoice {
+                    // Equal halves, whatever the length of their texts.
+                    preferred-width: 1px;
+                    horizontal-stretch: 1;
+                    title: @tr("For an AI");
+                    hint: @tr("Markdown text, the format AI tools read best.");
+                    selected: !AppState.keep-format;
+                    clicked => {
+                        if !AppState.busy { AppState.keep-format = false; AppState.output-changed(); }
+                    }
+                }
+                FormatChoice {
+                    preferred-width: 1px;
+                    horizontal-stretch: 1;
+                    title: @tr("Same as the original");
+                    hint: @tr("Word, OpenDocument and PDF keep their layout. Images are removed, and values in PDFs are blacked out.");
+                    selected: AppState.keep-format;
+                    clicked => {
+                        if !AppState.busy { AppState.keep-format = true; AppState.output-changed(); }
+                    }
+                }
+            }
+
             Card {
                 border-radius: 14px;
                 VerticalLayout {
@@ -45,7 +106,7 @@ export component SaveScreen inherits Rectangle {
                     padding-bottom: 20px;
                     spacing: 10px;
                     Text {
-                        text: root.single-file ? @tr("Output folder or .md file") : @tr("Output folder");
+                        text: root.single-file ? @tr("Output folder or .{} file", AppState.output-extension) : @tr("Output folder");
                         font-size: 13px;
                         font-weight: 600;
                     }
@@ -58,14 +119,25 @@ export component SaveScreen inherits Rectangle {
                             placeholder-text: @tr("Choose a folder");
                             edited => { AppState.output-changed(); }
                         }
-                        NemoButton { text: @tr("Choose…"); control-height: 42px; enabled: !AppState.busy; clicked => { AppState.choose-output(); } }
+                        NemoButton {
+                            text: root.single-file ? @tr("Folder…") : @tr("Choose…");
+                            control-height: 42px;
+                            enabled: !AppState.busy;
+                            clicked => { AppState.choose-output(); }
+                        }
+                        if root.single-file: NemoButton {
+                            text: @tr(".{} file…", AppState.output-extension);
+                            control-height: 42px;
+                            enabled: !AppState.busy;
+                            clicked => { AppState.choose-output-file(); }
+                        }
                     }
                     if AppState.output-hint > 0: HorizontalLayout {
                         spacing: 8px;
                         VCenter {
                             Icon {
-                                shape: AppState.output-hint == 4 ? "M12 8v5 M12 16.5v.5 M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0" : "M5 12l5 5 9-10";
-                                tint: AppState.output-hint == 4 ? Theme.danger : Theme.ok;
+                                shape: AppState.output-hint >= 4 ? "M12 8v5 M12 16.5v.5 M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0" : "M5 12l5 5 9-10";
+                                tint: AppState.output-hint >= 4 ? Theme.danger : Theme.ok;
                                 size: 16px;
                                 line: 2.5px;
                             }
@@ -73,10 +145,11 @@ export component SaveScreen inherits Rectangle {
                         Text {
                             text: AppState.output-hint == 1 ? @tr("New folder: it will be created, with report.md inside.")
                                 : AppState.output-hint == 2 ? @tr("Empty folder: the copies are written inside it, with report.md.")
-                                : AppState.output-hint == 3 ? @tr("A new .md file: the copy is written there, with its report next to it.")
+                                : AppState.output-hint == 3 ? @tr("A new .{} file: the copy is written there, with its report next to it.", AppState.output-extension)
+                                : AppState.output-hint == 5 ? @tr("For this document and output format, the file must end in .{}.", AppState.output-extension)
                                 : @tr("Already in use: choose a new folder or an empty one.");
                             font-size: 13px;
-                            color: AppState.output-hint == 4 ? Theme.danger : Theme.ok;
+                            color: AppState.output-hint >= 4 ? Theme.danger : Theme.ok;
                             wrap: word-wrap;
                             horizontal-stretch: 1;
                             vertical-alignment: center;
@@ -88,7 +161,7 @@ export component SaveScreen inherits Rectangle {
             HorizontalLayout {
                 alignment: center;
                 spacing: 28px;
-                Stat { number: AppState.save-copies; label: @tr("Markdown copies"); }
+                Stat { number: AppState.save-copies; label: AppState.keep-format ? @tr("copies") : @tr("Markdown copies"); }
                 Stat { number: AppState.save-values; label: @tr("values replaced"); }
                 if AppState.pseudonymize: Text {
                     text: AppState.map-exists ? @tr("1 recovery file updated") : @tr("1 recovery file created");

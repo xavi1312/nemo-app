@@ -210,10 +210,9 @@ fn plan_message(err: PlanError, mode: OutputMode) -> String {
         PlanError::OutputExtension { expected: "md" } if mode == OutputMode::Markdown => {
             format!("{err} (use --keep-format to keep the original format)")
         }
-        PlanError::OutputExtension { .. } if mode == OutputMode::KeepFormat => format!(
-            "{err} (with --keep-format, files that cannot keep their format are \
-             written as Markdown)"
-        ),
+        PlanError::OutputExtension { expected: "md" } => {
+            format!("{err} (this input cannot keep its format and is written as Markdown)")
+        }
         other => other.to_string(),
     }
 }

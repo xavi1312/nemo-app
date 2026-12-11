@@ -10,6 +10,10 @@
 //! emptied, because a copy of it would carry personal data that was never
 //! analyzed. What was removed is counted per kind for the report.
 
+mod docx;
+pub(crate) mod source;
+mod values;
+
 use std::collections::BTreeMap;
 
 use crate::extract::{ExtractError, Format};
@@ -58,11 +62,26 @@ pub(crate) enum RewriteError {
     NotRewritable { format: &'static str },
     #[error(transparent)]
     Extract(#[from] ExtractError),
+    /// The text of the original is not the analyzed text any more.
+    #[error("the file changed after it was analyzed; analyze it again")]
+    Changed,
+    /// A value to replace has no place in the original it can be written to.
+    #[error("a value to replace could not be located in the original file")]
+    Unlocated,
+    /// The file uses a structure the rewriter does not handle safely.
+    #[error("cannot rewrite this {format} file ({reason})")]
+    Unsupported {
+        format: &'static str,
+        reason: &'static str,
+    },
+    /// Building the output failed.
+    #[error("cannot build the rewritten {format} file")]
+    Build { format: &'static str },
 }
 
 /// True when files of `format` can be rewritten in their own format.
-pub(crate) fn rewritable(_format: Format) -> bool {
-    false
+pub(crate) fn rewritable(format: Format) -> bool {
+    matches!(format, Format::Docx)
 }
 
 /// Rewrites `original`, whose extracted text is `text`, replacing each of
@@ -70,11 +89,14 @@ pub(crate) fn rewritable(_format: Format) -> bool {
 /// its token.
 pub(crate) fn rewrite(
     format: Format,
-    _original: &[u8],
-    _text: &str,
-    _replacements: &[Replacement],
+    original: &[u8],
+    text: &str,
+    replacements: &[Replacement],
 ) -> Result<Rewritten, RewriteError> {
-    Err(RewriteError::NotRewritable {
-        format: format.name(),
-    })
+    match format {
+        Format::Docx => docx::rewrite(original, text, replacements),
+        _ => Err(RewriteError::NotRewritable {
+            format: format.name(),
+        }),
+    }
 }
