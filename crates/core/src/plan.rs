@@ -1,7 +1,8 @@
 //! Planning a run: which files are processed and where each output goes.
 //!
 //! - One file into a directory gives `<output>/<name>.md`; into a path ending
-//!   in `.md`, exactly that file.
+//!   in `.md`, exactly that file. With [`OutputMode::KeepFormat`], a file whose
+//!   format can be rewritten keeps its extension instead (`<name>.docx`).
 //! - A directory is walked recursively and mirrored; with several directories
 //!   each one gets a subfolder named after it.
 //! - Outputs whose paths only differ in case get a numeric suffix
@@ -9,14 +10,47 @@
 //! - Files are sorted by path, so token numbering is deterministic.
 //! - Hidden files and folders (starting with `.`) and symbolic links are
 //!   ignored.
+//! - An output is never the same file as an input, compared by file identity
+//!   and not by path, even with `force`.
 
 use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+use crate::extract::Format;
+use crate::rewrite;
+
 /// Name of the report inside an output directory.
 pub const REPORT_FILE: &str = "report.md";
+
+/// Extensions that make `--output` a single output file instead of a directory.
+const FILE_OUTPUT_EXTENSIONS: [&str; 4] = ["md", "docx", "odt", "pdf"];
+
+/// How the outputs of a run are written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum OutputMode {
+    /// Every output is Markdown.
+    #[default]
+    Markdown,
+    /// Formats that can be rewritten in place (see [`rewritable`]) keep their
+    /// format and layout; every other file is still written as Markdown.
+    KeepFormat,
+}
+
+/// True when files of `format` are rewritten in place with
+/// [`OutputMode::KeepFormat`] instead of being written as Markdown.
+pub fn rewritable(format: Format) -> bool {
+    rewrite::rewritable(format)
+}
+
+/// Extension of the output written for `input` in `mode`, without the dot.
+pub fn output_extension(input: &Path, mode: OutputMode) -> &'static str {
+    match (mode, Format::from_path(input)) {
+        (OutputMode::KeepFormat, Some(format)) if rewritable(format) => format.name(),
+        _ => "md",
+    }
+}
 
 /// One input file and where its output goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +65,8 @@ pub struct PlannedFile {
     pub relative_output: PathBuf,
     /// The output path this file would have had without a collision.
     pub renamed_from: Option<PathBuf>,
+    /// The input is rewritten in its own format instead of written as Markdown.
+    pub keep_format: bool,
 }
 
 /// Every file of a run, in processing order, and where the report goes.
@@ -38,7 +74,7 @@ pub struct PlannedFile {
 pub struct Plan {
     pub files: Vec<PlannedFile>,
     pub report_path: PathBuf,
-    /// The output directory, or `None` when the output is a single `.md` file.
+    /// The output directory, or `None` when the output is a single file.
     pub output_dir: Option<PathBuf>,
 }
 
@@ -49,8 +85,15 @@ pub enum PlanError {
     NoInputs,
     #[error("input not found: {}", path.display())]
     InputNotFound { path: PathBuf },
-    #[error("an output ending in .md needs exactly one input file")]
-    MarkdownOutputNeedsOneFile,
+    #[error("an output file (.md, .docx…) needs exactly one input file")]
+    FileOutputNeedsOneFile,
+    /// The extension of the output file does not match what the input is
+    /// written as in this mode.
+    #[error("the output file must end in .{expected} for this input")]
+    OutputExtension { expected: &'static str },
+    /// The output (or the report) would be written over an input.
+    #[error("the output {} is the input itself", path.display())]
+    OutputIsInput { path: PathBuf },
     #[error("output {} and input {} are nested", output.display(), input.display())]
     Nested { output: PathBuf, input: PathBuf },
     #[error("output already exists: {}", path.display())]
@@ -61,13 +104,24 @@ pub enum PlanError {
     Io { path: PathBuf, kind: io::ErrorKind },
 }
 
-/// Plans a run. `base` is the directory relative input paths are shown from
-/// in the report (the working directory of the CLI).
+/// Plans a run with Markdown outputs. `base` is the directory relative input
+/// paths are shown from in the report (the working directory of the CLI).
 pub fn plan(
     inputs: &[PathBuf],
     output: &Path,
     base: &Path,
     force: bool,
+) -> Result<Plan, PlanError> {
+    plan_with_mode(inputs, output, base, force, OutputMode::Markdown)
+}
+
+/// [`plan`] with an output mode.
+pub fn plan_with_mode(
+    inputs: &[PathBuf],
+    output: &Path,
+    base: &Path,
+    force: bool,
+    mode: OutputMode,
 ) -> Result<Plan, PlanError> {
     if inputs.is_empty() {
         return Err(PlanError::NoInputs);
@@ -79,25 +133,34 @@ pub fn plan(
         .collect::<Result<Vec<_>, _>>()?;
 
     let output = resolve(&absolute(&base, output));
-    let markdown = has_md_extension(&output) && !output.is_dir();
-    if markdown && (inputs.len() != 1 || inputs[0].is_dir()) {
-        return Err(PlanError::MarkdownOutputNeedsOneFile);
+    let single = has_file_output_extension(&output) && !output.is_dir();
+    if single {
+        if inputs.len() != 1 || inputs[0].is_dir() {
+            return Err(PlanError::FileOutputNeedsOneFile);
+        }
+        let expected = output_extension(&inputs[0], mode);
+        if !has_extension(&output, expected) {
+            return Err(PlanError::OutputExtension { expected });
+        }
     }
-    check_nesting(&inputs, &output, markdown)?;
+    check_nesting(&inputs, &output, single)?;
 
-    let report_path = if markdown {
+    let report_path = if single {
         output.with_file_name(format!("{}.report.md", file_stem(&output)))
     } else {
         output.join(REPORT_FILE)
     };
     // Writing the report must never replace an input, even with `force`.
-    if let Some(input) = inputs.iter().find(|i| **i == report_path) {
+    if let Some(input) = inputs
+        .iter()
+        .find(|i| **i == report_path || same_entry(i, &report_path))
+    {
         return Err(PlanError::ReportWouldReplaceInput {
             input: input.clone(),
         });
     }
     if !force {
-        check_not_overwriting(&output, &report_path, markdown)?;
+        check_not_overwriting(&output, &report_path, single)?;
     }
 
     // (input, output relative to the output directory before collisions)
@@ -127,27 +190,29 @@ pub fn plan(
     sources.dedup_by(|a, b| a.0 == b.0);
 
     let mut taken: HashSet<String> = HashSet::new();
-    if !markdown {
+    if !single {
         taken.insert(REPORT_FILE.to_owned());
     }
     let files = sources
         .into_iter()
         .map(|(input, relative)| {
-            let wanted = relative.with_extension("md");
-            let (relative_output, renamed_from) = if markdown {
+            let extension = output_extension(&input, mode);
+            let wanted = relative.with_extension(extension);
+            let (relative_output, renamed_from) = if single {
                 (PathBuf::from(output.file_name().unwrap_or_default()), None)
             } else {
                 let unique = unique_path(&wanted, &mut taken);
                 let renamed = (unique != wanted).then_some(wanted);
                 (unique, renamed)
             };
-            let output_path = if markdown {
+            let output_path = if single {
                 output.clone()
             } else {
                 output.join(&relative_output)
             };
             PlannedFile {
                 relative_input: relative_to(&input, &base),
+                keep_format: extension != "md",
                 input,
                 output: output_path,
                 relative_output,
@@ -158,7 +223,7 @@ pub fn plan(
     Ok(Plan {
         files,
         report_path,
-        output_dir: (!markdown).then_some(output),
+        output_dir: (!single).then_some(output),
     })
 }
 
@@ -176,12 +241,21 @@ fn canonical_input(base: &Path, input: &Path) -> Result<PathBuf, PlanError> {
         })
 }
 
-fn check_nesting(inputs: &[PathBuf], output: &Path, markdown: bool) -> Result<(), PlanError> {
+/// Rejects an output inside an input directory, an input inside the output
+/// directory, and a single output that is the input itself. Paths are
+/// compared as they are and by file identity, so a path that only differs in
+/// case on a case-insensitive file system, or that goes through a symbolic
+/// link, is caught too.
+fn check_nesting(inputs: &[PathBuf], output: &Path, single: bool) -> Result<(), PlanError> {
     for input in inputs {
-        let output_inside_input = input.is_dir() && output.starts_with(input);
-        let input_inside_output = !markdown && input.starts_with(output);
-        let same_file = markdown && input == output;
-        if output_inside_input || input_inside_output || same_file {
+        if single && (input == output || same_entry(input, output)) {
+            return Err(PlanError::OutputIsInput {
+                path: output.to_path_buf(),
+            });
+        }
+        let output_inside_input = input.is_dir() && is_within(output, input);
+        let input_inside_output = !single && is_within(input, output);
+        if output_inside_input || input_inside_output {
             return Err(PlanError::Nested {
                 output: output.to_path_buf(),
                 input: input.clone(),
@@ -191,8 +265,20 @@ fn check_nesting(inputs: &[PathBuf], output: &Path, markdown: bool) -> Result<()
     Ok(())
 }
 
-fn check_not_overwriting(output: &Path, report: &Path, markdown: bool) -> Result<(), PlanError> {
-    let existing = if markdown {
+/// True when `path` is `dir` or lies inside it, by path or by the identity
+/// of one of its existing ancestors.
+fn is_within(path: &Path, dir: &Path) -> bool {
+    path.starts_with(dir)
+        || dir.exists() && path.ancestors().any(|ancestor| same_entry(ancestor, dir))
+}
+
+/// True when both paths exist and are the same file or directory.
+fn same_entry(a: &Path, b: &Path) -> bool {
+    same_file::is_same_file(a, b).unwrap_or(false)
+}
+
+fn check_not_overwriting(output: &Path, report: &Path, single: bool) -> Result<(), PlanError> {
+    let existing = if single {
         [output, report].into_iter().find(|p| p.exists())
     } else {
         let non_empty = fs::read_dir(output).is_ok_and(|mut entries| entries.next().is_some());
@@ -252,13 +338,18 @@ fn walk(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), PlanError> {
     Ok(())
 }
 
-/// `wanted`, or `stem-2.md`, `stem-3.md`… if a path equal ignoring case is taken.
+/// `wanted`, or `stem-2.md`, `stem-3.md`… (keeping the extension of `wanted`)
+/// if a path equal ignoring case is taken.
 fn unique_path(wanted: &Path, taken: &mut HashSet<String>) -> PathBuf {
     let stem = file_stem(wanted);
+    let extension = wanted
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let mut candidate = wanted.to_path_buf();
     let mut n = 2;
     while !taken.insert(case_key(&candidate)) {
-        candidate = wanted.with_file_name(format!("{stem}-{n}.md"));
+        candidate = wanted.with_file_name(format!("{stem}-{n}.{extension}"));
         n += 1;
     }
     candidate
@@ -274,9 +365,15 @@ fn file_stem(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn has_md_extension(path: &Path) -> bool {
+fn has_file_output_extension(path: &Path) -> bool {
+    FILE_OUTPUT_EXTENSIONS
+        .iter()
+        .any(|extension| has_extension(path, extension))
+}
+
+fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+        .is_some_and(|e| e.eq_ignore_ascii_case(extension))
 }
 
 fn absolute(base: &Path, path: &Path) -> PathBuf {

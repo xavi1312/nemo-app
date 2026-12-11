@@ -830,12 +830,40 @@ msgid "Your original documents are never changed."
 msgstr "Tus documentos originales nunca se modifican."
 
 #: save.slint
-msgid "Output folder or .md file"
-msgstr "Carpeta de salida o fichero .md"
+msgid "Output folder or .{} file"
+msgstr "Carpeta de salida o fichero .{}"
 
 #: save.slint
 msgid "Output folder"
 msgstr "Carpeta de salida"
+
+#: save.slint
+msgid "For an AI"
+msgstr "Para una IA"
+
+#: save.slint
+msgid "Markdown text, the format AI tools read best."
+msgstr "Texto Markdown, el formato que mejor leen las herramientas de IA."
+
+#: save.slint
+msgid "Same as the original"
+msgstr "Igual que el original"
+
+#: save.slint
+msgid "Word, OpenDocument and PDF keep their layout. Images are removed, and values in PDFs are blacked out."
+msgstr "Word, OpenDocument y PDF conservan su maquetación. Las imágenes se eliminan y, en los PDF, los valores se cubren con barras negras."
+
+#: save.slint
+msgid "Folder…"
+msgstr "Carpeta…"
+
+#: save.slint
+msgid ".{} file…"
+msgstr "Fichero .{}…"
+
+#: save.slint
+msgid "copies"
+msgstr "copias"
 
 #: save.slint
 msgid "New folder: it will be created, with report.md inside."
@@ -846,8 +874,8 @@ msgid "Empty folder: the copies are written inside it, with report.md."
 msgstr "Carpeta vacía: las copias se escriben dentro, con report.md."
 
 #: save.slint
-msgid "A new .md file: the copy is written there, with its report next to it."
-msgstr "Un fichero .md nuevo: la copia se escribe ahí, con su informe junto a ella."
+msgid "A new .{} file: the copy is written there, with its report next to it."
+msgstr "Un fichero .{} nuevo: la copia se escribe ahí, con su informe junto a ella."
 
 #: save.slint
 msgid "Already in use: choose a new folder or an empty one."
@@ -1136,6 +1164,18 @@ msgstr "La lista de términos no es un fichero de texto UTF-8."
 #: terms list
 msgid "The documents were written, but the terms list could not be updated. Check that you can write in its folder."
 msgstr "Los documentos se han escrito, pero no se ha podido actualizar la lista de términos. Comprueba que puedes escribir en su carpeta."
+
+#: state.slint
+msgid "For this document and output format, the file must end in .{}."
+msgstr "Para este documento y formato de salida, el fichero debe terminar en .{}."
+
+#: state.slint
+msgid "Only a single document can be saved as a file. Choose a folder for several documents."
+msgstr "Solo se puede guardar como fichero un único documento. Para varios documentos, elige una carpeta."
+
+#: state.slint
+msgid "The copy cannot replace one of your documents. Choose another name or folder."
+msgstr "La copia no puede sustituir a uno de tus documentos. Elige otro nombre u otra carpeta."
 
 #: terms list
 msgid "Your terms list"

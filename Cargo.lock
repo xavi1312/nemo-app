@@ -4389,6 +4389,7 @@ dependencies = [
  "prost",
  "quick-xml 0.42.0",
  "regex",
+ "same-file",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

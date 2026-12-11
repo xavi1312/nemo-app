@@ -108,9 +108,14 @@ pub struct ProcessArgs {
     /// Files or directories to process. Can be repeated.
     #[arg(long = "input", value_name = "FILE|DIR", required = true, num_args = 1..)]
     pub inputs: Vec<PathBuf>,
-    /// Output directory, or a `.md` file when there is a single input file.
-    #[arg(long, value_name = "DIR|FILE.md")]
+    /// Output directory, or a file when there is a single input file: `.md`,
+    /// or with --keep-format the input's own extension (`.docx`).
+    #[arg(long, value_name = "DIR|FILE")]
     pub output: PathBuf,
+    /// Keep the original format and layout of .docx files instead of writing
+    /// Markdown. Other files are still written as Markdown.
+    #[arg(long)]
+    pub keep_format: bool,
     /// Overwrite existing output.
     #[arg(long)]
     pub force: bool,
