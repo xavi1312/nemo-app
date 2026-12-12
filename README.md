@@ -107,7 +107,8 @@ detected values.
 Markdown is the right format for an AI. When the copies are for a person,
 `--keep-format` writes each `.docx` as a `.docx` and each `.odt` as an `.odt`
 with its layout intact: the file is rewritten in place and only the replaced
-values change. Other formats are still written as Markdown.
+values change. Font names are kept as written. Other formats are still
+written as Markdown.
 
 ```sh
 nemo process --input ./docs --output ./anon --keep-format

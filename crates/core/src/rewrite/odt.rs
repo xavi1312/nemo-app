@@ -32,7 +32,7 @@
 //!      other attribute value must be a number, a keyword, a colour or
 //!      drawing geometry, or it is removed.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Cursor, Write};
 
 use quick_xml::events::{BytesDecl, BytesStart, BytesText, Event};
@@ -474,32 +474,20 @@ fn rewrite_package(
             xmls.push((part.clone(), xml));
         }
     }
-    // A font name refers to the declaration of its own part first.
-    let declared: Vec<HashMap<String, String>> =
-        xmls.iter().map(|(_, xml)| font_families(xml)).collect();
-    let mut layout_names = Names::new(HashMap::new());
+    let mut layout_names = Names::default();
     let mut tally = Tally::default();
     let mut blank = false;
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
-    for (i, (name, xml)) in xmls.iter().enumerate() {
+    for (name, xml) in &xmls {
         let Some(part) = parts.iter().position(|p| p == name) else {
             continue;
         };
-        let mut families = HashMap::new();
-        for (j, other) in declared.iter().enumerate() {
-            if j != i {
-                families.extend(other.clone());
-            }
-        }
-        families.extend(declared[i].clone());
-        layout_names.set_families(families);
         let mut scrub = Scrub {
             part,
             nodes,
             tally: &mut tally,
             names: &mut layout_names,
             blank_used: false,
-            font_faces: HashSet::new(),
             frames: Vec::new(),
             citation_label: false,
             notes: HashMap::new(),
@@ -583,34 +571,6 @@ fn manifest_version(xml: &[u8]) -> Option<String> {
     }
 }
 
-/// Font name → its generic family (`roman`, `swiss`…), from the font face
-/// declarations of a part.
-fn font_families(xml: &[u8]) -> HashMap<String, String> {
-    let mut reader = NsReader::from_reader(xml);
-    let mut buf = Vec::new();
-    let mut families = HashMap::new();
-    loop {
-        let Ok((resolved, event)) = reader.read_resolved_event_into(&mut buf) else {
-            return families;
-        };
-        match event {
-            Event::Start(ref e) | Event::Empty(ref e)
-                if ns_of(&resolved) == Ns::Style && local(e) == "font-face" =>
-            {
-                if let (Some(name), Some(family)) = (
-                    attr(&reader, e, Ns::Style, "name"),
-                    attr(&reader, e, Ns::Style, "font-family-generic"),
-                ) {
-                    families.insert(name, family);
-                }
-            }
-            Event::Eof => return families,
-            _ => {}
-        }
-        buf.clear();
-    }
-}
-
 fn manifest_xml(version: Option<&str>, files: &[(String, Vec<u8>)]) -> Vec<u8> {
     let version = version
         .map(|v| format!(" manifest:version=\"{v}\""))
@@ -688,9 +648,6 @@ struct Scrub<'s, 't> {
     tally: &'t mut Tally,
     names: &'t mut Names,
     blank_used: bool,
-    /// Font faces written in this part, by their new name: two unknown fonts
-    /// can become the same generic font, which is declared once.
-    font_faces: HashSet<String>,
     /// Open frames: whether a graphic of the frame was already blanked.
     frames: Vec<bool>,
     /// Whether the open note citation has a label of its own.
@@ -1029,12 +986,6 @@ impl Scrub<'_, '_> {
                 Action::Drop
             });
         };
-        if (ns, name) == (Ns::Style, "font-face") {
-            let face = attr(reader, &start, Ns::Style, "name").unwrap_or_default();
-            if !self.font_faces.insert(face) {
-                return Ok(Action::Drop);
-            }
-        }
         Ok(Action::Keep(start))
     }
 
@@ -1143,9 +1094,10 @@ impl Scrub<'_, '_> {
                 | Ns::Xhtml,
                 _,
             ) => None,
-            // Names of styles and fonts, and references to them.
+            // Font names are kept as written; names of styles and
+            // references to them are replaced.
             (Ns::Style, "name") if (ns, element) == (Ns::Style, "font-face") => {
-                Some(self.names.font(value))
+                Some(value.to_owned())
             }
             (Ns::Style, "name") => Some(self.names.odf_style(value)),
             (Ns::Draw, "name") if ns == Ns::Draw && DRAW_STYLES.contains(&element) => {
@@ -1174,13 +1126,9 @@ impl Scrub<'_, '_> {
                     .collect::<Vec<_>>()
                     .join(" "),
             ),
-            (Ns::Style, "font-name" | "font-name-asian" | "font-name-complex") => {
-                Some(self.names.font(value))
-            }
-            (Ns::Svg | Ns::Fo, "font-family")
-            | (Ns::Style, "font-family-asian" | "font-family-complex") => {
-                Some(self.font_list(value))
-            }
+            (Ns::Style, "font-name" | "font-name-asian" | "font-name-complex")
+            | (Ns::Svg | Ns::Fo, "font-family")
+            | (Ns::Style, "font-family-asian" | "font-family-complex") => Some(value.to_owned()),
             // Names that were checked when the element was kept.
             (Ns::Text, "name")
                 if ns == Ns::Text
@@ -1290,24 +1238,6 @@ impl Scrub<'_, '_> {
             self.tally.other += 1;
         }
         None
-    }
-
-    /// A list of font families (`'Liberation Serif', serif`), each passed
-    /// through the font allow-list.
-    fn font_list(&mut self, value: &str) -> String {
-        value
-            .split(',')
-            .map(|font| {
-                let font = font.trim().trim_matches(|c| c == '\'' || c == '"');
-                let kept = self.names.font(font);
-                if kept.contains(char::is_whitespace) {
-                    format!("'{kept}'")
-                } else {
-                    kept
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
     }
 }
 

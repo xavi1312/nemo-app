@@ -341,14 +341,7 @@ impl<'a> Package<'a> {
         let root_rels = self.root_rels(&mut metadata)?;
         let content_types = self.read(CONTENT_TYPES)?;
 
-        let families = match self.by_lower.get("word/fonttable.xml").cloned() {
-            Some(name) => self
-                .read(&name)?
-                .map(|xml| values::font_families(&xml))
-                .unwrap_or_default(),
-            None => HashMap::new(),
-        };
-        let mut layout_names = Names::new(families);
+        let mut layout_names = Names::default();
 
         let mut files: Vec<(String, Vec<u8>)> = Vec::new();
         let mut blank_used = false;
@@ -1265,11 +1258,13 @@ impl Scrub<'_, '_> {
                 return Some(self.names.style_id(value));
             }
             (Ns::W, "name", "val") => return Some(self.names.style_name(value)),
+            // Font names are kept as written.
             (Ns::W, "rFonts", "ascii" | "hAnsi" | "eastAsia" | "cs")
             | (Ns::W, "font", "name")
-            | (Ns::M, "mathFont", "val") => return Some(self.names.font(value)),
+            | (Ns::W, "altName", "val")
+            | (Ns::M, "mathFont", "val") => return Some(value.to_owned()),
             (Ns::A, e, "typeface") if values::THEME_FONTS.contains(&e) => {
-                return Some(self.names.font(value));
+                return Some(value.to_owned());
             }
             (Ns::W, "lvlText", "val") => {
                 let kept = values::level_text(value);
@@ -1404,12 +1399,6 @@ impl Scrub<'_, '_> {
                 return Ok(Action::Drop);
             }
             (Ns::W, "latentStyles") => return Ok(Action::Drop),
-            (Ns::W, "altName") => {
-                if !attr_value(e, "w:val").is_some_and(|f| values::known_font(&f)) {
-                    self.tally.other += 1;
-                    return Ok(Action::Drop);
-                }
-            }
             (Ns::W, "sym" | "fldData" | "ffData" | "tblCaption" | "tblDescription")
             | (
                 Ns::W,
