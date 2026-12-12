@@ -127,6 +127,18 @@ CMapName currentdict /CMap defineresource pop\nend\nend";
 /// A Type0 font with Identity-H: CID `c - 0x1F` shows ASCII `c`. `encoding`
 /// is its `/Encoding` and `widths` its descendant's `/W`.
 fn type0_font(pdf: &mut Pdf, encoding: &str, widths: &str) -> usize {
+    type0_font_with(pdf, encoding, widths, Some(TO_UNICODE.as_bytes()), "")
+}
+
+/// [`type0_font`] with its own `/ToUnicode` content (or none) and extra
+/// entries for the descendant font.
+fn type0_font_with(
+    pdf: &mut Pdf,
+    encoding: &str,
+    widths: &str,
+    to_unicode: Option<&[u8]>,
+    cid_extra: &str,
+) -> usize {
     let descriptor = pdf.add(
         "<< /Type /FontDescriptor /FontName /InventedSans /Flags 32 /FontBBox [0 -200 1000 800] \
          /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>",
@@ -134,12 +146,15 @@ fn type0_font(pdf: &mut Pdf, encoding: &str, widths: &str) -> usize {
     let cid = pdf.add(format!(
         "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /InventedSans /CIDSystemInfo \
          << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {descriptor} 0 R \
-         /DW 1000 /W {widths} >>"
+         /DW 1000 /W {widths} {cid_extra} >>"
     ));
-    let to_unicode = pdf.stream("", TO_UNICODE.as_bytes());
+    let to_unicode = match to_unicode {
+        Some(cmap) => format!("/ToUnicode {} 0 R", pdf.stream("", cmap)),
+        None => String::new(),
+    };
     pdf.add(format!(
         "<< /Type /Font /Subtype /Type0 /BaseFont /InventedSans /Encoding {encoding} \
-         /DescendantFonts [{cid} 0 R] /ToUnicode {to_unicode} 0 R >>"
+         /DescendantFonts [{cid} 0 R] {to_unicode} >>"
     ))
 }
 
@@ -726,6 +741,11 @@ fn a_form_without_text_is_kept_without_its_images() {
 }
 
 fn encrypted(user_password: &str) -> Vec<u8> {
+    encrypted_with(user_password, false)
+}
+
+/// A PDF encrypted with RC4: 128-bit (V2), or 40-bit (V1) when `old`.
+fn encrypted_with(user_password: &str, old: bool) -> Vec<u8> {
     let plain = simple(&[page(
         "BT /F1 12 Tf 72 720 Td (Cifrado: Laura Inventada) Tj ET",
     )]);
@@ -737,14 +757,32 @@ fn encrypted(user_password: &str) -> Vec<u8> {
             Object::String(b"0123456789abcdef".to_vec(), StringFormat::Literal),
         ]),
     );
-    let state = EncryptionState::try_from(EncryptionVersion::V2 {
-        document: &doc,
-        owner_password: "propietario",
-        user_password,
-        key_length: 128,
-        permissions: Permissions::PRINTABLE,
-    })
-    .expect("encryption state");
+    let info = doc.add_object(Object::Dictionary({
+        let mut info = pdf_extract::Dictionary::new();
+        info.set(
+            "Author",
+            Object::String(b"Laura Inventada 12345678Z".to_vec(), StringFormat::Literal),
+        );
+        info
+    }));
+    doc.trailer.set("Info", Object::Reference(info));
+    let version = if old {
+        EncryptionVersion::V1 {
+            document: &doc,
+            owner_password: "propietario",
+            user_password,
+            permissions: Permissions::PRINTABLE,
+        }
+    } else {
+        EncryptionVersion::V2 {
+            document: &doc,
+            owner_password: "propietario",
+            user_password,
+            key_length: 128,
+            permissions: Permissions::PRINTABLE,
+        }
+    };
+    let state = EncryptionState::try_from(version).expect("encryption state");
     doc.encrypt(&state).expect("encrypts");
     let mut out = Vec::new();
     doc.save_to(&mut out).expect("saves");
@@ -937,4 +975,340 @@ fn an_unused_type3_font_is_not_copied() {
             .filter_map(|o| o.as_dict().ok())
             .any(|d| d.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Type3"))
     );
+}
+
+#[test]
+fn a_pdf_encrypted_with_40_bit_rc4_and_an_empty_password_comes_out_unencrypted() {
+    let bytes = encrypted_with("", true);
+    let out = redacted(&bytes, &["Laura Inventada"]);
+    assert_eq!(out.removed.get(&Removed::Encryption), Some(&1));
+    assert!(!out.bytes.windows(8).any(|w| w == b"/Encrypt"));
+    assert_no_values(&out.bytes);
+}
+
+// ---------------------------------------------------------------------------
+// Glyphs that do not read as text
+// ---------------------------------------------------------------------------
+
+/// A page with Helvetica text and `shown` in the font `/F9`.
+fn with_font(pdf: &mut Pdf, font: usize, shown: &str) -> Vec<u8> {
+    let resources = format!("/Font << /F1 {} 0 R /F9 {font} 0 R >>", font + 1);
+    let content = format!(
+        "BT /F1 12 Tf 72 760 Td (Contrato de prueba) Tj ET BT /F9 12 Tf 72 700 Td {shown} Tj ET"
+    );
+    document(
+        pdf,
+        &[Page {
+            content: content.as_bytes(),
+            resources: &resources,
+            extra: "",
+        }],
+        "",
+        "",
+    )
+}
+
+#[test]
+fn a_composite_font_without_to_unicode_comes_out_as_markdown() {
+    let mut pdf = Pdf::default();
+    let font = type0_font_with(
+        &mut pdf,
+        "/Identity-H",
+        "[1 [500]]",
+        None,
+        "/CIDToGIDMap /Identity",
+    );
+    let bytes = with_font(&mut pdf, font, &cid_hex("DNI 12345678Z"));
+    assert_eq!(
+        reason(&bytes, &analyze(&bytes)),
+        MarkdownReason::UnreadableText
+    );
+}
+
+#[test]
+fn a_composite_font_whose_to_unicode_misses_codes_comes_out_as_markdown() {
+    // Only space to '/' are mapped: the digits read as nothing.
+    let partial = TO_UNICODE.replace("<0001> <005F> <0020>", "<0001> <0010> <0020>");
+    let mut pdf = Pdf::default();
+    let font = type0_font_with(
+        &mut pdf,
+        "/Identity-H",
+        "[1 [500]]",
+        Some(partial.as_bytes()),
+        "",
+    );
+    let bytes = with_font(&mut pdf, font, &cid_hex("tel 612345678"));
+    assert_eq!(
+        reason(&bytes, &analyze(&bytes)),
+        MarkdownReason::UnreadableText
+    );
+}
+
+#[test]
+fn a_simple_font_with_unknown_glyph_names_comes_out_as_markdown() {
+    let mut pdf = Pdf::default();
+    let font = pdf.add(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Invented /FirstChar 1 /LastChar 9 \
+         /Widths [500 500 500 500 500 500 500 500 500] /Encoding << /Type /Encoding \
+         /Differences [1 /g1 /g2 /g3 /g4 /g5 /g6 /g7 /g8 /g9] >> >>",
+    );
+    let bytes = with_font(&mut pdf, font, "<010203040506070809>");
+    assert_eq!(
+        reason(&bytes, &analyze(&bytes)),
+        MarkdownReason::UnreadableText
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Only what draws the page is copied
+// ---------------------------------------------------------------------------
+
+#[test]
+fn unknown_font_entries_are_not_copied() {
+    let mut pdf = Pdf::default();
+    let private = pdf.stream("", b"BT (DNI 12345678Z de Laura Inventada) Tj ET");
+    let font = pdf.add(format!(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /Private {private} 0 R >>"
+    ));
+    let bytes = with_font(&mut pdf, font, "(DNI 12345678Z)");
+    let out = redacted(&bytes, &["12345678Z"]);
+    assert_no_values(&out.bytes);
+    assert_eq!(no_whitespace(&analyze(&out.bytes)), "ContratodepruebaDNI");
+    assert!(
+        out.removed
+            .get(&Removed::OtherParts)
+            .is_some_and(|&n| n >= 1)
+    );
+}
+
+#[test]
+fn strings_not_needed_to_draw_are_not_copied() {
+    let mut pdf = Pdf::default();
+    let font = pdf.add(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding \
+         /FontDescriptor << /FontName /Helvetica /Flags 32 /FontFamily (Laura Inventada) \
+         /Style << /Panose (12345678Z) >> /CharSet (/Laura/Inventada) >> >>",
+    );
+    let tint = pdf.add("<< /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>");
+    let resources = format!(
+        "/Font << /F1 {font} 0 R >> /ColorSpace << /CS0 [/Separation (12345678Z) /DeviceGray {tint} 0 R] \
+         /CS1 [/Separation /Gold /DeviceGray {tint} 0 R] >> /Properties << /MC0 << /Title (612345678) >> >>"
+    );
+    let bytes = document(
+        &mut pdf,
+        &[Page {
+            content: b"/CS1 CS 1 SC BT /F1 12 Tf 72 720 Td (Hola) Tj ET",
+            resources: &resources,
+            extra: "",
+        }],
+        "",
+        "",
+    );
+    let out = redacted(&bytes, &[]);
+    assert_no_values(&out.bytes);
+    assert_eq!(no_whitespace(&analyze(&out.bytes)), "Hola");
+}
+
+#[test]
+fn a_composite_font_keeps_only_what_draws_it() {
+    let cmap = format!("%% Author: Laura Inventada\n{TO_UNICODE}");
+    let mut pdf = Pdf::default();
+    let cid_set = pdf.stream("", b"12345678Z");
+    let font = type0_font_with(
+        &mut pdf,
+        "/Identity-H",
+        &format!("[1 [{}]]", vec!["500"; 95].join(" ")),
+        Some(cmap.as_bytes()),
+        &format!(
+            "/CIDToGIDMap /Identity /CIDSet {cid_set} 0 R /Private (612345678) \
+             /CIDSystemInfo << /Registry (Lau ra) /Ordering (Identity) /Supplement 0 >>"
+        ),
+    );
+    let bytes = with_font(&mut pdf, font, &cid_hex("Firma Laura Inventada hoy"));
+    let out = redacted(&bytes, &["Laura Inventada"]);
+    assert_no_values(&out.bytes);
+    assert!(!everything(&out.bytes).windows(6).any(|w| w == b"Lau ra"));
+    assert_eq!(
+        no_whitespace(&analyze(&out.bytes)),
+        "ContratodepruebaFirmahoy"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Invisible text
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_page_whose_text_is_all_invisible_comes_out_as_markdown() {
+    let mut pdf = Pdf::default();
+    let image = pdf.stream(
+        "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8",
+        b"\x10",
+    );
+    let resources = format!("/XObject << /Im1 {image} 0 R >>");
+    let bytes = document(
+        &mut pdf,
+        &[
+            page("BT /F1 12 Tf 72 720 Td (Primera p\\341gina) Tj ET"),
+            Page {
+                content: b"q 500 0 0 700 50 50 cm /Im1 Do Q BT 3 Tr /F1 12 Tf 72 720 Td (DNI 12345678Z) Tj ET",
+                resources: &resources,
+                extra: "",
+            },
+        ],
+        "",
+        "",
+    );
+    assert_eq!(
+        reason(&bytes, &analyze(&bytes)),
+        MarkdownReason::ScannedPages
+    );
+}
+
+#[test]
+fn a_page_with_visible_and_invisible_text_is_redacted() {
+    let bytes = simple(&[page(
+        "BT /F1 12 Tf 72 720 Td (Nombre Laura Inventada) Tj ET \
+         q BT 3 Tr /F1 12 Tf 72 700 Td (DNI 12345678Z) Tj ET Q",
+    )]);
+    let out = redacted(&bytes, &["Laura Inventada", "12345678Z"]);
+    assert_no_values(&out.bytes);
+    assert_eq!(no_whitespace(&analyze(&out.bytes)), "NombreDNI");
+}
+
+// ---------------------------------------------------------------------------
+// Regressions from the independent verification
+// ---------------------------------------------------------------------------
+
+#[test]
+fn text_shown_without_a_font_is_never_written_as_pdf() {
+    let bytes = simple(&[page(
+        "BT /F1 12 Tf 72 760 Td (Contrato) Tj ET BT 72 700 Td (DNI 12345678Z) Tj ET",
+    )]);
+    assert!(matches!(
+        redact_pdf(&bytes, "Contrato\n", &[]),
+        Ok(Redaction::Markdown(_)) | Err(_)
+    ));
+}
+
+#[test]
+fn odd_elements_of_a_text_array_are_dropped() {
+    let bytes = simple(&[page(
+        "BT /F1 12 Tf 72 700 Td [(DNI ) /Foo (12345678Z) << /A (612345678) >>] TJ ET",
+    )]);
+    let out = redacted(&bytes, &["12345678Z"]);
+    assert_no_values(&out.bytes);
+    assert_eq!(no_whitespace(&analyze(&out.bytes)), "DNI");
+}
+
+#[test]
+fn an_older_revision_of_the_file_is_not_copied() {
+    let mut pdf = Pdf::default();
+    let bytes = document(
+        &mut pdf,
+        &[page("BT /F1 12 Tf 72 700 Td (DNI 12345678Z) Tj ET")],
+        "",
+        "",
+    );
+    // An incremental update replaces the page content (the last object of
+    // the page tree built by `document` is the page; its content precedes it).
+    let doc = Document::load_mem(&bytes).expect("loads");
+    let page = *doc.get_pages().get(&1).expect("page");
+    let content = doc.get_page_contents(page)[0];
+    let clean = b"BT /F1 12 Tf 72 700 Td (Texto limpio) Tj ET";
+    let mut updated = bytes.clone();
+    let offset = updated.len();
+    updated.extend_from_slice(
+        format!(
+            "{} 0 obj
+<< /Length {} >>
+stream
+",
+            content.0,
+            clean.len()
+        )
+        .as_bytes(),
+    );
+    updated.extend_from_slice(clean);
+    updated.extend_from_slice(
+        b"
+endstream
+endobj
+",
+    );
+    let prev = String::from_utf8_lossy(&bytes)
+        .rfind("startxref")
+        .map(|i| {
+            String::from_utf8_lossy(&bytes[i + 10..])
+                .lines()
+                .next()
+                .unwrap_or("0")
+                .trim()
+                .to_owned()
+        })
+        .expect("startxref");
+    let root = doc
+        .trailer
+        .get(b"Root")
+        .and_then(Object::as_reference)
+        .expect("root")
+        .0;
+    let size = doc
+        .trailer
+        .get(b"Size")
+        .and_then(Object::as_i64)
+        .expect("size");
+    let xref = updated.len();
+    updated.extend_from_slice(
+        format!(
+            "xref
+{} 1
+{offset:010} 00000 n 
+trailer
+<< /Size {size} /Root {root} 0 R /Prev {prev} >>
+startxref
+{xref}
+%%EOF
+",
+            content.0
+        )
+        .as_bytes(),
+    );
+    assert_eq!(no_whitespace(&analyze(&updated)), "Textolimpio");
+    let out = redacted(&updated, &[]);
+    assert_no_values(&out.bytes);
+}
+
+#[test]
+fn pages_sharing_content_streams_in_another_order_are_redacted() {
+    let mut pdf = Pdf::default();
+    let f1 = pdf.add(HELVETICA);
+    let a = pdf.stream("", b"BT /F1 12 Tf 72 700 Td (DNI 12345678Z) Tj ET");
+    let b = pdf.stream("", b"BT /F1 12 Tf 72 600 Td (Tel 612345678) Tj ET");
+    let root = pdf.reserve();
+    let tree = pdf.reserve();
+    let p1 = pdf.add(format!(
+        "<< /Type /Page /Parent {tree} 0 R /Contents [{a} 0 R {b} 0 R] >>"
+    ));
+    let p2 = pdf.add(format!(
+        "<< /Type /Page /Parent {tree} 0 R /Contents [{b} 0 R {a} 0 R] >>"
+    ));
+    pdf.set(
+        tree,
+        format!(
+            "<< /Type /Pages /Kids [{p1} 0 R {p2} 0 R] /Count 2 /MediaBox [0 0 595 842] \
+             /Resources << /Font << /F1 {f1} 0 R >> >> >>"
+        ),
+    );
+    pdf.set(root, format!("<< /Type /Catalog /Pages {tree} 0 R >>"));
+    let bytes = pdf.finish(root, "");
+    let values = ["12345678Z", "612345678", "12345678Z", "612345678"];
+    let text = analyze(&bytes);
+    let found = ranges(&text, &["12345678Z", "612345678"]);
+    assert_eq!(found.len(), values.len());
+    let Ok(Redaction::Pdf(out)) = redact_pdf(&bytes, &text, &found) else {
+        panic!("expected a pdf")
+    };
+    assert_no_values(&out.bytes);
+    assert_eq!(no_whitespace(&analyze(&out.bytes)), "DNITelTelDNI");
 }

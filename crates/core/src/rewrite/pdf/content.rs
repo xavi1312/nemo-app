@@ -76,7 +76,9 @@ pub(super) fn plan<'a>(
 }
 
 /// The fonts text is shown with, checked. Text drawn with `'` or `"` (not
-/// read by the extractor) fails.
+/// read by the extractor) fails, and so does a page whose text is all
+/// invisible (render mode 3 or 7): the hidden text layer of a scanned page,
+/// whose image would be copied unredacted.
 fn text_fonts(
     doc: &Document,
     ops: &[Operation],
@@ -84,14 +86,17 @@ fn text_fonts(
 ) -> Result<HashMap<Vec<u8>, Font>, MarkdownReason> {
     let mut fonts = HashMap::new();
     let mut current: Option<Vec<u8>> = None;
+    let mut invisible = false;
     let mut stack = Vec::new();
+    let (mut shown, mut visible) = (0usize, 0usize);
     for op in ops {
         match op.operator.as_str() {
             "'" | "\"" => return Err(MarkdownReason::TextOperator),
-            "q" => stack.push(current.clone()),
+            "q" => stack.push((current.clone(), invisible)),
             "Q" => {
-                if let Some(font) = stack.pop() {
+                if let Some((font, mode)) = stack.pop() {
                     current = font;
+                    invisible = mode;
                 }
             }
             "Tf" => {
@@ -101,7 +106,16 @@ fn text_fonts(
                     .and_then(|o| o.as_name().ok())
                     .map(<[u8]>::to_vec);
             }
+            "Tr" => {
+                if let Some(mode) = op.operands.first().and_then(number) {
+                    invisible = mode == 3.0 || mode == 7.0;
+                }
+            }
             "Tj" | "TJ" => {
+                shown += 1;
+                if !invisible {
+                    visible += 1;
+                }
                 // Without a font the extractor fails on the page, which is
                 // then a mismatch.
                 if let Some(name) = &current
@@ -116,6 +130,9 @@ fn text_fonts(
             }
             _ => {}
         }
+    }
+    if shown > 0 && visible == 0 {
+        return Err(MarkdownReason::ScannedPages);
     }
     Ok(fonts)
 }

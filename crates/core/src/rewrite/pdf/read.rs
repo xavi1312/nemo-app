@@ -49,6 +49,9 @@ pub(super) struct Reading {
     /// string index on that page and `offset` a byte of the string's decoded
     /// text.
     pub text: Mapped,
+    /// Whether a code was shown that reads as no text, or as a character
+    /// that is not printable: it would be drawn without being analyzed.
+    pub unreadable: bool,
 }
 
 /// Reads every page like the extractor. `None` when a page cannot be read
@@ -60,6 +63,7 @@ pub(super) fn read(doc: &Document) -> Option<Reading> {
     .ok()?;
     let mut texts = Vec::with_capacity(numbers.len());
     let mut pages = Vec::with_capacity(numbers.len());
+    let mut unreadable = false;
     for (index, number) in numbers.into_iter().enumerate() {
         let mut reader = PageReader::new(index);
         let result = catch_unwind(AssertUnwindSafe(|| {
@@ -68,6 +72,7 @@ pub(super) fn read(doc: &Document) -> Option<Reading> {
         if !matches!(result, Ok(Ok(()))) {
             return None;
         }
+        unreadable |= reader.unreadable;
         texts.push(reader.text);
         pages.push(PageText {
             strings: reader.strings,
@@ -76,6 +81,7 @@ pub(super) fn read(doc: &Document) -> Option<Reading> {
     Some(Reading {
         text: normalize_mapped(&join(&texts, "\n\n")),
         pages,
+        unreadable,
     })
 }
 
@@ -204,6 +210,22 @@ pub(super) fn without_whitespace(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
+/// Whether `c` is text a reader sees: whitespace or a printable character.
+/// Control and invisible format characters, private use code points, the
+/// replacement character and noncharacters are not: what they draw is
+/// unknown.
+fn readable(c: char) -> bool {
+    if c.is_whitespace() {
+        return true;
+    }
+    let code = u32::from(c);
+    !(c.is_control()
+        || matches!(code, 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0xFEFF)
+        || matches!(code, 0xE000..=0xF8FF | 0xF0000..)
+        || matches!(code, 0xFDD0..=0xFDEF | 0xFFFD)
+        || code & 0xFFFE == 0xFFFE)
+}
+
 /// `pdf-extract`'s `PlainTextOutput` (0.12.1), recording origins.
 struct PageReader {
     page: usize,
@@ -215,6 +237,7 @@ struct PageReader {
     last_end: f64,
     last_y: f64,
     first_char: bool,
+    unreadable: bool,
 }
 
 impl PageReader {
@@ -228,6 +251,7 @@ impl PageReader {
             last_end: 100000.,
             last_y: 0.,
             first_char: false,
+            unreadable: false,
         }
     }
 }
@@ -274,6 +298,9 @@ impl OutputDev for PageReader {
             if x > self.last_end + size * 0.1 {
                 self.text.push_plain(" ");
             }
+        }
+        if char.is_empty() || !char.chars().all(readable) {
+            self.unreadable = true;
         }
         if self.strings.is_empty() {
             self.strings.push(Vec::new());
