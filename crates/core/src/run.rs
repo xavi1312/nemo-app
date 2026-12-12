@@ -19,7 +19,9 @@ use crate::progress::{CancellationToken, ProgressEvent, ProgressSink};
 use crate::rewrite::{
     MarkdownReason, RedactError, RedactedPdf, Redaction, Removed, redact_pdf, rewrite,
 };
-use crate::substitute::{Analysis, TokenMap, analyze_text, apply, replacements, token_kind};
+use crate::substitute::{
+    Analysis, MapEntry, TokenMap, analyze_text, apply, coherence_key, replacements, token_kind,
+};
 use crate::terms::{TermList, TermStats, TermTally, is_kept};
 
 /// Characters of context shown on each side of an uncertain hit.
@@ -28,6 +30,9 @@ const CONTEXT_CHARS: usize = 30;
 static TEMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 /// Placeholder for the uncertain value in the context.
 pub const UNCERTAIN_MARK: &str = "«?»";
+/// Placeholder, in the context of an uncertain value of a PDF with black bars,
+/// for a value that was blacked out: the output has no token for it.
+pub const BLACKED_OUT_MARK: &str = "█████";
 
 /// Extracts one file. The default is [`crate::extract_file`]; the CLI passes
 /// its own to extract PDFs in a separate process.
@@ -379,7 +384,7 @@ pub fn run_with(
 ) -> Result<Report, RunError> {
     let total = plan.files.len();
     let mut files = Vec::with_capacity(total);
-    let mut used_tokens: BTreeSet<String> = BTreeSet::new();
+    let mut used = Used::default();
     let mut tally = terms.map(TermList::empty_tally);
     for (index, planned) in plan.files.iter().enumerate() {
         if cancel.is_cancelled() {
@@ -396,11 +401,11 @@ pub fn run_with(
         {
             tally.merge(list.apply_one(analysis));
         }
-        let file = apply_file(planned, analysis, map, &mut used_tokens, redactor, cancel)?;
+        let file = apply_file(planned, analysis, map, &mut used, redactor, cancel)?;
         emit_finished(progress, planned, &file);
         files.push(file);
     }
-    let mut report = finish_report(files, &used_tokens, map);
+    let mut report = finish_report(files, &used, map);
     report.terms = tally.map(|t: TermTally| t.stats());
     Ok(report)
 }
@@ -505,16 +510,16 @@ pub fn apply_plan_with(
         return Err(ApplyError::AnalysesMismatch);
     }
     let mut files = Vec::with_capacity(analyses.len());
-    let mut used_tokens: BTreeSet<String> = BTreeSet::new();
+    let mut used = Used::default();
     for (planned, analysis) in plan.files.iter().zip(analyses) {
         if cancel.is_cancelled() {
             return Err(RunError::Cancelled.into());
         }
-        let file = apply_file(planned, analysis, map, &mut used_tokens, redactor, cancel)?;
+        let file = apply_file(planned, analysis, map, &mut used, redactor, cancel)?;
         emit_finished(progress, planned, &file);
         files.push(file);
     }
-    Ok(finish_report(files, &used_tokens, map))
+    Ok(finish_report(files, &used, map))
 }
 
 fn emit_finished(progress: &dyn ProgressSink, planned: &PlannedFile, file: &FileReport) {
@@ -533,12 +538,32 @@ fn emit_finished(progress: &dyn ProgressSink, planned: &PlannedFile, file: &File
     }
 }
 
-fn finish_report(files: Vec<FileReport>, used_tokens: &BTreeSet<String>, map: &TokenMap) -> Report {
+/// What the files of a run replaced, to count distinct entities.
+#[derive(Default)]
+struct Used {
+    /// Tokens written to outputs, which are in the map.
+    tokens: BTreeSet<String>,
+    /// Values blacked out in PDFs, which have no token in the map.
+    blacked_out: Vec<MapEntry>,
+}
+
+fn finish_report(files: Vec<FileReport>, used: &Used, map: &TokenMap) -> Report {
+    // An entity is a kind and a coherence key (the map shares one token per
+    // entity), so a value in a PDF with bars and the same value in another
+    // file count once.
+    let mut entities: BTreeSet<(Category, String, String)> = BTreeSet::new();
+    let entries = used
+        .tokens
+        .iter()
+        .filter_map(|token| map.get(token))
+        .chain(&used.blacked_out);
+    for entry in entries {
+        let key = coherence_key(&entry.kind, &entry.value);
+        entities.insert((entry.category, entry.kind.clone(), key));
+    }
     let mut distinct = BTreeMap::new();
-    for token in used_tokens {
-        if let Some(entry) = map.get(token) {
-            *distinct.entry(entry.category).or_insert(0) += 1;
-        }
+    for (category, _, _) in entities {
+        *distinct.entry(category).or_insert(0) += 1;
     }
     Report {
         version: env!("CARGO_PKG_VERSION"),
@@ -606,7 +631,7 @@ fn apply_file(
     planned: &PlannedFile,
     analyzed: FileAnalysis,
     map: &mut TokenMap,
-    used_tokens: &mut BTreeSet<String>,
+    used: &mut Used,
     redactor: &PdfRedactor<'_>,
     cancel: &CancellationToken,
 ) -> Result<FileReport, RunError> {
@@ -706,17 +731,21 @@ fn apply_file(
         return Ok(file);
     }
 
-    used_tokens.extend(written.tokens);
+    used.tokens.extend(written.tokens);
+    used.blacked_out.extend(written.entities);
     file.counts = written.counts;
     file.removed = written.removed;
     file.blacked_out = written.blacked_out;
     // A PDF with black bars has no tokens: what its report shows of the
-    // uncertain values must not add any to the map either.
-    file.uncertain = if written.blacked_out {
-        uncertain_items(&analysis, &mut map.clone())
-    } else {
-        uncertain_items(&analysis, map)
-    };
+    // uncertain values must not add any to the map, nor show one.
+    file.uncertain = uncertain_items(
+        &analysis,
+        if written.blacked_out {
+            Mask::BlackedOut
+        } else {
+            Mask::Tokens(map)
+        },
+    );
     file.output = Some(target.relative_output);
     file.renamed_from = target.renamed_from;
     if file.renamed_from.is_some() {
@@ -773,6 +802,8 @@ struct Written {
     payload: Payload,
     counts: BTreeMap<Category, usize>,
     tokens: Vec<String>,
+    /// What a PDF with bars blacked out, which has no tokens.
+    entities: Vec<MapEntry>,
     removed: BTreeMap<Removed, usize>,
     /// A PDF with black bars.
     blacked_out: bool,
@@ -784,6 +815,7 @@ fn markdown_file(analysis: &Analysis, map: &mut TokenMap) -> Result<Written, Str
         payload: Payload::Bytes(output.text.into_bytes()),
         counts: output.counts,
         tokens: output.tokens,
+        entities: Vec::new(),
         removed: BTreeMap::new(),
         blacked_out: false,
     })
@@ -809,6 +841,7 @@ fn rewrite_file(
         payload: Payload::Bytes(rewritten.bytes),
         counts: replaced.counts,
         tokens: replaced.tokens,
+        entities: Vec::new(),
         removed: rewritten.removed,
         blacked_out: false,
     })
@@ -892,10 +925,17 @@ fn pdf_file(
             });
         }
     };
+    // The values blacked out, as the entities they would have been.
+    let entities = replaced
+        .tokens
+        .iter()
+        .filter_map(|token| scratch.get(token).cloned())
+        .collect();
     Ok(PdfWritten::Pdf(Written {
         payload,
         counts: replaced.counts,
         tokens: Vec::new(),
+        entities,
         removed,
         blacked_out: true,
     }))
@@ -970,7 +1010,15 @@ fn write_output(path: &Path, payload: &Payload) -> Result<(), RunError> {
     }
 }
 
-fn uncertain_items(analysis: &Analysis, map: &mut TokenMap) -> Vec<UncertainItem> {
+/// How the replaced values show in the context of an uncertain one.
+enum Mask<'a> {
+    /// By their token, which the output has.
+    Tokens(&'a mut TokenMap),
+    /// By [`BLACKED_OUT_MARK`]: the output has bars and no tokens.
+    BlackedOut,
+}
+
+fn uncertain_items(analysis: &Analysis, mut mask: Mask<'_>) -> Vec<UncertainItem> {
     let text = analysis.text.as_str();
     let hits = resolve_overlaps(text, analysis.hits.clone());
     hits.iter()
@@ -982,7 +1030,7 @@ fn uncertain_items(analysis: &Analysis, map: &mut TokenMap) -> Vec<UncertainItem
                 column,
                 category: hit.category,
                 reason: hit.reason.clone().unwrap_or_else(|| "uncertain".to_owned()),
-                context: context(text, &hits, hit, map),
+                context: context(text, &hits, hit, &mut mask),
             }
         })
         .collect()
@@ -997,8 +1045,9 @@ fn line_column(text: &str, offset: usize) -> (usize, usize) {
 }
 
 /// A window of text around `target`, where every detection is masked:
-/// replaced ones by their token, uncertain ones (the target included) by `«?»`.
-fn context(text: &str, hits: &[Hit], target: &Hit, map: &mut TokenMap) -> String {
+/// replaced ones by their token (or by [`BLACKED_OUT_MARK`] for a PDF with
+/// bars), uncertain ones (the target included) by `«?»`.
+fn context(text: &str, hits: &[Hit], target: &Hit, mask: &mut Mask<'_>) -> String {
     let start = char_boundary_before(text, target.start, CONTEXT_CHARS);
     let end = char_boundary_after(text, target.end, CONTEXT_CHARS);
     let mut out = String::new();
@@ -1014,7 +1063,12 @@ fn context(text: &str, hits: &[Hit], target: &Hit, map: &mut TokenMap) -> String
         if hit.confidence == Confidence::Low {
             out.push_str(UNCERTAIN_MARK);
         } else {
-            out.push_str(&map.token_for(token_kind(hit), hit.category, &hit.value));
+            match mask {
+                Mask::Tokens(map) => {
+                    out.push_str(&map.token_for(token_kind(hit), hit.category, &hit.value));
+                }
+                Mask::BlackedOut => out.push_str(BLACKED_OUT_MARK),
+            }
         }
         cursor = cursor.max(hit_end);
     }

@@ -600,11 +600,17 @@ fn a_single_pdf_output_is_refused_when_its_markdown_name_exists_unless_forced() 
             OutputMode::KeepFormat,
         )
     };
-    match attempt(false) {
-        Err(PlanError::OutputNotEmpty { path }) => {
-            assert_eq!(path, s.path("out/contract.anon.md"));
-        }
-        other => panic!("expected OutputNotEmpty, got {other:?}"),
-    }
+    let err = attempt(false).expect_err("refused");
+    let PlanError::MarkdownNameTaken { path } = &err else {
+        panic!("expected MarkdownNameTaken, got {err:?}");
+    };
+    assert_eq!(path, &s.path("out/contract.anon.md"));
+    // It says what that name is for, and never shows content.
+    let message = err.to_string();
+    assert!(message.contains("contract.anon.md"), "{message}");
+    assert!(
+        message.contains("written as Markdown") && message.contains("keep its format"),
+        "{message}"
+    );
     assert!(attempt(true).is_ok());
 }

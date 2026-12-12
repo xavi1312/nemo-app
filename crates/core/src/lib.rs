@@ -50,10 +50,10 @@ pub use review::{
 };
 pub use rewrite::{MarkdownReason, RedactError, RedactedPdf, Redaction, Removed, redact_pdf};
 pub use run::{
-    Analyzed, ApplyError, Extractor, FileAnalysis, FileReport, FileStatus, PdfJob, PdfOutcome,
-    PdfRedactError, PdfRedactor, Report, RunError, StatusCounts, UNCERTAIN_MARK, UncertainItem,
-    analyze_plan, apply_plan, apply_plan_with, ready_analyses, ready_indices,
-    redact_pdf_in_process, run, run_with, set_ready_analyses, write_atomically,
+    Analyzed, ApplyError, BLACKED_OUT_MARK, Extractor, FileAnalysis, FileReport, FileStatus,
+    PdfJob, PdfOutcome, PdfRedactError, PdfRedactor, Report, RunError, StatusCounts,
+    UNCERTAIN_MARK, UncertainItem, analyze_plan, apply_plan, apply_plan_with, ready_analyses,
+    ready_indices, redact_pdf_in_process, run, run_with, set_ready_analyses, write_atomically,
 };
 pub use substitute::{
     Analysis, MapEntry, Output, Reverted, SubstituteError, TokenMap, analyze_text, apply, revert,

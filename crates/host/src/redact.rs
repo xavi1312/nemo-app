@@ -266,7 +266,7 @@ fn removed_code(kind: Removed) -> &'static str {
 }
 
 /// Every reason a PDF can come out as Markdown, as for [`REMOVED`].
-const REASONS: [MarkdownReason; 7] = [
+const REASONS: [MarkdownReason; 8] = [
     MarkdownReason::ScannedPages,
     MarkdownReason::TextlessPages,
     MarkdownReason::Font,
@@ -274,6 +274,7 @@ const REASONS: [MarkdownReason; 7] = [
     MarkdownReason::FormXObject,
     MarkdownReason::Compression,
     MarkdownReason::Mismatch,
+    MarkdownReason::UnreadableText,
 ];
 
 fn reason_code(reason: MarkdownReason) -> &'static str {
@@ -285,6 +286,7 @@ fn reason_code(reason: MarkdownReason) -> &'static str {
         MarkdownReason::FormXObject => "form_xobject",
         MarkdownReason::Compression => "compression",
         MarkdownReason::Mismatch => "mismatch",
+        MarkdownReason::UnreadableText => "unreadable_text",
     }
 }
 
@@ -376,6 +378,23 @@ mod tests {
                 PdfOutcome::Markdown(reason)
             );
         }
+    }
+
+    #[test]
+    fn text_nemo_cannot_read_has_its_own_code_in_the_protocol() {
+        assert_eq!(
+            parse(b"markdown unreadable_text\n").expect("ok"),
+            PdfOutcome::Markdown(MarkdownReason::UnreadableText)
+        );
+        assert_eq!(
+            reason_code(MarkdownReason::UnreadableText),
+            "unreadable_text"
+        );
+        // Every code is distinct, or two reasons would collapse into one.
+        let mut codes: Vec<&str> = REASONS.iter().map(|r| reason_code(*r)).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), REASONS.len());
     }
 
     #[test]
