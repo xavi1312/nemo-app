@@ -16,8 +16,6 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use quick_xml::Reader;
-use quick_xml::events::{BytesStart, Event};
 use regex::Regex;
 
 /// Elements whose `w:val` is a style id.
@@ -147,233 +145,6 @@ static BUILT_IN_STYLE_FAMILIES: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-/// Common font families: the fonts that come with Windows, macOS and
-/// Microsoft Office, the fonts of the Office themes (including the names
-/// they use for East Asian scripts) and the default fonts of LibreOffice.
-/// Compared without case.
-const KNOWN_FONTS: &[&str] = &[
-    "Agency FB",
-    "Aharoni",
-    "Algerian",
-    "American Typewriter",
-    "Andale Mono",
-    "Angsana New",
-    "AngsanaUPC",
-    "Aparajita",
-    "Apple Color Emoji",
-    "Aptos",
-    "Aptos Display",
-    "Aptos Mono",
-    "Aptos Narrow",
-    "Aptos Serif",
-    "Arabic Typesetting",
-    "Arial",
-    "Arial Black",
-    "Arial Narrow",
-    "Arial Rounded MT Bold",
-    "Arial Unicode MS",
-    "Avenir",
-    "Avenir Next",
-    "Bahnschrift",
-    "Baskerville",
-    "Baskerville Old Face",
-    "Batang",
-    "BatangChe",
-    "Bodoni MT",
-    "Book Antiqua",
-    "Bookman Old Style",
-    "Bradley Hand ITC",
-    "Browallia New",
-    "Brush Script MT",
-    "Calibri",
-    "Calibri Light",
-    "Californian FB",
-    "Cambria",
-    "Cambria Math",
-    "Candara",
-    "Castellar",
-    "Century",
-    "Century Gothic",
-    "Century Schoolbook",
-    "Comic Sans MS",
-    "Consolas",
-    "Constantia",
-    "Cooper Black",
-    "Copperplate Gothic Bold",
-    "Cordia New",
-    "CordiaUPC",
-    "Corbel",
-    "Courier",
-    "Courier New",
-    "DaunPenh",
-    "David",
-    "DejaVu Sans",
-    "DejaVu Sans Mono",
-    "DejaVu Serif",
-    "DengXian",
-    "DengXian Light",
-    "Didot",
-    "DokChampa",
-    "Dotum",
-    "Ebrima",
-    "Edwardian Script ITC",
-    "Estrangelo Edessa",
-    "Euphemia",
-    "Franklin Gothic Book",
-    "Franklin Gothic Demi",
-    "Franklin Gothic Medium",
-    "FrankRuehl",
-    "Futura",
-    "Gabriola",
-    "Gadugi",
-    "Garamond",
-    "Gautami",
-    "Geneva",
-    "Georgia",
-    "Gill Sans",
-    "Gill Sans MT",
-    "Gisha",
-    "Gulim",
-    "GulimChe",
-    "Gungsuh",
-    "Helvetica",
-    "Helvetica Neue",
-    "Hoefler Text",
-    "Impact",
-    "Iskoola Pota",
-    "Javanese Text",
-    "Kalinga",
-    "Kartika",
-    "Khmer UI",
-    "Kokila",
-    "Lao UI",
-    "Latha",
-    "Leelawadee",
-    "Leelawadee UI",
-    "Levenim MT",
-    "Liberation Mono",
-    "Liberation Sans",
-    "Liberation Serif",
-    "Lucida Bright",
-    "Lucida Console",
-    "Lucida Grande",
-    "Lucida Handwriting",
-    "Lucida Sans",
-    "Lucida Sans Typewriter",
-    "Lucida Sans Unicode",
-    "Malgun Gothic",
-    "Mangal",
-    "Marlett",
-    "Meiryo",
-    "Meiryo UI",
-    "Menlo",
-    "Microsoft Himalaya",
-    "Microsoft JhengHei",
-    "Microsoft JhengHei UI",
-    "Microsoft New Tai Lue",
-    "Microsoft PhagsPa",
-    "Microsoft Sans Serif",
-    "Microsoft Tai Le",
-    "Microsoft Uighur",
-    "Microsoft YaHei",
-    "Microsoft YaHei UI",
-    "Microsoft Yi Baiti",
-    "MingLiU",
-    "MingLiU-ExtB",
-    "Miriam",
-    "Monaco",
-    "Mongolian Baiti",
-    "MoolBoran",
-    "MS Gothic",
-    "MS Mincho",
-    "MS PGothic",
-    "MS PMincho",
-    "MS Reference Sans Serif",
-    "MS UI Gothic",
-    "MV Boli",
-    "Myanmar Text",
-    "Narkisim",
-    "Nirmala UI",
-    "Noto Sans",
-    "Noto Serif",
-    "NSimSun",
-    "Nyala",
-    "OpenSymbol",
-    "Optima",
-    "Palatino",
-    "Palatino Linotype",
-    "Perpetua",
-    "Phagspa",
-    "Plantagenet Cherokee",
-    "PMingLiU",
-    "Raavi",
-    "Rockwell",
-    "Rod",
-    "Segoe Print",
-    "Segoe Script",
-    "Segoe UI",
-    "Segoe UI Black",
-    "Segoe UI Emoji",
-    "Segoe UI Historic",
-    "Segoe UI Light",
-    "Segoe UI Semibold",
-    "Segoe UI Semilight",
-    "Segoe UI Symbol",
-    "Shruti",
-    "SimHei",
-    "Simplified Arabic",
-    "SimSun",
-    "SimSun-ExtB",
-    "Sitka Banner",
-    "Sitka Display",
-    "Sitka Heading",
-    "Sitka Small",
-    "Sitka Subheading",
-    "Sitka Text",
-    "Sylfaen",
-    "Symbol",
-    "Tahoma",
-    "Times",
-    "Times New Roman",
-    "Traditional Arabic",
-    "Trebuchet MS",
-    "Tunga",
-    "Tw Cen MT",
-    "Urdu Typesetting",
-    "Utsaah",
-    "Vani",
-    "Verdana",
-    "Vijaya",
-    "Vrinda",
-    "Webdings",
-    "Wingdings",
-    "Wingdings 2",
-    "Wingdings 3",
-    "Yu Gothic",
-    "Yu Gothic Light",
-    "Yu Gothic UI",
-    "Yu Mincho",
-    "宋体",
-    "黑体",
-    "等线",
-    "等线 Light",
-    "新細明體",
-    "細明體",
-    "微軟正黑體",
-    "微软雅黑",
-    "맑은 고딕",
-    "바탕",
-    "굴림",
-    "游ゴシック",
-    "游ゴシック Light",
-    "游明朝",
-    "ＭＳ ゴシック",
-    "ＭＳ 明朝",
-    "ＭＳ Ｐゴシック",
-    "ＭＳ Ｐ明朝",
-    "メイリオ",
-];
-
 /// Names of the Office themes and their schemes.
 const THEME_NAMES: &[&str] = &[
     "Office Theme",
@@ -433,25 +204,15 @@ const FIELD_WORDS: &[&str] = &[
 /// every part of one document.
 #[derive(Debug, Default)]
 pub(super) struct Names {
-    /// Font name → its `w:family` in the font table.
-    families: HashMap<String, String>,
     styles: HashMap<String, String>,
     style_names: HashMap<String, String>,
-    fonts: HashMap<String, String>,
     /// Ids and names of things in an .odt (lists, tables, sections…).
     ids: HashMap<String, String>,
-    /// Distinct style names and fonts replaced.
+    /// Distinct style names replaced.
     pub(super) replaced: usize,
 }
 
 impl Names {
-    pub(super) fn new(families: HashMap<String, String>) -> Self {
-        Self {
-            families,
-            ..Self::default()
-        }
-    }
-
     /// The generated id for a style id.
     pub(super) fn style_id(&mut self, id: &str) -> String {
         let next = self.styles.len() + 1;
@@ -492,24 +253,6 @@ impl Names {
             .or_insert_with(|| format!("nemo{next}"))
             .clone()
     }
-
-    /// A known font, or the generic font of its family.
-    pub(super) fn font(&mut self, name: &str) -> String {
-        if name.is_empty() || theme_font_reference(name) {
-            return name.to_owned();
-        }
-        if let Some(font) = self.fonts.get(name) {
-            return font.clone();
-        }
-        let font = if known_font(name) {
-            name.to_owned()
-        } else {
-            self.replaced += 1;
-            generic_font(self.families.get(name).map(String::as_str)).to_owned()
-        };
-        self.fonts.insert(name.to_owned(), font.clone());
-        font
-    }
 }
 
 fn built_in_style(name: &str) -> bool {
@@ -519,29 +262,6 @@ fn built_in_style(name: &str) -> bool {
         || BUILT_IN_STYLE_FAMILIES
             .as_ref()
             .is_some_and(|re| re.is_match(lower))
-}
-
-pub(super) fn known_font(name: &str) -> bool {
-    KNOWN_FONTS
-        .iter()
-        .any(|font| font.eq_ignore_ascii_case(name))
-}
-
-/// `+mj-lt`, `+mn-ea`…: the major or minor font of the theme.
-fn theme_font_reference(name: &str) -> bool {
-    matches!(
-        name,
-        "+mj-lt" | "+mj-ea" | "+mj-cs" | "+mn-lt" | "+mn-ea" | "+mn-cs"
-    )
-}
-
-fn generic_font(family: Option<&str>) -> &'static str {
-    match family {
-        Some("roman") => "Times New Roman",
-        Some("swiss") => "Arial",
-        Some("modern") => "Courier New",
-        _ => "Calibri",
-    }
 }
 
 /// An Office theme name, or `neutral`. The flag tells whether it changed.
@@ -755,45 +475,6 @@ fn heading_range(value: &str) -> bool {
     }
 }
 
-/// Font name → `w:family`, from the font table. A table that cannot be read
-/// gives what was read so far: unknown fonts then get the default generic
-/// font.
-pub(super) fn font_families(xml: &[u8]) -> HashMap<String, String> {
-    let mut reader = Reader::from_reader(xml);
-    let mut buf = Vec::new();
-    let mut families = HashMap::new();
-    let mut current: Option<String> = None;
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e) | Event::Empty(e)) => match e.local_name().as_ref() {
-                "font" => current = local_attr(&e, "name"),
-                "family" => {
-                    if let (Some(font), Some(family)) = (&current, local_attr(&e, "val")) {
-                        families.insert(font.clone(), family);
-                    }
-                }
-                _ => {}
-            },
-            Ok(Event::Eof) | Err(_) => return families,
-            _ => {}
-        }
-        buf.clear();
-    }
-}
-
-/// An attribute's value by its local name, whatever its prefix.
-fn local_attr(e: &BytesStart<'_>, name: &str) -> Option<String> {
-    e.attributes().filter_map(Result::ok).find_map(|a| {
-        (AsRef::<str>::as_ref(&a.key.local_name()) == name)
-            .then(|| {
-                a.normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                    .ok()
-                    .map(|v| v.into_owned())
-            })
-            .flatten()
-    })
-}
-
 /// LibreOffice's built-in style names, decoded (`_20_` is a space) and
 /// lower-cased. They are internal names, the same in every language.
 /// Numbered families are matched by [`ODF_BUILT_IN_STYLE_FAMILIES`].
@@ -913,23 +594,107 @@ pub(super) fn odf_built_in_style(name: &str) -> bool {
             .is_some_and(|re| re.is_match(&decoded))
 }
 
-/// An .odt attribute value with no free text: a [`structural`] value, a
-/// colour (`#1a2b3c`) or a list of them separated by spaces, commas or
-/// parentheses (`0.5pt solid #000000`, `rect(0in, 0in, 0in, 0in)`).
-/// Lower-case keywords with hyphens (`from-top`) are words of the format.
+/// An .odt attribute value with no free text, as one token: a number (with
+/// a unit), a lower-case keyword with hyphens (`from-top`), a colour
+/// (`#1a2b3c`) or a few symbols. No run of 7 or more digits (a phone or an
+/// id number) passes.
 pub(super) fn odf_value(value: &str) -> bool {
-    if structural(value) || keyword(value) || color(value) {
-        return true;
+    static NUMBER: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:%|pt|px|in|cm|mm|pc|pi|em|ex|deg|rad|grad)?$")
+            .ok()
+    });
+    if long_digits(value) {
+        return false;
     }
-    let tokens: Vec<&str> = value
-        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '(' | ')'))
-        .filter(|t| !t.is_empty())
-        .collect();
-    !tokens.is_empty()
-        && tokens.len() <= 16
-        && tokens
-            .iter()
-            .all(|t| structural(t) || keyword(t) || color(t))
+    value.is_empty()
+        || keyword(value)
+        || color(value)
+        || symbols(value)
+        || NUMBER.as_ref().is_some_and(|re| re.is_match(value))
+}
+
+/// Words of the attributes that hold a list of tokens: border styles and
+/// text positions.
+const LIST_WORDS: &[&str] = &[
+    "none",
+    "hidden",
+    "solid",
+    "dotted",
+    "dashed",
+    "double",
+    "groove",
+    "ridge",
+    "inset",
+    "outset",
+    "fine-dashed",
+    "dash-dot",
+    "dash-dot-dot",
+    "double-thin",
+    "thin",
+    "medium",
+    "thick",
+    "transparent",
+    "super",
+    "sub",
+];
+
+/// A list of at most `max` tokens separated by spaces (`0.5pt solid
+/// #000000`, `super 58%`): lengths and percentages (a bare number only when
+/// it is 0), colours and the words of borders and text positions.
+pub(super) fn odf_list(value: &str, max: usize) -> bool {
+    let tokens: Vec<&str> = value.split_whitespace().collect();
+    tokens.len() <= max && tokens.iter().all(|t| list_token(t))
+}
+
+fn list_token(token: &str) -> bool {
+    let measure = token.bytes().any(|b| b.is_ascii_digit())
+        && (token.ends_with(|c: char| c.is_ascii_alphabetic() || c == '%')
+            || token
+                .trim_start_matches(['+', '-'])
+                .bytes()
+                .all(|b| b == b'0' || b == b'.'));
+    odf_value(token) && (color(token) || LIST_WORDS.contains(&token) || measure)
+}
+
+/// The type of a custom shape: a keyword, or a shape imported from Office
+/// (`ooxml-flowChartProcess`, `mso-spt100`).
+pub(super) fn shape_type(value: &str) -> bool {
+    static IMPORTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"^(?:ooxml-[A-Za-z]{1,40}[0-9]{0,2}|mso-spt[0-9]{1,3})$").ok()
+    });
+    odf_value(value) || IMPORTED.as_ref().is_some_and(|re| re.is_match(value))
+}
+
+/// The number LibreOffice gives a note on its own: digits, a roman numeral
+/// or a letter.
+pub(super) fn auto_note_number(value: &str) -> bool {
+    static ROMAN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"^(?:m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})|M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3}))$").ok()
+    });
+    let digits = (1..=4).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit());
+    let letter = value.len() == 1 && value.bytes().all(|b| b.is_ascii_alphabetic());
+    let roman = !value.is_empty() && ROMAN.as_ref().is_some_and(|re| re.is_match(value));
+    digits || letter || roman
+}
+
+/// Whether `value` holds 7 or more digits in a row.
+fn long_digits(value: &str) -> bool {
+    let mut run = 0;
+    for b in value.bytes() {
+        run = if b.is_ascii_digit() { run + 1 } else { 0 };
+        if run >= 7 {
+            return true;
+        }
+    }
+    false
+}
+
+/// One to three symbols (`.`, `-`).
+fn symbols(value: &str) -> bool {
+    (1..=3).contains(&value.chars().count())
+        && value
+            .chars()
+            .all(|c| !c.is_alphanumeric() && !c.is_whitespace() && !c.is_control())
 }
 
 /// `#rrggbb`.
@@ -1001,6 +766,9 @@ const GEOMETRY_WORDS: &[&str] = &[
 /// `Z`), formula references (`?f0`, `$1`) and the words of
 /// [`GEOMETRY_WORDS`].
 pub(super) fn geometry(value: &str) -> bool {
+    if long_digits(value) {
+        return false;
+    }
     let mut word = String::new();
     for c in value.chars().chain(std::iter::once(' ')) {
         if c.is_ascii_alphabetic() {
@@ -1047,9 +815,54 @@ pub(super) fn country_code(value: &str) -> bool {
         || (value.len() == 3 && value.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Whether the namespace prefix of an element or attribute name, or the one
+/// a declaration (`xmlns:…`) binds, is one of `known`, `xml`, or `ns` and a
+/// number as some XML libraries write them. A prefix is a name the author
+/// chose, so any other one could be any text.
+pub(super) fn prefix_kept(qname: &str, known: &[&str]) -> bool {
+    let prefix = match qname.strip_prefix("xmlns:") {
+        Some(declared) => declared,
+        None => match qname.split_once(':') {
+            Some((prefix, _)) => prefix,
+            None => return true,
+        },
+    };
+    prefix == "xml"
+        || known.contains(&prefix)
+        || prefix
+            .strip_prefix("ns")
+            .is_some_and(|n| (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefixes_are_kept_only_from_the_allow_list() {
+        let known = &["w", "w14"];
+        for kept in [
+            "w:p",
+            "w14:x",
+            "xmlns:w",
+            "xmlns",
+            "p",
+            "xml:lang",
+            "ns0:p",
+            "xmlns:ns12",
+        ] {
+            assert!(prefix_kept(kept, known), "{kept}");
+        }
+        for gone in [
+            "laura12345678Z:p",
+            "xmlns:laura",
+            "ns1234:p",
+            "ns:p",
+            "nsx:p",
+        ] {
+            assert!(!prefix_kept(gone, known), "{gone}");
+        }
+    }
 
     #[test]
     fn level_texts_keep_placeholders_and_symbols() {
@@ -1084,20 +897,14 @@ mod tests {
 
     #[test]
     fn names_are_replaced_consistently() {
-        let families = HashMap::from([("Letra Inventada".to_owned(), "modern".to_owned())]);
-        let mut names = Names::new(families);
+        let mut names = Names::default();
         assert_eq!(names.style_id("Cliente"), "NemoStyle1");
         assert_eq!(names.style_id("Heading1"), "NemoStyle2");
         assert_eq!(names.style_id("Cliente"), "NemoStyle1");
         assert_eq!(names.style_name("heading 1"), "heading 1");
         assert_eq!(names.style_name("Cliente"), "Style 1");
         assert_eq!(names.style_name("Cliente"), "Style 1");
-        assert_eq!(names.font("calibri"), "calibri");
-        assert_eq!(names.font("Letra Inventada"), "Courier New");
-        assert_eq!(names.font("Otra Letra"), "Calibri");
-        assert_eq!(names.font("+mj-lt"), "+mj-lt");
-        assert_eq!(names.font("+Laura"), "Calibri");
-        assert_eq!(names.replaced, 4);
+        assert_eq!(names.replaced, 1);
     }
 
     #[test]
@@ -1216,18 +1023,47 @@ mod tests {
     #[test]
     fn odf_values_are_numbers_keywords_colours_or_lists_of_them() {
         for value in [
-            "12pt",
-            "#1a2b3c",
-            "0.5pt solid #000000",
-            "rect(0in, 0in, 0in, 0in)",
-            "from-top",
-            "super 58%",
-            "0012ab34",
+            "12pt", "-0.5cm", "58%", "#1a2b3c", "from-top", "true", ".", "",
         ] {
             assert!(odf_value(value), "{value}");
         }
-        for value in ["Laura Ferzogui", "Quirtelo", "file:///x", "a b C"] {
+        for value in [
+            "Laura Ferzogui",
+            "laura ferzogui",
+            "Quirtelo",
+            "lauraFerzogui",
+            "file:///x",
+            "612345678",
+            "+34612345678",
+            "0012ab34",
+            "a,b",
+        ] {
             assert!(!odf_value(value), "{value}");
+        }
+        for value in [
+            "0.5pt solid #000000",
+            "0.002cm 0.035cm 0",
+            "super 58%",
+            "none",
+        ] {
+            assert!(odf_list(value, 3), "{value}");
+        }
+        for value in [
+            "laura ferzogui",
+            "612 345 678",
+            "+34 612 345 678",
+            "1pt 6123456pt",
+            "1pt 1pt 1pt 1pt",
+        ] {
+            assert!(!odf_list(value, 3), "{value}");
+        }
+        assert!(shape_type("ooxml-flowChartProcess") && shape_type("mso-spt100"));
+        assert!(!shape_type("612345678") && !shape_type("Quirtelo"));
+        for value in ["1", "12", "ii", "IV", "a", "B"] {
+            assert!(auto_note_number(value), "{value}");
+        }
+        for value in ["12Z4", "Q1", "ab", "Laura", "12345", ""] {
+            assert!(!auto_note_number(value), "{value}");
         }
     }
 
@@ -1242,7 +1078,7 @@ mod tests {
         ] {
             assert!(geometry(value), "{value}");
         }
-        for value in ["Laura", "M 0 0 Quirtelo", "x@y"] {
+        for value in ["Laura", "M 0 0 Quirtelo", "x@y", "M 0 612345678"] {
             assert!(!geometry(value), "{value}");
         }
     }

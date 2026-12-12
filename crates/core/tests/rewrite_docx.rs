@@ -561,8 +561,9 @@ fn charts_and_legacy_images_become_blank_and_lose_their_text() {
     assert!(removed.get(&Removed::OtherParts).is_some_and(|n| *n >= 2));
 }
 
-/// Values planted in the layout parts (styles, numbering, theme, fonts), as
-/// in the verifier's reproducer. None may reach the output.
+/// Values planted in the layout parts (styles, numbering, theme), as in the
+/// verifier's reproducer. None may reach the output. Font names are kept as
+/// written, so the fixture's own font is invented but holds no value.
 const LAYOUT_VALUES: &[&str] = &[
     "12345678Z",
     "laura.inventada@example.com",
@@ -571,27 +572,26 @@ const LAYOUT_VALUES: &[&str] = &[
     "Cliente",
     "Ttulo",
     "Propio",
-    "Letra",
 ];
 const A: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
 
 fn layout_styles() -> String {
     format!(
-        r#"{DECL}<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:hAnsi="Letra Laura 12345678Z"/><w:lang w:val="es-ES" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault></w:docDefaults><w:latentStyles w:defLockedState="0" w:count="376"><w:lsdException w:name="laura.inventada@example.com" w:uiPriority="9" w:qFormat="1"/></w:latentStyles><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="paragraph" w:styleId="Ttulo1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:link w:val="Ttulo1Car"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style><w:style w:type="character" w:customStyle="1" w:styleId="Ttulo1Car"><w:name w:val="Título 1 Car"/><w:link w:val="Ttulo1"/></w:style><w:style w:type="paragraph" w:customStyle="1" w:styleId="Cliente"><w:name w:val="Cliente laura.inventada@example.com"/><w:aliases w:val="Laura Inventada,12345678Z"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="character" w:customStyle="1" w:styleId="ClienteCar"><w:name w:val="Cliente 12345678Z Car"/></w:style><w:style w:type="paragraph" w:customStyle="1" w:styleId="Propio"><w:name w:val="Apartado de Laura"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr></w:style></w:styles>"#
+        r#"{DECL}<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:hAnsi="Quirtelo Serif"/><w:lang w:val="es-ES" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault></w:docDefaults><w:latentStyles w:defLockedState="0" w:count="376"><w:lsdException w:name="laura.inventada@example.com" w:uiPriority="9" w:qFormat="1"/></w:latentStyles><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="paragraph" w:styleId="Ttulo1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:link w:val="Ttulo1Car"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style><w:style w:type="character" w:customStyle="1" w:styleId="Ttulo1Car"><w:name w:val="Título 1 Car"/><w:link w:val="Ttulo1"/></w:style><w:style w:type="paragraph" w:customStyle="1" w:styleId="Cliente"><w:name w:val="Cliente laura.inventada@example.com"/><w:aliases w:val="Laura Inventada,12345678Z"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="character" w:customStyle="1" w:styleId="ClienteCar"><w:name w:val="Cliente 12345678Z Car"/></w:style><w:style w:type="paragraph" w:customStyle="1" w:styleId="Propio"><w:name w:val="Apartado de Laura"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr></w:style></w:styles>"#
     )
 }
 
 /// A document whose styles, numbering, theme and fonts hold invented data.
 fn layout_fixture() -> Vec<u8> {
-    let body = r#"<w:p><w:pPr><w:pStyle w:val="Cliente"/></w:pPr><w:r><w:t>Datos del expediente</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Ttulo1"/></w:pPr><w:r><w:t>Primer apartado</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Propio"/></w:pPr><w:r><w:t>Segundo apartado</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:rPr><w:rStyle w:val="ClienteCar"/><w:rFonts w:ascii="Letra Laura 12345678Z" w:hAnsi="Calibri"/></w:rPr><w:t>Primer punto</w:t></w:r></w:p>"#;
+    let body = r#"<w:p><w:pPr><w:pStyle w:val="Cliente"/></w:pPr><w:r><w:t>Datos del expediente</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Ttulo1"/></w:pPr><w:r><w:t>Primer apartado</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="Propio"/></w:pPr><w:r><w:t>Segundo apartado</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:rPr><w:rStyle w:val="ClienteCar"/><w:rFonts w:ascii="Quirtelo Serif" w:hAnsi="Calibri"/></w:rPr><w:t>Primer punto</w:t></w:r></w:p>"#;
     let numbering = format!(
         r#"{DECL}<w:numbering {W}><w:abstractNum w:abstractNumId="0"><w:nsid w:val="5A3B1C2D"/><w:multiLevelType w:val="hybridMultilevel"/><w:name w:val="Lista de Laura Inventada"/><w:styleLink w:val="Cliente"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="Cliente"/><w:lvlText w:val="Laura Inventada 12345678Z - %1."/><w:lvlJc w:val="left"/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/><w:lvlText w:val="o"/><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/></w:rPr></w:lvl><w:lvl w:ilvl="2"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2.%3)"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>"#
     );
     let theme = format!(
-        r#"{DECL}<a:theme {A} name="Tema de laura.inventada@example.com"><a:themeElements><a:clrScheme name="Colores 12345678Z"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1></a:clrScheme><a:fontScheme name="Fuentes de Laura"><a:majorFont><a:latin typeface="Letra Laura 12345678Z" panose="020F0302020204030204"/><a:ea typeface=""/><a:cs typeface=""/><a:font script="Jpan" typeface="游ゴシック Light"/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="Formato Laura"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst></a:fmtScheme></a:themeElements><a:custClrLst><a:custClr name="Azul de Laura Inventada"><a:srgbClr val="1F4E79"/></a:custClr></a:custClrLst></a:theme>"#
+        r#"{DECL}<a:theme {A} name="Tema de laura.inventada@example.com"><a:themeElements><a:clrScheme name="Colores 12345678Z"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1></a:clrScheme><a:fontScheme name="Fuentes de Laura"><a:majorFont><a:latin typeface="Quirtelo Serif" panose="020F0302020204030204"/><a:ea typeface=""/><a:cs typeface=""/><a:font script="Jpan" typeface="游ゴシック Light"/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="Formato Laura"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst></a:fmtScheme></a:themeElements><a:custClrLst><a:custClr name="Azul de Laura Inventada"><a:srgbClr val="1F4E79"/></a:custClr></a:custClrLst></a:theme>"#
     );
     let fonts = format!(
-        r#"{DECL}<w:fonts {W}><w:font w:name="Calibri"><w:panose1 w:val="020F0502020204030204"/><w:family w:val="swiss"/></w:font><w:font w:name="Letra Laura 12345678Z"><w:altName w:val="laura.inventada@example.com"/><w:family w:val="roman"/><w:pitch w:val="variable"/></w:font></w:fonts>"#
+        r#"{DECL}<w:fonts {W}><w:font w:name="Calibri"><w:panose1 w:val="020F0502020204030204"/><w:family w:val="swiss"/></w:font><w:font w:name="Quirtelo Serif"><w:altName w:val="Quirtelo Book"/><w:family w:val="roman"/><w:pitch w:val="variable"/></w:font></w:fonts>"#
     );
     let rels = format!(
         r#"{DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="{REL}/numbering" Target="numbering.xml"/><Relationship Id="rId3" Type="{REL}/theme" Target="theme/theme1.xml"/><Relationship Id="rId4" Type="{REL}/fontTable" Target="fontTable.xml"/></Relationships>"#
@@ -644,8 +644,8 @@ fn no_value_planted_in_the_layout_parts_reaches_the_output() {
             assert!(!data.contains(value), "{value:?} found in {name}: {data}");
         }
     }
-    // Names, aliases, list names, theme names and fonts were replaced or
-    // removed: the report says so.
+    // Names, aliases, list names and theme names were replaced or removed:
+    // the report says so.
     let removed = &report.files[0].removed;
     assert!(
         removed.get(&Removed::OtherParts).is_some_and(|n| *n >= 5),
@@ -723,31 +723,30 @@ fn styles_get_neutral_ids_and_keep_built_in_names_and_headings() {
 }
 
 #[test]
-fn fonts_outside_the_allow_list_become_the_generic_font_of_their_family() {
+fn font_names_are_kept_as_written() {
     let s = Sandbox::new();
     let (_, parts, _) = layout_rewritten(&s);
     let fonts = text(&parts["word/fontTable.xml"]);
     assert!(fonts.contains(r#"<w:font w:name="Calibri">"#), "{fonts}");
     assert!(
-        fonts.contains(r#"<w:font w:name="Times New Roman">"#),
+        fonts.contains(r#"<w:font w:name="Quirtelo Serif"><w:altName w:val="Quirtelo Book"/>"#),
         "{fonts}"
     );
-    assert!(!fonts.contains("altName"), "{fonts}");
     let document = text(&parts["word/document.xml"]);
     assert!(
-        document.contains(r#"<w:rFonts w:ascii="Times New Roman" w:hAnsi="Calibri"/>"#),
+        document.contains(r#"<w:rFonts w:ascii="Quirtelo Serif" w:hAnsi="Calibri"/>"#),
         "{document}"
     );
     let styles = text(&parts["word/styles.xml"]);
     assert!(
-        styles.contains(r#"<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsi="Times New Roman"/>"#),
+        styles.contains(r#"<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsi="Quirtelo Serif"/>"#),
         "{styles}"
     );
     let numbering = text(&parts["word/numbering.xml"]);
     assert!(numbering.contains(r#"<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>"#));
     let theme = text(&parts["word/theme/theme1.xml"]);
     for kept in [
-        r#"<a:latin typeface="Times New Roman" panose="020F0302020204030204"/>"#,
+        r#"<a:latin typeface="Quirtelo Serif" panose="020F0302020204030204"/>"#,
         r#"<a:latin typeface="Calibri"/>"#,
         r#"<a:ea typeface=""/>"#,
         r#"<a:font script="Jpan" typeface="游ゴシック Light"/>"#,
@@ -945,6 +944,100 @@ fn shared_value_placement_keeps_the_docx_output() {
     let document = text(&parts["word/document.xml"]);
     assert!(
         document.ends_with(r#"<w:body><w:p><w:r><w:t xml:space="preserve">DNI [DNI_01]</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve"> y fin.</w:t></w:r></w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:body></w:document>"#),
+        "{document}"
+    );
+}
+
+#[test]
+fn namespace_declarations_with_unknown_uris_are_removed() {
+    let s = Sandbox::new();
+    let body = r#"<w:p xmlns:x="http://schemas.openxmlformats.org/Quirtelo-12345678Z" xmlns:y="http://www.w3.org/ferzogui" xmlns:z="http://schemas.microsoft.com/office/Quirtelo"><w:r><w:t>Hola.</w:t></w:r></w:p>"#;
+    let input = s.write("a.docx", &small_docx(body, "", "word/document.xml"));
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    assert!(report.files[0].status.is_processed());
+    let parts = entries(&fs::read(s.path("out.docx")).expect("output"));
+    let document = text(&parts["word/document.xml"]);
+    for gone in [
+        "Quirtelo",
+        "12345678Z",
+        "ferzogui",
+        "xmlns:x",
+        "xmlns:y",
+        "xmlns:z",
+    ] {
+        assert!(!document.contains(gone), "{gone}: {document}");
+    }
+    assert!(document.contains("<w:t>Hola.</w:t>"), "{document}");
+}
+
+#[test]
+fn namespace_prefixes_outside_the_allow_list_are_removed() {
+    // A prefix is free text: these bind known URIs under invented names.
+    let s = Sandbox::new();
+    let body = r#"<w:p xmlns:quirtelo12345678Z="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:ferzogui="http://schemas.microsoft.com/office/word/2010/wordml" mc:Ignorable="ferzogui w14" quirtelo12345678Z:rsidR="00A1B2C3"><w:pPr><quirtelo12345678Z:jc w:val="center"/></w:pPr><w:r><w:t>Hola.</w:t></w:r></w:p>"#;
+    let input = s.write("a.docx", &small_docx(body, "", "word/document.xml"));
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    assert!(
+        report.files[0].status.is_processed(),
+        "{:?}",
+        report.files[0].status
+    );
+    let parts = entries(&fs::read(s.path("out.docx")).expect("output"));
+    for (name, data) in &parts {
+        let data = String::from_utf8_lossy(data);
+        for gone in ["12345678Z", "quirtelo", "ferzogui"] {
+            assert!(!data.contains(gone), "{gone} in {name}: {data}");
+        }
+    }
+    let document = text(&parts["word/document.xml"]);
+    assert!(
+        document.contains(
+            r#"<w:p mc:Ignorable="w14"><w:pPr></w:pPr><w:r><w:t>Hola.</w:t></w:r></w:p>"#
+        ),
+        "{document}"
+    );
+}
+
+#[test]
+fn text_under_a_prefix_outside_the_allow_list_is_not_kept() {
+    let s = Sandbox::new();
+    let body = r#"<w:p><w:r><w:t>Hola.</w:t><lauraInventada12345678Z:t xmlns:lauraInventada12345678Z="http://schemas.openxmlformats.org/wordprocessingml/2006/main">Adiós.</lauraInventada12345678Z:t></w:r></w:p>"#;
+    let input = s.write("a.docx", &small_docx(body, "", "word/document.xml"));
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    let Ok(bytes) = fs::read(s.path("out.docx")) else {
+        assert!(!report.files[0].status.is_processed());
+        return;
+    };
+    for (name, data) in entries(&bytes) {
+        let data = String::from_utf8_lossy(&data);
+        assert!(!data.contains("12345678Z"), "{name}: {data}");
+    }
+}
+
+#[test]
+fn markup_compatibility_lists_keep_only_kept_prefixes() {
+    let s = Sandbox::new();
+    let body = r#"<mc:AlternateContent><mc:Choice Requires="lauraInventada12345678Z wps"><w:p mc:MustUnderstand="quirtelo w14" mc:ProcessContent="w14:Ferzogui"><w:r><w:t>Hola.</w:t></w:r></w:p></mc:Choice><mc:Fallback><w:p><w:r><w:t>Hola.</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent>"#;
+    let input = s.write("a.docx", &small_docx(body, "", "word/document.xml"));
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    assert!(
+        report.files[0].status.is_processed(),
+        "{:?}",
+        report.files[0].status
+    );
+    let parts = entries(&fs::read(s.path("out.docx")).expect("output"));
+    let document = text(&parts["word/document.xml"]);
+    for gone in [
+        "12345678Z",
+        "lauraInventada",
+        "quirtelo",
+        "Ferzogui",
+        "ProcessContent",
+    ] {
+        assert!(!document.contains(gone), "{gone}: {document}");
+    }
+    assert!(
+        document.contains(r#"<mc:Choice Requires="wps"><w:p mc:MustUnderstand="w14">"#),
         "{document}"
     );
 }

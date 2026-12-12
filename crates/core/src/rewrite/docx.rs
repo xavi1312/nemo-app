@@ -341,14 +341,7 @@ impl<'a> Package<'a> {
         let root_rels = self.root_rels(&mut metadata)?;
         let content_types = self.read(CONTENT_TYPES)?;
 
-        let families = match self.by_lower.get("word/fonttable.xml").cloned() {
-            Some(name) => self
-                .read(&name)?
-                .map(|xml| values::font_families(&xml))
-                .unwrap_or_default(),
-            None => HashMap::new(),
-        };
-        let mut layout_names = Names::new(families);
+        let mut layout_names = Names::default();
 
         let mut files: Vec<(String, Vec<u8>)> = Vec::new();
         let mut blank_used = false;
@@ -959,7 +952,7 @@ impl Scrub<'_, '_> {
                 Event::Start(ref e) | Event::Empty(ref e) => {
                     let empty = matches!(event, Event::Empty(_));
                     let name = local(e);
-                    if ns == Ns::Unknown {
+                    if ns == Ns::Unknown || !values::prefix_kept(e.name().as_ref(), PREFIXES) {
                         skip = usize::from(!empty);
                         buf.clear();
                         continue;
@@ -1179,7 +1172,9 @@ impl Scrub<'_, '_> {
             let keep = if key == "xmlns" || key.starts_with("xmlns:") {
                 // Declarations of other namespaces are never used by what is
                 // kept, and their URI could be any text.
-                vendor_namespace(&value)
+                vendor_namespace(&value) && values::prefix_kept(&key, PREFIXES)
+            } else if !values::prefix_kept(&key, PREFIXES) {
+                false
             } else {
                 let (resolved, local) = reader.resolver().resolve_attribute(attr.key);
                 let local: &str = local.as_ref();
@@ -1188,7 +1183,22 @@ impl Scrub<'_, '_> {
                 } else {
                     Ns::Known
                 };
-                if attr_ns == Ns::Mc && local == "Ignorable" {
+                // Markup compatibility lists name prefixes, which an author
+                // chooses: only kept, declared ones stay. Lists of qualified
+                // names also carry local names, so they go.
+                let prefix_list = match (attr_ns, local) {
+                    (Ns::Mc, "Ignorable" | "MustUnderstand") => true,
+                    (Ns::Known, "Requires") => ns == Ns::Mc,
+                    _ => false,
+                };
+                let qname_list = attr_ns == Ns::Mc
+                    && matches!(
+                        local,
+                        "ProcessContent" | "PreserveElements" | "PreserveAttributes"
+                    );
+                if qname_list {
+                    false
+                } else if prefix_list {
                     let declared = ignorable_prefixes(reader, &value);
                     if declared != value {
                         changed = true;
@@ -1248,11 +1258,13 @@ impl Scrub<'_, '_> {
                 return Some(self.names.style_id(value));
             }
             (Ns::W, "name", "val") => return Some(self.names.style_name(value)),
+            // Font names are kept as written.
             (Ns::W, "rFonts", "ascii" | "hAnsi" | "eastAsia" | "cs")
             | (Ns::W, "font", "name")
-            | (Ns::M, "mathFont", "val") => return Some(self.names.font(value)),
+            | (Ns::W, "altName", "val")
+            | (Ns::M, "mathFont", "val") => return Some(value.to_owned()),
             (Ns::A, e, "typeface") if values::THEME_FONTS.contains(&e) => {
-                return Some(self.names.font(value));
+                return Some(value.to_owned());
             }
             (Ns::W, "lvlText", "val") => {
                 let kept = values::level_text(value);
@@ -1387,12 +1399,6 @@ impl Scrub<'_, '_> {
                 return Ok(Action::Drop);
             }
             (Ns::W, "latentStyles") => return Ok(Action::Drop),
-            (Ns::W, "altName") => {
-                if !attr_value(e, "w:val").is_some_and(|f| values::known_font(&f)) {
-                    self.tally.other += 1;
-                    return Ok(Action::Drop);
-                }
-            }
             (Ns::W, "sym" | "fldData" | "ffData" | "tblCaption" | "tblDescription")
             | (
                 Ns::W,
@@ -1552,23 +1558,100 @@ fn write(writer: &mut Writer<Vec<u8>>, event: Event<'_>) -> Result<(), RewriteEr
         .map_err(|_| RewriteError::Build { format: FORMAT })
 }
 
-/// Namespaces of the Office Open XML and Microsoft Office specifications.
+/// The prefixes Word and other Office Open XML writers use for the
+/// namespaces in [`VENDOR_NAMESPACES`]: elements and attributes under any
+/// other prefix are removed.
+const PREFIXES: &[&str] = &[
+    "w", "r", "m", "s", "sl", "mc", "ve", "wp", "wp14", "a", "a14", "a15", "a16", "pic", "c",
+    "c14", "c15", "c16", "c16r2", "c16r3", "cx", "cx1", "cx2", "cx3", "cx4", "cx5", "cx6", "cx7",
+    "cx8", "dgm", "dsp", "lc", "v", "o", "w10", "wne", "wx", "wo", "w14", "w15", "w16", "w16se",
+    "w16cid", "w16cex", "w16sdtdh", "w16du", "w16sdtfl", "wps", "wpg", "wpc", "wpi", "aink",
+    "am3d", "adec", "ahyp", "asvg", "thm15", "oel", "xsi", "xsd",
+];
+
+/// Namespaces of the Office Open XML and Microsoft Office specifications:
+/// exactly these URIs, since one that only looks like them could be any
+/// text.
 fn vendor_namespace(uri: &str) -> bool {
-    [
-        "http://schemas.openxmlformats.org/",
-        "http://schemas.microsoft.com/office/",
-        "http://purl.oclc.org/ooxml/",
-        "urn:schemas-microsoft-com:",
-        "http://www.w3.org/",
-    ]
-    .iter()
-    .any(|prefix| uri.starts_with(prefix))
+    VENDOR_NAMESPACES.contains(&uri)
 }
 
-/// The prefixes of an `mc:Ignorable` list whose declaration is kept.
+const VENDOR_NAMESPACES: &[&str] = &[
+    "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    "http://schemas.openxmlformats.org/officeDocument/2006/math",
+    "http://schemas.openxmlformats.org/officeDocument/2006/sharedTypes",
+    "http://schemas.openxmlformats.org/markup-compatibility/2006",
+    "http://schemas.openxmlformats.org/schemaLibrary/2006/main",
+    "http://schemas.openxmlformats.org/drawingml/2006/main",
+    "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+    "http://schemas.openxmlformats.org/drawingml/2006/picture",
+    "http://schemas.openxmlformats.org/drawingml/2006/chart",
+    "http://schemas.openxmlformats.org/drawingml/2006/diagram",
+    "http://schemas.openxmlformats.org/drawingml/2006/lockedCanvas",
+    "http://schemas.openxmlformats.org/drawingml/2006/compatibility",
+    "http://purl.oclc.org/ooxml/wordprocessingml/main",
+    "http://purl.oclc.org/ooxml/officeDocument/relationships",
+    "http://purl.oclc.org/ooxml/officeDocument/math",
+    "http://purl.oclc.org/ooxml/drawingml/main",
+    "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing",
+    "http://purl.oclc.org/ooxml/drawingml/picture",
+    "http://purl.oclc.org/ooxml/drawingml/chart",
+    "urn:schemas-microsoft-com:vml",
+    "urn:schemas-microsoft-com:office:office",
+    "urn:schemas-microsoft-com:office:word",
+    "http://schemas.microsoft.com/office/word",
+    "http://schemas.microsoft.com/office/word/2006/wordml",
+    "http://schemas.microsoft.com/office/word/2010/wordml",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas",
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingInk",
+    "http://schemas.microsoft.com/office/word/2012/wordml",
+    "http://schemas.microsoft.com/office/word/2015/wordml/symex",
+    "http://schemas.microsoft.com/office/word/2016/wordml/cid",
+    "http://schemas.microsoft.com/office/word/2018/wordml",
+    "http://schemas.microsoft.com/office/word/2018/wordml/cex",
+    "http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash",
+    "http://schemas.microsoft.com/office/word/2023/wordml/word16du",
+    "http://schemas.microsoft.com/office/word/2024/wordml/sdtformatlock",
+    "http://schemas.microsoft.com/office/drawing/2010/main",
+    "http://schemas.microsoft.com/office/drawing/2012/main",
+    "http://schemas.microsoft.com/office/drawing/2014/main",
+    "http://schemas.microsoft.com/office/drawing/2014/chartex",
+    "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex",
+    "http://schemas.microsoft.com/office/drawing/2015/10/21/chartex",
+    "http://schemas.microsoft.com/office/drawing/2016/5/9/chartex",
+    "http://schemas.microsoft.com/office/drawing/2016/5/10/chartex",
+    "http://schemas.microsoft.com/office/drawing/2016/5/11/chartex",
+    "http://schemas.microsoft.com/office/drawing/2016/5/12/chartex",
+    "http://schemas.microsoft.com/office/drawing/2016/5/13/chartex",
+    "http://schemas.microsoft.com/office/drawing/2016/5/14/chartex",
+    "http://schemas.microsoft.com/office/drawing/2016/ink",
+    "http://schemas.microsoft.com/office/drawing/2016/SVG/main",
+    "http://schemas.microsoft.com/office/drawing/2017/model3d",
+    "http://schemas.microsoft.com/office/drawing/2017/decorative",
+    "http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor",
+    "http://schemas.microsoft.com/office/drawing/2008/diagram",
+    "http://schemas.microsoft.com/office/drawing/2010/chart",
+    "http://schemas.microsoft.com/office/drawing/2012/chart",
+    "http://schemas.microsoft.com/office/drawing/2014/chart",
+    "http://schemas.microsoft.com/office/thememl/2012/main",
+    "http://schemas.microsoft.com/office/2019/extlst",
+    "http://www.w3.org/XML/1998/namespace",
+    "http://www.w3.org/2001/XMLSchema-instance",
+    "http://www.w3.org/2001/XMLSchema",
+];
+
+/// The prefixes of a markup compatibility list (`mc:Ignorable`, `Requires`,
+/// `mc:MustUnderstand`) that are kept and declared.
 fn ignorable_prefixes<R>(reader: &NsReader<R>, list: &str) -> String {
     list.split_whitespace()
         .filter(|prefix| {
+            if !values::prefix_kept(&format!("xmlns:{prefix}"), PREFIXES) {
+                return false;
+            }
             let probe = format!("{prefix}:x");
             match reader.resolver().resolve_attribute(QName(&probe)).0 {
                 ResolveResult::Bound(Namespace(uri)) => vendor_namespace(uri),

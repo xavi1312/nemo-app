@@ -114,8 +114,13 @@ pub(crate) enum Ns {
     Xml,
     Dc,
     Meta,
+    /// XHTML, which OpenDocument uses for RDFa metadata.
+    Xhtml,
+    Chart,
+    /// LibreOffice extensions.
+    Loext,
     /// Other namespaces of OpenDocument, LibreOffice, OpenOffice and the W3C
-    /// that documents use (charts, extensions, events…).
+    /// that documents use (3D, extensions, events…).
     Known,
     Other,
 }
@@ -146,18 +151,40 @@ pub(crate) fn ns_of_uri(uri: &str) -> Ns {
         "http://www.w3.org/XML/1998/namespace" => Ns::Xml,
         "http://purl.org/dc/elements/1.1/" => Ns::Dc,
         "urn:oasis:names:tc:opendocument:xmlns:meta:1.0" => Ns::Meta,
-        uri if KNOWN_NAMESPACE_PREFIXES.iter().any(|p| uri.starts_with(p)) => Ns::Known,
+        "http://www.w3.org/1999/xhtml" => Ns::Xhtml,
+        "urn:oasis:names:tc:opendocument:xmlns:chart:1.0" => Ns::Chart,
+        "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" => Ns::Loext,
+        uri if KNOWN_NAMESPACES.contains(&uri) => Ns::Known,
         _ => Ns::Other,
     }
 }
 
-/// Namespace URIs (by prefix) of the other namespaces in [`Ns::Known`].
-const KNOWN_NAMESPACE_PREFIXES: &[&str] = &[
-    "urn:oasis:names:tc:opendocument:xmlns:",
-    "urn:org:documentfoundation:names:experimental:",
-    "urn:openoffice:names:experimental:",
-    "http://openoffice.org/",
-    "http://www.w3.org/",
+/// The URIs of the other namespaces in [`Ns::Known`]: exactly these, since a
+/// URI that only looks like one could be any text.
+const KNOWN_NAMESPACES: &[&str] = &[
+    "urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:config:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:animation:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:database:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:of:1.2",
+    "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0",
+    "urn:openoffice:names:experimental:ooo-ms-interop:xmlns:field:1.0",
+    "urn:openoffice:names:experimental:ooxml-odf-interop:xmlns:form:1.0",
+    "http://openoffice.org/2004/office",
+    "http://openoffice.org/2004/writer",
+    "http://openoffice.org/2004/calc",
+    "http://openoffice.org/2009/office",
+    "http://openoffice.org/2009/table",
+    "http://openoffice.org/2010/draw",
+    "http://openoffice.org/2005/report",
+    "http://www.w3.org/TR/css3-text/",
+    "http://www.w3.org/2003/g/data-view#",
+    "http://www.w3.org/2001/XMLSchema-instance",
+    "http://www.w3.org/2001/XMLSchema",
+    "http://www.w3.org/2002/xforms",
+    "http://www.w3.org/2001/xml-events",
 ];
 
 /// Elements skipped with all their content by every reader of a text part:

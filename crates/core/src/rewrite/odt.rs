@@ -32,7 +32,7 @@
 //!      other attribute value must be a number, a keyword, a colour or
 //!      drawing geometry, or it is removed.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Cursor, Write};
 
 use quick_xml::events::{BytesDecl, BytesStart, BytesText, Event};
@@ -53,6 +53,52 @@ const MIMETYPE: &str = "application/vnd.oasis.opendocument.text";
 /// The blank image every picture points to: a 1×1 white PNG.
 const BLANK_PART: &str = "Pictures/nemo-blank.png";
 const XLINK: &str = "http://www.w3.org/1999/xlink";
+/// The prefixes OpenDocument, LibreOffice and OpenOffice write for their
+/// namespaces: elements and attributes under any other prefix are removed.
+const PREFIXES: &[&str] = &[
+    "office",
+    "style",
+    "text",
+    "table",
+    "draw",
+    "fo",
+    "xlink",
+    "dc",
+    "meta",
+    "number",
+    "svg",
+    "chart",
+    "dr3d",
+    "math",
+    "form",
+    "script",
+    "config",
+    "presentation",
+    "anim",
+    "smil",
+    "db",
+    "manifest",
+    "ooo",
+    "ooow",
+    "oooc",
+    "dom",
+    "xforms",
+    "xsd",
+    "xsi",
+    "rpt",
+    "of",
+    "xhtml",
+    "grddl",
+    "officeooo",
+    "tableooo",
+    "drawooo",
+    "calcext",
+    "loext",
+    "field",
+    "formx",
+    "css3t",
+];
+
 const MANIFEST_NS: &str = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
 /// Entries that hold document metadata.
 const METADATA_ENTRIES: &[&str] = &["meta.xml", "manifest.rdf"];
@@ -200,16 +246,6 @@ const FREE_TEXT: &[&str] = &[
     "alias",
 ];
 
-/// Attributes of extension namespaces (LibreOffice content controls…) that
-/// hold free text, besides those of [`FREE_TEXT`].
-const KNOWN_FREE_TEXT: &[&str] = &[
-    "tag",
-    "display-text",
-    "current-date",
-    "date-format",
-    "placeholder-doc-part",
-];
-
 /// Drawing attributes whose value is geometry (paths, points, formulas).
 const GEOMETRY: &[&str] = &[
     "d",
@@ -222,6 +258,160 @@ const GEOMETRY: &[&str] = &[
     "glue-points",
     "text-areas",
     "clip",
+];
+
+/// Attributes whose value is a list of tokens (`0.5pt solid #000000`,
+/// `super 58%`), with their most tokens. Any other attribute holds one
+/// token.
+const LISTS: &[(&str, usize)] = &[
+    ("border", 3),
+    ("border-top", 3),
+    ("border-bottom", 3),
+    ("border-left", 3),
+    ("border-right", 3),
+    ("border-line-width", 3),
+    ("border-line-width-top", 3),
+    ("border-line-width-bottom", 3),
+    ("border-line-width-left", 3),
+    ("border-line-width-right", 3),
+    ("shadow", 4),
+    ("text-shadow", 4),
+    ("text-position", 2),
+];
+
+/// The classes of the paragraph styles that LibreOffice creates.
+const STYLE_CLASSES: &[&str] = &["text", "chapter", "list", "index", "extra", "html"];
+
+/// Values of `style:writing-mode`.
+const WRITING_MODES: &[&str] = &[
+    "lr-tb", "rl-tb", "tb-rl", "tb-lr", "lr", "rl", "tb", "bt-lr", "page",
+];
+
+/// Values of `fo:hyphenation-keep`.
+const HYPHENATION_KEEP: &[&str] = &["auto", "page", "column", "spread", "always"];
+
+/// The layers of drawings that LibreOffice creates.
+const BUILT_IN_LAYERS: &[&str] = &[
+    "layout",
+    "background",
+    "backgroundobjects",
+    "controls",
+    "measurelines",
+];
+
+/// The kinds of chart.
+const CHART_CLASSES: &[&str] = &[
+    "chart:line",
+    "chart:area",
+    "chart:circle",
+    "chart:ring",
+    "chart:scatter",
+    "chart:radar",
+    "chart:filled-radar",
+    "chart:bar",
+    "chart:stock",
+    "chart:bubble",
+    "chart:surface",
+    "chart:gantt",
+];
+
+/// Attributes of the text namespace that are kept (when their value passes),
+/// besides names, ids, styles and labels, which are checked on their own.
+/// Any other attribute of the namespace is removed.
+const TEXT_ATTRIBUTES: &[&str] = &[
+    "anchor-type",
+    "anchor-page-number",
+    "outline-level",
+    "is-list-header",
+    "restart-numbering",
+    "start-value",
+    "level",
+    "display",
+    "display-levels",
+    "protected",
+    "continue-numbering",
+    "consecutive-numbering",
+    "note-class",
+    "start-numbering-at",
+    "footnotes-position",
+    "number-position",
+    "number-lines",
+    "count-empty-lines",
+    "count-in-text-boxes",
+    "increment",
+    "offset",
+    "restart-on-page",
+    "c",
+    "tab-ref",
+    "select-page",
+    "page-adjust",
+    "fixed",
+    "display-outline-level",
+    "separation-character",
+    "reference-format",
+    "index-scope",
+    "relative-tab-stop-position",
+    "use-index-marks",
+    "use-index-source-styles",
+    "use-outline-level",
+    "copy-outline-levels",
+    "use-caption",
+    "caption-sequence-format",
+    "use-objects",
+    "use-graphics",
+    "use-tables",
+    "use-floating-frames",
+    "use-draw-objects",
+    "use-chart-objects",
+    "use-math-objects",
+    "use-spreadsheet-objects",
+    "use-other-objects",
+    "bullet-relative-size",
+    "min-label-width",
+    "min-label-distance",
+    "space-before",
+    "list-level-position-and-space-mode",
+    "label-followed-by",
+    "list-tab-stop-position",
+    "main-entry",
+    "combine-entries",
+    "combine-entries-with-dash",
+    "combine-entries-with-pp",
+    "alphabetical-separators",
+    "capitalize-entries",
+    "ignore-case",
+    "use-keys-as-entries",
+    "sort-ascending",
+    "sort-by-position",
+    "sort-algorithm",
+    "key",
+    "numbered-entries",
+    "bibliography-type",
+    "bibliography-data-field",
+    "dont-balance-text-columns",
+    "global",
+    "use-soft-page-breaks",
+];
+
+/// LibreOffice extension attributes that are kept (when their value
+/// passes). Any other one is removed.
+const LOEXT_ATTRIBUTES: &[&str] = &[
+    "contextual-spacing",
+    "char-shading-value",
+    "opacity",
+    "margin-gutter",
+    "hyphenation-no-caps",
+    "hyphenation-no-last-word",
+    "hyphenation-word-char-count",
+    "hyphenation-zone",
+    "showing-place-holder",
+    "checkbox",
+    "checked",
+    "picture",
+    "date",
+    "plain-text",
+    "combobox",
+    "dropdown",
 ];
 
 /// Elements whose image link points to the blank image.
@@ -284,11 +474,7 @@ fn rewrite_package(
             xmls.push((part.clone(), xml));
         }
     }
-    let mut families = HashMap::new();
-    for (_, xml) in &xmls {
-        families.extend(font_families(xml));
-    }
-    let mut layout_names = Names::new(families);
+    let mut layout_names = Names::default();
     let mut tally = Tally::default();
     let mut blank = false;
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
@@ -302,9 +488,12 @@ fn rewrite_package(
             tally: &mut tally,
             names: &mut layout_names,
             blank_used: false,
-            font_faces: HashSet::new(),
             frames: Vec::new(),
             citation_label: false,
+            notes: HashMap::new(),
+            note_number: 0,
+            value_open: false,
+            spacers: Vec::new(),
         };
         let out = scrub.run(xml)?;
         blank |= scrub.blank_used;
@@ -376,34 +565,6 @@ fn manifest_version(xml: &[u8]) -> Option<String> {
                 return plain.then_some(version);
             }
             Event::Eof => return None,
-            _ => {}
-        }
-        buf.clear();
-    }
-}
-
-/// Font name → its generic family (`roman`, `swiss`…), from the font face
-/// declarations of a part.
-fn font_families(xml: &[u8]) -> HashMap<String, String> {
-    let mut reader = NsReader::from_reader(xml);
-    let mut buf = Vec::new();
-    let mut families = HashMap::new();
-    loop {
-        let Ok((resolved, event)) = reader.read_resolved_event_into(&mut buf) else {
-            return families;
-        };
-        match event {
-            Event::Start(ref e) | Event::Empty(ref e)
-                if ns_of(&resolved) == Ns::Style && local(e) == "font-face" =>
-            {
-                if let (Some(name), Some(family)) = (
-                    attr(&reader, e, Ns::Style, "name"),
-                    attr(&reader, e, Ns::Style, "font-family-generic"),
-                ) {
-                    families.insert(name, family);
-                }
-            }
-            Event::Eof => return families,
             _ => {}
         }
         buf.clear();
@@ -487,13 +648,19 @@ struct Scrub<'s, 't> {
     tally: &'t mut Tally,
     names: &'t mut Names,
     blank_used: bool,
-    /// Font faces written in this part, by their new name: two unknown fonts
-    /// can become the same generic font, which is declared once.
-    font_faces: HashSet<String>,
     /// Open frames: whether a graphic of the frame was already blanked.
     frames: Vec<bool>,
     /// Whether the open note citation has a label of its own.
     citation_label: bool,
+    /// Notes read so far, by class (footnotes, endnotes).
+    notes: HashMap<String, usize>,
+    /// The position of the open note among the notes of its class.
+    note_number: usize,
+    /// Whether the last text node written ends inside a replaced value.
+    value_open: bool,
+    /// Where spaces, tabs and line breaks written as elements since that
+    /// node are in the output: they go if the value goes on after them.
+    spacers: Vec<std::ops::Range<usize>>,
 }
 
 impl Scrub<'_, '_> {
@@ -549,7 +716,14 @@ impl Scrub<'_, '_> {
                     match self.action(&reader, ns, &name, e, empty)? {
                         Action::Keep(start) => {
                             if empty {
+                                let at = writer.get_ref().len();
                                 write(&mut writer, Event::Empty(start))?;
+                                if self.value_open
+                                    && ns == Ns::Text
+                                    && matches!(name.as_str(), "s" | "tab" | "line-break")
+                                {
+                                    self.spacers.push(at..writer.get_ref().len());
+                                }
                             } else {
                                 write(&mut writer, Event::Start(start))?;
                                 if (ns, name.as_str()) == (Ns::Draw, "frame") {
@@ -645,6 +819,20 @@ impl Scrub<'_, '_> {
     /// format (`/` in a date) and the automatic number of a note.
     fn write_text(&mut self, writer: &mut Writer<Vec<u8>>, t: TextBuf) -> Result<(), RewriteError> {
         let node = self.nodes.get(&(self.part, t.node));
+        // A value that goes on in this node takes the spaces written as
+        // elements before it.
+        let continues = node
+            .and_then(|n| n.edits.first())
+            .is_some_and(|e| e.range.start == 0 && e.token.is_none());
+        if continues {
+            for spacer in self.spacers.drain(..).rev() {
+                writer.get_mut().drain(spacer);
+            }
+        }
+        self.spacers.clear();
+        self.value_open = node
+            .and_then(|n| n.edits.last())
+            .is_some_and(|e| e.range.end >= t.text.len());
         let (mut new_text, unanalyzed) = rebuild(&t.text, node)?;
         let parent = t.parent.as_ref().map(|(ns, l)| (*ns, l.as_str()));
         match parent {
@@ -654,13 +842,15 @@ impl Scrub<'_, '_> {
                     self.tally.other += 1;
                 }
             }
-            Some((Ns::Text, "note-citation"))
-                if node.is_none()
-                    && !self.citation_label
-                    && t.text.len() <= 4
-                    && t.text.bytes().all(|b| b.is_ascii_alphanumeric()) =>
-            {
-                new_text = t.text;
+            Some((Ns::Text, "note-citation")) if node.is_none() => {
+                // The number LibreOffice gave the note stays; any other
+                // mark becomes the note's position.
+                new_text = if !self.citation_label && values::auto_note_number(&t.text) {
+                    t.text
+                } else {
+                    self.tally.other += 1;
+                    self.note_number.to_string()
+                };
             }
             _ => {
                 if unanalyzed {
@@ -679,9 +869,27 @@ impl Scrub<'_, '_> {
         e: &BytesStart<'_>,
         empty: bool,
     ) -> Result<Action, RewriteError> {
+        if !values::prefix_kept(e.name().as_ref(), PREFIXES) {
+            return Ok(Action::Drop);
+        }
         let unwrap = if empty { Action::Drop } else { Action::Unwrap };
         match (ns, name) {
-            (Ns::Other | Ns::Dc | Ns::Meta | Ns::Manifest, _) => return Ok(Action::Drop),
+            (Ns::Other | Ns::Dc | Ns::Meta | Ns::Manifest | Ns::Xhtml, _) => {
+                return Ok(Action::Drop);
+            }
+            (Ns::Draw, "layer") => {
+                let built_in = attr(reader, e, Ns::Draw, "name")
+                    .is_some_and(|n| BUILT_IN_LAYERS.contains(&n.as_str()));
+                if !built_in {
+                    return Ok(Action::Drop);
+                }
+            }
+            (Ns::Text, "note") => {
+                let class = attr(reader, e, Ns::Text, "note-class").unwrap_or_default();
+                let count = self.notes.entry(class).or_default();
+                *count += 1;
+                self.note_number = *count;
+            }
             (Ns::Form | Ns::Script | Ns::Math, _)
             | (Ns::Draw, "control")
             | (
@@ -771,14 +979,13 @@ impl Scrub<'_, '_> {
         }
         let Some(start) = self.attributes(reader, ns, name, e)? else {
             self.tally.other += 1;
-            return Ok(Action::Drop);
+            // A section shown on a condition keeps its text without it.
+            return Ok(if (ns, name) == (Ns::Text, "section") {
+                unwrap
+            } else {
+                Action::Drop
+            });
         };
-        if (ns, name) == (Ns::Style, "font-face") {
-            let face = attr(reader, &start, Ns::Style, "name").unwrap_or_default();
-            if !self.font_faces.insert(face) {
-                return Ok(Action::Drop);
-            }
-        }
         Ok(Action::Keep(start))
     }
 
@@ -829,10 +1036,10 @@ impl Scrub<'_, '_> {
             let (new, required) = if key == "xmlns" || key.starts_with("xmlns:") {
                 // A namespace Nemo does not know could be any text, and
                 // nothing kept uses it.
-                (
-                    (ns_of_uri(&value) != Ns::Other).then(|| value.clone()),
-                    false,
-                )
+                let kept = ns_of_uri(&value) != Ns::Other && values::prefix_kept(&key, PREFIXES);
+                (kept.then(|| value.clone()), false)
+            } else if !values::prefix_kept(&key, PREFIXES) {
+                (None, false)
             } else {
                 let (resolved, local) = reader.resolver().resolve_attribute(attr.key);
                 let local: &str = local.as_ref();
@@ -877,20 +1084,29 @@ impl Scrub<'_, '_> {
         let keep_if = |ok: bool| ok.then(|| value.to_owned());
         match (attr_ns, attr) {
             (
-                Ns::Other | Ns::Dc | Ns::Meta | Ns::Form | Ns::Script | Ns::Manifest | Ns::Math,
+                Ns::Other
+                | Ns::Dc
+                | Ns::Meta
+                | Ns::Form
+                | Ns::Script
+                | Ns::Manifest
+                | Ns::Math
+                | Ns::Xhtml,
                 _,
             ) => None,
-            // Names of styles and fonts, and references to them.
+            // Font names are kept as written; names of styles and
+            // references to them are replaced.
             (Ns::Style, "name") if (ns, element) == (Ns::Style, "font-face") => {
-                Some(self.names.font(value))
+                Some(value.to_owned())
             }
             (Ns::Style, "name") => Some(self.names.odf_style(value)),
             (Ns::Draw, "name") if ns == Ns::Draw && DRAW_STYLES.contains(&element) => {
                 Some(self.names.odf_style(value))
             }
             (Ns::Draw, "name") if (ns, element) == (Ns::Draw, "layer") => {
-                keep_if(values::structural(value))
+                keep_if(BUILT_IN_LAYERS.contains(&value))
             }
+            (Ns::Draw, "layer") => keep_if(BUILT_IN_LAYERS.contains(&value)),
             // Names given to frames and shapes, and links between frames.
             (Ns::Draw, "name" | "chain-next-name") => None,
             (Ns::Style | Ns::Draw, "display-name") => {
@@ -910,13 +1126,9 @@ impl Scrub<'_, '_> {
                     .collect::<Vec<_>>()
                     .join(" "),
             ),
-            (Ns::Style, "font-name" | "font-name-asian" | "font-name-complex") => {
-                Some(self.names.font(value))
-            }
-            (Ns::Svg | Ns::Fo, "font-family")
-            | (Ns::Style, "font-family-asian" | "font-family-complex") => {
-                Some(self.font_list(value))
-            }
+            (Ns::Style, "font-name" | "font-name-asian" | "font-name-complex")
+            | (Ns::Svg | Ns::Fo, "font-family")
+            | (Ns::Style, "font-family-asian" | "font-family-complex") => Some(value.to_owned()),
             // Names that were checked when the element was kept.
             (Ns::Text, "name")
                 if ns == Ns::Text
@@ -961,6 +1173,7 @@ impl Scrub<'_, '_> {
                 Ns::Style,
                 "rfc-language-tag" | "rfc-language-tag-asian" | "rfc-language-tag-complex",
             ) => self.checked(value, values::language_tag(value)),
+            (Ns::Xml, _) => None,
             // List labels keep their placeholders and symbols.
             (Ns::Text, "bullet-char") => {
                 let kept = values::level_text(value);
@@ -975,7 +1188,7 @@ impl Scrub<'_, '_> {
                 Some(kept)
             }
             (Ns::Style, "num-prefix" | "num-suffix" | "leader-text")
-            | (Ns::Known, "num-list-format") => {
+            | (Ns::Loext, "num-list-format") => {
                 let kept = values::level_text(value);
                 if kept != value {
                     self.tally.other += 1;
@@ -994,11 +1207,23 @@ impl Scrub<'_, '_> {
                 }
             }
             (Ns::Office | Ns::Text | Ns::Table | Ns::Xlink, a) if FREE_TEXT.contains(&a) => None,
-            (Ns::Known, a) if FREE_TEXT.contains(&a) || KNOWN_FREE_TEXT.contains(&a) => None,
+            (Ns::Text, a) if !TEXT_ATTRIBUTES.contains(&a) => None,
+            (Ns::Loext, a) if LOEXT_ATTRIBUTES.contains(&a) => keep_if(values::odf_value(value)),
+            (Ns::Loext | Ns::Known, _) => None,
+            (Ns::Chart, "class") => keep_if(CHART_CLASSES.contains(&value)),
+            // Free text written by someone.
+            (Ns::Style, "font-adornments") | (Ns::Table, "content-validation-name") => None,
+            (Ns::Style, "class") => keep_if(STYLE_CLASSES.contains(&value)),
+            (Ns::Style, "writing-mode") => keep_if(WRITING_MODES.contains(&value)),
+            (Ns::Fo, "hyphenation-keep") => keep_if(HYPHENATION_KEEP.contains(&value)),
+            (Ns::Draw, "type") => keep_if(values::shape_type(value)),
             (Ns::Svg | Ns::Draw | Ns::Fo, a)
                 if GEOMETRY.contains(&a) || a.starts_with("handle-") =>
             {
                 keep_if(values::geometry(value) || values::odf_value(value))
+            }
+            (_, a) if let Some((_, max)) = LISTS.iter().find(|(name, _)| *name == a) => {
+                keep_if(values::odf_list(value, *max))
             }
             _ => keep_if(values::odf_value(value)),
         }
@@ -1013,24 +1238,6 @@ impl Scrub<'_, '_> {
             self.tally.other += 1;
         }
         None
-    }
-
-    /// A list of font families (`'Liberation Serif', serif`), each passed
-    /// through the font allow-list.
-    fn font_list(&mut self, value: &str) -> String {
-        value
-            .split(',')
-            .map(|font| {
-                let font = font.trim().trim_matches(|c| c == '\'' || c == '"');
-                let kept = self.names.font(font);
-                if kept.contains(char::is_whitespace) {
-                    format!("'{kept}'")
-                } else {
-                    kept
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
     }
 }
 
