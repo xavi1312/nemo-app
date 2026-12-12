@@ -204,6 +204,7 @@ msgid "Downloading and checking · {} MB"
 msgstr "Descargando y comprobando · {} MB"
 
 #: models.slint
+#: update.slint
 msgid "Installing…"
 msgstr "Instalando…"
 
@@ -1318,15 +1319,6 @@ msgstr "Descargando"
 msgid "{} of {} MB"
 msgstr "{} de {} MB"
 
-#: models.slint
-#: update.slint
-msgid "Download"
-msgstr "Descargar"
-
-#: update.slint
-msgid "Install the new version"
-msgstr "Instalar la versión nueva"
-
 #: update.slint
 msgid "Nemo {} is ready"
 msgstr "Nemo {} está lista"
@@ -1414,3 +1406,15 @@ msgstr "Nemo no ha podido buscar actualizaciones. Revisa tu conexión y vuelve a
 #: update.slint
 msgid "Nemo can only update itself when it is installed as Nemo.app on macOS. Download the new version from the Nemo releases on GitHub."
 msgstr "Nemo solo puede actualizarse a sí mismo cuando está instalado como Nemo.app en macOS. Descarga la versión nueva desde las publicaciones de Nemo en GitHub."
+
+#: state.slint
+msgid "There isn't enough free space to update Nemo. Free up some space and try again."
+msgstr "No hay suficiente espacio libre para actualizar Nemo. Libera espacio e inténtalo de nuevo."
+
+#: state.slint
+msgid "Nemo couldn't install the update. Your current version is unchanged; try again later."
+msgstr "Nemo no ha podido instalar la actualización. Tu versión actual no ha cambiado; inténtalo más tarde."
+
+#: state.slint
+msgid "Nemo couldn't finish the update and Nemo.app is no longer in its folder. Download the .dmg and drag Nemo to Applications."
+msgstr "Nemo no ha podido terminar la actualización y Nemo.app ya no está en su carpeta. Descarga el .dmg y arrastra Nemo a Aplicaciones."

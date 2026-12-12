@@ -276,7 +276,8 @@ export global AppState {
     in property <int> update-downloaded-mb;
     in property <int> update-total-mb;
     // 1 download failed, 2 damaged or not from Nemo, 3 no permission to
-    // replace the app.
+    // replace the app, 4 disk full, 5 any other failure (nothing installed),
+    // 6 the swap failed and the app is no longer in its folder.
     in property <int> update-error-kind;
     // Restart now could not open the new copy.
     in property <bool> update-restart-failed;
@@ -293,6 +294,9 @@ export global AppState {
     public pure function update-error-text() -> string {
         update-error-kind == 1 ? @tr("Nemo couldn't download the update. Check your connection and try again.")
         : update-error-kind == 3 ? @tr("Nemo can't replace itself in this folder. Download the .dmg and drag Nemo to Applications.")
+        : update-error-kind == 4 ? @tr("There isn't enough free space to update Nemo. Free up some space and try again.")
+        : update-error-kind == 5 ? @tr("Nemo couldn't install the update. Your current version is unchanged; try again later.")
+        : update-error-kind == 6 ? @tr("Nemo couldn't finish the update and Nemo.app is no longer in its folder. Download the .dmg and drag Nemo to Applications.")
         : @tr("The download is damaged or isn't from Nemo. Nothing was installed.")
     }
     callback update-download();

@@ -12,11 +12,14 @@
 //! writable (nothing is downloaded otherwise), download the signature and the
 //! package into a hidden folder next to the app, verify the signature, extract
 //! with limits, swap by rename. The hidden folder is always removed, and the
-//! installed app stays untouched on any error before the swap.
+//! installed app stays untouched on any error before the swap. A folder left
+//! by a Nemo that quit or crashed mid-update is removed later by
+//! [`clean_stale_staging`].
 
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read};
 use std::path::{Component, Path, PathBuf};
+use std::time::SystemTime;
 
 use crate::package::{LimitedWriter, SignatureError, verify_signature_reader};
 
@@ -58,7 +61,14 @@ pub enum UpdateErrorKind {
     NotWritable,
     /// The user cancelled the download.
     Cancelled,
-    /// Anything else (disk errors, a build without the release key).
+    /// The disk is full. Nothing was installed.
+    NoSpace,
+    /// The swap failed and the old app could not be put back: `Nemo.app` is
+    /// no longer in its folder (the old copy waits in the hidden update
+    /// folder).
+    RollbackFailed,
+    /// Anything else (other disk errors, a build without the release key).
+    /// Nothing was installed.
     Other,
 }
 
@@ -110,7 +120,8 @@ impl UpdateError {
                 UpdateErrorKind::Other
             }
             UpdateError::Signature(_) => UpdateErrorKind::Damaged,
-            UpdateError::NoKey | UpdateError::RollbackFailed => UpdateErrorKind::Other,
+            UpdateError::NoKey => UpdateErrorKind::Other,
+            UpdateError::RollbackFailed => UpdateErrorKind::RollbackFailed,
             UpdateError::NotWritable => UpdateErrorKind::NotWritable,
             UpdateError::Cancelled => UpdateErrorKind::Cancelled,
             UpdateError::Io { source, .. } => io_kind(source.kind()),
@@ -122,6 +133,9 @@ fn io_kind(kind: std::io::ErrorKind) -> UpdateErrorKind {
     match kind {
         std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem => {
             UpdateErrorKind::NotWritable
+        }
+        std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded => {
+            UpdateErrorKind::NoSpace
         }
         _ => UpdateErrorKind::Other,
     }
@@ -471,11 +485,83 @@ pub fn swap_bundle(new_app: &Path, target: &Path, staging: &Path) -> Result<(), 
 
 // ----------------------------------------------------------------- install
 
+/// Start of the name of the hidden folders where updates are prepared; the
+/// id of the process that made it follows.
+const STAGING_PREFIX: &str = ".nemo-update-";
+/// A leftover update folder in which nothing changed for this long belongs to
+/// a Nemo that quit or crashed during an update (a download running in another
+/// Nemo keeps writing to its own).
+const STALE_STAGING_SECS: u64 = 60 * 60;
+
 /// Name of the hidden folder next to the app where an update is prepared.
 #[cfg(feature = "updater")]
 fn staging_dir(bundle: &Path) -> Result<PathBuf, UpdateError> {
     let parent = bundle.parent().ok_or(UpdateError::NotWritable)?;
-    Ok(parent.join(format!(".nemo-update-{}", std::process::id())))
+    Ok(parent.join(format!("{STAGING_PREFIX}{}", std::process::id())))
+}
+
+/// Removes the hidden update folders an earlier Nemo left next to `bundle`
+/// when it quit or crashed in the middle of an update, so they never pile up.
+/// Only folders named like ours, not symlinks, from another process and idle
+/// for an hour are removed. Call it from the running `Nemo.app`: a folder kept
+/// after a failed swap holds an older copy that is not needed once the app is
+/// back in its place. Returns how many folders were removed; problems only
+/// leave a folder for next time.
+pub fn clean_stale_staging(bundle: &Path) -> usize {
+    match bundle.parent() {
+        Some(parent) => clean_stale_staging_in(parent, std::process::id(), SystemTime::now()),
+        None => 0,
+    }
+}
+
+fn clean_stale_staging_in(parent: &Path, own_pid: u32, now: SystemTime) -> usize {
+    let Ok(entries) = fs::read_dir(parent) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|n| n.strip_prefix(STAGING_PREFIX)) else {
+            continue;
+        };
+        let is_pid = !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit());
+        if !is_pid || pid == own_pid.to_string() {
+            continue;
+        }
+        // `file_type` does not follow links, so a link is never followed.
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let path = entry.path();
+        let idle = last_change(&path)
+            .and_then(|changed| now.duration_since(changed).ok())
+            .is_some_and(|age| age.as_secs() >= STALE_STAGING_SECS);
+        if idle && fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// The newest modification time of `dir` and of what is inside it, two levels
+/// deep: the download (`download.tar.xz`) and the extraction
+/// (`unpacked/.package.tar`) write there. `None` when any of it is unreadable,
+/// so an unclear folder is kept.
+fn last_change(dir: &Path) -> Option<SystemTime> {
+    fn newest_in(dir: &Path, depth: u8, newest: &mut SystemTime) -> Option<()> {
+        for entry in fs::read_dir(dir).ok()? {
+            let entry = entry.ok()?;
+            let meta = entry.metadata().ok()?;
+            *newest = (*newest).max(meta.modified().ok()?);
+            if depth > 1 && meta.is_dir() {
+                newest_in(&entry.path(), depth - 1, newest)?;
+            }
+        }
+        Some(())
+    }
+    let mut newest = fs::symlink_metadata(dir).ok()?.modified().ok()?;
+    newest_in(dir, 2, &mut newest)?;
+    Some(newest)
 }
 
 /// The trusted comment the signature of the package of `tag` must carry.
@@ -598,6 +684,7 @@ pub fn install(
     use crate::package::{MAX_SIGNATURE_BYTES, release_public_key};
 
     check_writable(bundle)?;
+    clean_stale_staging(bundle);
     let key = release_public_key().ok_or(UpdateError::NoKey)?;
     let staging = staging_dir(bundle)?;
     with_staging(&staging, || {
@@ -1148,6 +1235,99 @@ mod tests {
             UpdateErrorKind::NotWritable
         );
         assert_eq!(UpdateError::NoKey.kind(), UpdateErrorKind::Other);
+        assert_eq!(
+            UpdateError::Io {
+                what: "x",
+                source: std::io::ErrorKind::StorageFull.into()
+            }
+            .kind(),
+            UpdateErrorKind::NoSpace
+        );
+        assert_eq!(
+            UpdateError::Io {
+                what: "x",
+                source: std::io::ErrorKind::QuotaExceeded.into()
+            }
+            .kind(),
+            UpdateErrorKind::NoSpace
+        );
+        assert_eq!(
+            UpdateError::RollbackFailed.kind(),
+            UpdateErrorKind::RollbackFailed
+        );
+    }
+
+    // --- leftover update folders
+
+    #[test]
+    fn update_folders_left_by_another_nemo_are_removed_once_idle() {
+        let scratch = Scratch::new("stale");
+        let apps = scratch.path();
+        let installed = app_with(apps, "current");
+        let left = apps.join(".nemo-update-41");
+        fs::create_dir_all(left.join("unpacked")).expect("creates");
+        fs::write(left.join("download.tar.xz"), b"partial").expect("writes");
+        let own = apps.join(".nemo-update-7");
+        fs::create_dir_all(&own).expect("creates");
+
+        let soon = SystemTime::now();
+        assert_eq!(
+            clean_stale_staging_in(apps, 7, soon),
+            0,
+            "recent folders stay"
+        );
+        assert!(left.exists());
+
+        let later = soon + std::time::Duration::from_secs(STALE_STAGING_SECS + 1);
+        assert_eq!(clean_stale_staging_in(apps, 7, later), 1);
+        assert!(!left.exists());
+        assert!(own.exists(), "the folder of this process stays");
+        assert_eq!(
+            fs::read_to_string(installed.join("Contents/marker")).expect("reads"),
+            "current"
+        );
+    }
+
+    #[test]
+    fn only_update_folders_are_cleaned() {
+        let scratch = Scratch::new("stale-names");
+        let apps = scratch.path();
+        let outside = scratch.path().join("outside");
+        fs::create_dir_all(&outside).expect("creates");
+        fs::write(outside.join("keep"), b"keep").expect("writes");
+        for name in [
+            ".nemo-update-",
+            ".nemo-update-abc",
+            ".nemo-update-1x",
+            "nemo-update-3",
+        ] {
+            fs::create_dir_all(apps.join(name)).expect("creates");
+        }
+        fs::write(apps.join(".nemo-update-5"), b"a file").expect("writes");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, apps.join(".nemo-update-6")).expect("links");
+
+        let later = SystemTime::now() + std::time::Duration::from_secs(STALE_STAGING_SECS + 1);
+        assert_eq!(clean_stale_staging_in(apps, 1, later), 0);
+        for name in [
+            ".nemo-update-",
+            ".nemo-update-abc",
+            ".nemo-update-1x",
+            "nemo-update-3",
+        ] {
+            assert!(apps.join(name).is_dir(), "{name} stays");
+        }
+        assert!(apps.join(".nemo-update-5").is_file());
+        assert_eq!(fs::read(outside.join("keep")).expect("reads"), b"keep");
+    }
+
+    #[test]
+    fn a_missing_folder_cleans_nothing() {
+        let scratch = Scratch::new("stale-missing");
+        assert_eq!(
+            clean_stale_staging(&scratch.path().join("absent/Nemo.app")),
+            0
+        );
     }
 
     #[cfg(feature = "updater")]

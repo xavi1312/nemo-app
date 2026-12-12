@@ -12,7 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nemo_host::app_update::{AvailableUpdate, UpdateErrorKind, running_bundle, should_check};
+use nemo_host::app_update::{
+    AvailableUpdate, UpdateErrorKind, clean_stale_staging, running_bundle, should_check,
+};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::controller::guarded_with;
@@ -32,6 +34,9 @@ mod problem {
     pub const DOWNLOAD: i32 = 1;
     pub const DAMAGED: i32 = 2;
     pub const NOT_WRITABLE: i32 = 3;
+    pub const NO_SPACE: i32 = 4;
+    pub const FAILED: i32 = 5;
+    pub const APP_MOVED: i32 = 6;
 }
 
 const MB: u64 = 1024 * 1024;
@@ -72,6 +77,10 @@ pub fn install(window: &AppWindow) {
     let state = window.global::<AppState>();
     let bundle = running_bundle();
     let supported = is_supported(cfg!(feature = "updater"), bundle.is_some());
+    if let Some(bundle) = bundle.clone() {
+        // Folders left by an update interrupted in an earlier session.
+        std::thread::spawn(move || clean_stale_staging(&bundle));
+    }
     let prefs_path = prefs::preferences_path();
     let saved = prefs_path.as_deref().map(prefs::load).unwrap_or_default();
     state.set_current_version(CURRENT_VERSION.into());
@@ -319,9 +328,10 @@ fn problem_code(kind: UpdateErrorKind) -> i32 {
     match kind {
         UpdateErrorKind::Download => problem::DOWNLOAD,
         UpdateErrorKind::NotWritable => problem::NOT_WRITABLE,
-        UpdateErrorKind::Damaged | UpdateErrorKind::Other | UpdateErrorKind::Cancelled => {
-            problem::DAMAGED
-        }
+        UpdateErrorKind::NoSpace => problem::NO_SPACE,
+        UpdateErrorKind::RollbackFailed => problem::APP_MOVED,
+        UpdateErrorKind::Damaged => problem::DAMAGED,
+        UpdateErrorKind::Other | UpdateErrorKind::Cancelled => problem::FAILED,
     }
 }
 
@@ -384,7 +394,12 @@ mod tests {
             problem::NOT_WRITABLE
         );
         assert_eq!(problem_code(UpdateErrorKind::Damaged), problem::DAMAGED);
-        assert_eq!(problem_code(UpdateErrorKind::Other), problem::DAMAGED);
+        assert_eq!(problem_code(UpdateErrorKind::NoSpace), problem::NO_SPACE);
+        assert_eq!(
+            problem_code(UpdateErrorKind::RollbackFailed),
+            problem::APP_MOVED
+        );
+        assert_eq!(problem_code(UpdateErrorKind::Other), problem::FAILED);
     }
 
     #[test]

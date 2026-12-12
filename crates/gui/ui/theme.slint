@@ -3,7 +3,7 @@
 // only for data categories. The font is the system sans-serif; codes use the
 // monospace one.
 
-import { ProgressIndicator, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { AppState } from "state.slint";
 import { LanguageChoice } from "language.slint";
 
@@ -551,14 +551,39 @@ export component Page inherits Rectangle {
     }
 }
 
+// A thin progress bar in the accent colour (the standard widget follows the
+// system accent, which is not Nemo's). `indeterminate` slides a segment
+// while the total is unknown.
+export component ProgressBar inherits Rectangle {
+    in property <float> progress;
+    in property <bool> indeterminate;
+    height: 6px;
+    border-radius: self.height / 2;
+    background: Theme.border;
+    clip: true;
+    if !root.indeterminate: Rectangle {
+        x: 0;
+        width: root.width * max(0, min(1, root.progress));
+        height: root.height;
+        border-radius: root.border-radius;
+        background: Theme.accent;
+    }
+    if root.indeterminate: Rectangle {
+        width: root.width * 0.3;
+        x: root.width * 1.3 * Math.mod(animation-tick() / 1400ms, 1) - self.width;
+        height: root.height;
+        border-radius: root.border-radius;
+        background: Theme.accent;
+    }
+}
+
 // The progress and cancel control shown in a footer while a task runs.
 export component TaskProgress inherits HorizontalLayout {
     in property <string> text;
     spacing: 14px;
     VCenter {
         width: 160px;
-        ProgressIndicator {
-            height: 6px;
+        ProgressBar {
             progress: AppState.progress-total == 0 ? 0 : AppState.progress-index / AppState.progress-total;
         }
     }

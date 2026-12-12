@@ -2,8 +2,7 @@
 // the orange badge in the header with its panel, and the Updates card of the
 // Preferences screen.
 
-import { ProgressIndicator } from "std-widgets.slint";
-import { Theme, NemoButton, Card, Icon, VCenter } from "theme.slint";
+import { Theme, NemoButton, Card, Icon, VCenter, ProgressBar } from "theme.slint";
 import { AppState } from "state.slint";
 
 // A download arrow on a coloured circle, for the panel's heading.
@@ -16,30 +15,6 @@ component RoundIcon inherits Rectangle {
     border-radius: 15px;
     background: root.tint-bg;
     Icon { shape: root.shape; tint: root.tint; size: 16px; line: 2.2px; }
-}
-
-// One of the two steps of a download: a circle marker and its name.
-component UpdateStep inherits HorizontalLayout {
-    in property <string> text;
-    in property <bool> current;
-    spacing: 8px;
-    VCenter {
-        Rectangle {
-            width: 14px;
-            height: 14px;
-            border-radius: 7px;
-            border-width: root.current ? 4px : 1.5px;
-            border-color: root.current ? Theme.accent : Theme.border-strong;
-            background: Theme.surface;
-        }
-    }
-    Text {
-        text: root.text;
-        font-size: 13px;
-        font-weight: root.current ? 700 : 400;
-        color: root.current ? Theme.accent : Theme.muted;
-        vertical-alignment: center;
-    }
 }
 
 // What the panel shows for the current state. `close` is «Later» and the
@@ -100,8 +75,9 @@ component UpdatePanelContent inherits VerticalLayout {
         }
     }
 
-    // Downloading.
+    // Downloading, then installing once every megabyte is here.
     if AppState.update-state == 2: VerticalLayout {
+        property <bool> installing: AppState.update-total-mb > 0 && AppState.update-downloaded-mb >= AppState.update-total-mb;
         spacing: 14px;
         HorizontalLayout {
             spacing: 12px;
@@ -116,26 +92,20 @@ component UpdatePanelContent inherits VerticalLayout {
         VerticalLayout {
             spacing: 6px;
             HorizontalLayout {
-                Text { text: @tr("Downloading"); font-size: 12px; color: Theme.text-soft; horizontal-stretch: 1; }
-                if AppState.update-total-mb > 0: Text {
+                Text { text: installing ? @tr("Installing…") : @tr("Downloading"); font-size: 12px; color: Theme.text-soft; horizontal-stretch: 1; }
+                if !installing && AppState.update-total-mb > 0: Text {
                     text: @tr("{} of {} MB", AppState.update-downloaded-mb, AppState.update-total-mb);
                     font-size: 12px;
                     color: Theme.muted;
                 }
             }
-            ProgressIndicator {
-                height: 6px;
-                indeterminate: AppState.update-total-mb == 0;
+            ProgressBar {
+                indeterminate: AppState.update-total-mb == 0 || installing;
                 progress: AppState.update-total-mb == 0 ? 0 : AppState.update-downloaded-mb / AppState.update-total-mb;
             }
         }
-        VerticalLayout {
-            spacing: 6px;
-            // The install starts once every megabyte is here.
-            UpdateStep { text: @tr("Download"); current: AppState.update-total-mb == 0 || AppState.update-downloaded-mb < AppState.update-total-mb; }
-            UpdateStep { text: @tr("Install the new version"); current: AppState.update-total-mb > 0 && AppState.update-downloaded-mb >= AppState.update-total-mb; }
-        }
-        HorizontalLayout {
+        // Cancelling stops the download only; the install takes seconds.
+        if !installing: HorizontalLayout {
             alignment: end;
             NemoButton { text: @tr("Cancel"); control-height: 36px; font-size: 13px; clicked => { AppState.update-cancel(); } }
         }
@@ -188,13 +158,15 @@ component UpdatePanelContent inherits VerticalLayout {
         HorizontalLayout {
             alignment: end;
             spacing: 8px;
-            if AppState.update-error-kind == 3: NemoButton {
+            if AppState.update-error-kind == 3 || AppState.update-error-kind == 6: NemoButton {
                 text: @tr("Download the .dmg");
                 control-height: 36px;
                 font-size: 13px;
                 clicked => { AppState.update-open-page(); }
             }
-            NemoButton { text: @tr("Try again"); primary: true; control-height: 36px; font-size: 13px; clicked => { AppState.update-download(); } }
+            // After a failed swap the app is gone from its folder: retrying
+            // cannot work, only the .dmg can.
+            if AppState.update-error-kind != 6: NemoButton { text: @tr("Try again"); primary: true; control-height: 36px; font-size: 13px; clicked => { AppState.update-download(); } }
         }
     }
 }
