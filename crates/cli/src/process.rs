@@ -9,7 +9,7 @@ use anyhow::{Context, anyhow};
 use indicatif::{ProgressBar, ProgressStyle};
 use nemo_core::{
     CancellationToken, Detector, OutputMode, PlanError, ProgressEvent, ProgressSink, RunError,
-    TokenMap, plan_with_mode, relative_to, run as run_plan, save_map, write_atomically,
+    TokenMap, plan_with_mode, relative_to, run_with, save_map, write_atomically,
 };
 
 use crate::password::{self, Purpose};
@@ -83,12 +83,14 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
     let extractor = |path: &Path, cancel: &CancellationToken, progress: &dyn ProgressSink| {
         worker::extract(path, cancel, progress, ocr_runtime.as_ref())
     };
-    let result = run_plan(
+    // PDFs that keep their format are redacted in a child process too.
+    let result = run_with(
         &plan,
         &detector,
         terms.as_ref(),
         &mut map,
         &extractor,
+        &nemo_host::redact,
         &cancel,
         &progress,
     );
@@ -136,6 +138,7 @@ fn execute(args: &ProcessArgs) -> anyhow::Result<ExitCode> {
         } else {
             "anonymize"
         },
+        pseudonymized: target.is_some(),
         options,
         ner: ner_state.header(),
         ocr: ocr_state.header(),

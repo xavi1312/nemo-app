@@ -9,7 +9,9 @@
 //!
 //! Every binary that uses [`worker::extract`] must dispatch the hidden
 //! `extract-worker <path> [--ocr-model <dir>]` arguments to [`worker_main`] at the start of `main`,
-//! because the parent re-runs its own executable with it.
+//! because the parent re-runs its own executable with it. The same goes for
+//! [`redact()`], which re-runs it with `redact-worker <original> <staging>`
+//! for [`redact_worker_main`].
 
 pub mod clock;
 pub mod map;
@@ -20,6 +22,7 @@ pub mod ner;
 pub mod net;
 pub mod ocr;
 pub mod package;
+pub mod redact;
 pub mod report;
 pub mod revert;
 pub mod terms;
@@ -30,6 +33,7 @@ pub use map::{MapError, MapTarget, PendingMap, check_map_location, display_input
 pub use model_dir::{ner_model_dir, ocr_model_dir};
 pub use ner::{NerError, NerState, attach};
 pub use ocr::{OcrAttachError, OcrRuntime, OcrState, attach as attach_ocr};
+pub use redact::{redact, redact_worker_main};
 pub use report::{Header, render};
 pub use terms::{
     TermsError, check_terms_location, exclude_from_plan, load_terms, prepare_terms, save_entries,

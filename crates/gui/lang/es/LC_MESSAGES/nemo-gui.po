@@ -926,6 +926,12 @@ msgstr[0] "{n} fichero no se escribirá: omitido o fallido."
 msgstr[1] "{n} ficheros no se escribirán: omitidos o fallidos."
 
 #: save.slint
+msgid "{n} PDF file can't be undone: values are blacked out."
+msgid_plural "{n} PDF files can't be undone: values are blacked out."
+msgstr[0] "{n} PDF no se puede deshacer: sus valores están tapados con barras negras."
+msgstr[1] "{n} PDF no se pueden deshacer: sus valores están tapados con barras negras."
+
+#: save.slint
 msgid "Review them"
 msgstr "Revisarlos"
 

@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -15,7 +16,9 @@ use crate::detect::{Category, Confidence, DetectError, Detector, Hit, resolve_ov
 use crate::extract::{ExtractError, Extracted, Format, IMAGE_EXTENSIONS, IMAGE_WITHOUT_OCR};
 use crate::plan::{Plan, PlannedFile};
 use crate::progress::{CancellationToken, ProgressEvent, ProgressSink};
-use crate::rewrite::{Removed, rewrite};
+use crate::rewrite::{
+    MarkdownReason, RedactError, RedactedPdf, Redaction, Removed, redact_pdf, rewrite,
+};
 use crate::substitute::{Analysis, TokenMap, analyze_text, apply, replacements, token_kind};
 use crate::terms::{TermList, TermStats, TermTally, is_kept};
 
@@ -31,6 +34,68 @@ pub const UNCERTAIN_MARK: &str = "«?»";
 pub type Extractor<'a> = dyn Fn(&Path, &CancellationToken, &dyn ProgressSink) -> Result<Extracted, ExtractError>
     + Sync
     + 'a;
+
+/// A PDF to redact for an output that keeps its format.
+#[derive(Debug, Clone, Copy)]
+pub struct PdfJob<'a> {
+    /// The original file. It is only read.
+    pub original: &'a Path,
+    /// The text that was analyzed for it.
+    pub text: &'a str,
+    /// The byte ranges of `text` to black out, sorted and not overlapping.
+    pub values: &'a [Range<usize>],
+    /// A free path next to the final output, for a redactor that writes the
+    /// PDF itself (see [`PdfOutcome::Staged`]).
+    pub staging: &'a Path,
+}
+
+/// What a [`PdfRedactor`] made of a PDF.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PdfOutcome {
+    /// The redacted PDF, in memory: the run writes it.
+    Redacted(RedactedPdf),
+    /// The redacted PDF was already written at [`PdfJob::staging`]: the run
+    /// renames it into place. For a redactor that works in another process.
+    Staged { removed: BTreeMap<Removed, usize> },
+    /// The PDF cannot be redacted safely: it is written as Markdown.
+    Markdown(MarkdownReason),
+}
+
+/// Why a PDF could not be redacted. Messages never include document content.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PdfRedactError {
+    #[error(transparent)]
+    Redact(#[from] RedactError),
+    /// The process that redacts the PDF failed or ran out of limits.
+    #[error("{reason}")]
+    Aborted { reason: &'static str },
+    #[error("cancelled")]
+    Cancelled,
+}
+
+/// Redacts one PDF. The default is [`redact_pdf_in_process`]; the CLI and the
+/// GUI pass their own to redact PDFs in a separate process.
+pub type PdfRedactor<'a> =
+    dyn Fn(&PdfJob<'_>, &CancellationToken) -> Result<PdfOutcome, PdfRedactError> + Sync + 'a;
+
+/// The default [`PdfRedactor`]: reads the original and runs [`redact_pdf`] in
+/// this process, so a hostile PDF can take it down. Interfaces use a child
+/// process instead (see `SPEC.md` › «Decisiones de la CLI»).
+pub fn redact_pdf_in_process(
+    job: &PdfJob<'_>,
+    cancel: &CancellationToken,
+) -> Result<PdfOutcome, PdfRedactError> {
+    if cancel.is_cancelled() {
+        return Err(PdfRedactError::Cancelled);
+    }
+    let original = fs::read(job.original).map_err(|_| PdfRedactError::Aborted {
+        reason: "cannot read the original again",
+    })?;
+    Ok(match redact_pdf(&original, job.text, job.values)? {
+        Redaction::Pdf(pdf) => PdfOutcome::Redacted(pdf),
+        Redaction::Markdown(reason) => PdfOutcome::Markdown(reason),
+    })
+}
 
 /// Result of a run, without any detected value.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +167,11 @@ pub struct FileReport {
     /// What was removed from an output rewritten in its own format, per kind.
     /// Empty for Markdown outputs.
     pub removed: BTreeMap<Removed, usize>,
+    /// Why a PDF that should keep its format was written as Markdown instead.
+    pub markdown_reason: Option<MarkdownReason>,
+    /// A PDF written as PDF: its values are covered with black bars, so it
+    /// has no tokens in the map and cannot be reverted.
+    pub blacked_out: bool,
 }
 
 /// Number of files per kind of status.
@@ -183,6 +253,8 @@ pub enum Analyzed {
         skipped_parts: usize,
         /// Pages (of a PDF, a TIFF, or one image) that were read with OCR.
         ocr_pages: usize,
+        /// PDF pages without text that were not read (there was no OCR).
+        textless_pages: usize,
     },
     /// A scanned document: there is no text to analyze.
     NeedsOcr {
@@ -268,12 +340,40 @@ pub fn set_ready_analyses(
 /// Processes every file of `plan` in order, sharing `map` so tokens stay
 /// coherent across files. `terms`, when given, is applied to each file
 /// between detection and replacement (see [`TermList`]).
+///
+/// PDFs that keep their format are redacted in this process; use
+/// [`run_with`] to choose where.
 pub fn run(
     plan: &Plan,
     detector: &Detector,
     terms: Option<&TermList>,
     map: &mut TokenMap,
     extractor: &Extractor<'_>,
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
+) -> Result<Report, RunError> {
+    run_with(
+        plan,
+        detector,
+        terms,
+        map,
+        extractor,
+        &redact_pdf_in_process,
+        cancel,
+        progress,
+    )
+}
+
+/// [`run`] with the [`PdfRedactor`] that redacts the PDFs that keep their
+/// format.
+#[allow(clippy::too_many_arguments)]
+pub fn run_with(
+    plan: &Plan,
+    detector: &Detector,
+    terms: Option<&TermList>,
+    map: &mut TokenMap,
+    extractor: &Extractor<'_>,
+    redactor: &PdfRedactor<'_>,
     cancel: &CancellationToken,
     progress: &dyn ProgressSink,
 ) -> Result<Report, RunError> {
@@ -296,7 +396,7 @@ pub fn run(
         {
             tally.merge(list.apply_one(analysis));
         }
-        let file = apply_file(planned, analysis, map, &mut used_tokens);
+        let file = apply_file(planned, analysis, map, &mut used_tokens, redactor, cancel)?;
         emit_finished(progress, planned, &file);
         files.push(file);
     }
@@ -375,6 +475,26 @@ pub fn apply_plan(
     cancel: &CancellationToken,
     progress: &dyn ProgressSink,
 ) -> Result<Report, ApplyError> {
+    apply_plan_with(
+        plan,
+        analyses,
+        map,
+        &redact_pdf_in_process,
+        cancel,
+        progress,
+    )
+}
+
+/// [`apply_plan`] with the [`PdfRedactor`] that redacts the PDFs that keep
+/// their format.
+pub fn apply_plan_with(
+    plan: &Plan,
+    analyses: Vec<FileAnalysis>,
+    map: &mut TokenMap,
+    redactor: &PdfRedactor<'_>,
+    cancel: &CancellationToken,
+    progress: &dyn ProgressSink,
+) -> Result<Report, ApplyError> {
     let matches = analyses.len() == plan.files.len()
         && analyses
             .iter()
@@ -390,7 +510,7 @@ pub fn apply_plan(
         if cancel.is_cancelled() {
             return Err(RunError::Cancelled.into());
         }
-        let file = apply_file(planned, analysis, map, &mut used_tokens);
+        let file = apply_file(planned, analysis, map, &mut used_tokens, redactor, cancel)?;
         emit_finished(progress, planned, &file);
         files.push(file);
     }
@@ -473,6 +593,7 @@ fn analyze_file(
             analysis,
             skipped_parts: extracted.skipped_parts,
             ocr_pages: extracted.ocr_pages,
+            textless_pages: extracted.textless_pages,
         })),
         Err(DetectError::Cancelled) => Err(RunError::Cancelled),
         Err(err) => Ok(done(Analyzed::Failed {
@@ -486,7 +607,9 @@ fn apply_file(
     analyzed: FileAnalysis,
     map: &mut TokenMap,
     used_tokens: &mut BTreeSet<String>,
-) -> FileReport {
+    redactor: &PdfRedactor<'_>,
+    cancel: &CancellationToken,
+) -> Result<FileReport, RunError> {
     let mut file = FileReport {
         input: planned.relative_input.clone(),
         output: None,
@@ -498,15 +621,17 @@ fn apply_file(
         ocr_pages: 0,
         format: analyzed.format,
         removed: BTreeMap::new(),
+        markdown_reason: None,
+        blacked_out: false,
     };
-    let (analysis, skipped_parts, ocr_pages) = match analyzed.outcome {
+    let (analysis, skipped_parts, ocr_pages, textless_pages) = match analyzed.outcome {
         Analyzed::Skipped { reason } => {
             file.status = FileStatus::Skipped { reason };
-            return file;
+            return Ok(file);
         }
         Analyzed::Failed { reason } => {
             file.status = FileStatus::Failed { reason };
-            return file;
+            return Ok(file);
         }
         Analyzed::NeedsOcr {
             skipped_parts,
@@ -515,64 +640,152 @@ fn apply_file(
             file.skipped_parts = skipped_parts;
             file.ocr_pages = ocr_pages;
             file.status = FileStatus::NeedsOcr;
-            return file;
+            return Ok(file);
         }
         Analyzed::Ready {
             analysis,
             skipped_parts,
             ocr_pages,
-        } => (analysis, skipped_parts, ocr_pages),
+            textless_pages,
+        } => (analysis, skipped_parts, ocr_pages, textless_pages),
     };
     file.skipped_parts = skipped_parts;
     file.ocr_pages = ocr_pages;
+    // Where the output goes: the planned name, or the Markdown name a PDF
+    // gets when it cannot be redacted safely.
+    let mut target = Target::planned(planned);
     let written = match analyzed.format {
-        Some(format) if planned.keep_format => rewrite_file(planned, format, &analysis, map),
-        _ => markdown_file(&analysis, map),
-    };
-    let written = match written {
-        Ok(written) => written,
-        Err(reason) => {
-            file.status = FileStatus::Failed { reason };
-            return file;
+        Some(Format::Pdf) if planned.keep_format => {
+            let evidence = PdfEvidence {
+                ocr_pages,
+                unread_pages: textless_pages + skipped_parts,
+            };
+            match pdf_file(planned, &analysis, evidence, map, redactor, cancel) {
+                Ok(PdfWritten::Pdf(written)) => written,
+                Ok(PdfWritten::Markdown(reason)) => match markdown_file(&analysis, map) {
+                    Ok(written) => {
+                        target = Target::fallback(planned);
+                        file.markdown_reason = Some(reason);
+                        written
+                    }
+                    Err(reason) => {
+                        file.status = FileStatus::Failed { reason };
+                        return Ok(file);
+                    }
+                },
+                Err(PdfFailure::Cancelled) => return Err(RunError::Cancelled),
+                Err(PdfFailure::Failed(reason)) => {
+                    file.status = FileStatus::Failed { reason };
+                    return Ok(file);
+                }
+            }
         }
+        Some(format) if planned.keep_format => {
+            match rewrite_file(planned, format, &analysis, map) {
+                Ok(written) => written,
+                Err(reason) => {
+                    file.status = FileStatus::Failed { reason };
+                    return Ok(file);
+                }
+            }
+        }
+        _ => match markdown_file(&analysis, map) {
+            Ok(written) => written,
+            Err(reason) => {
+                file.status = FileStatus::Failed { reason };
+                return Ok(file);
+            }
+        },
     };
     // A write failure (full disk, permissions, a file in the way) only fails
     // this file; the run goes on.
-    if let Err(RunError::Write { kind, .. }) = write_atomically(&planned.output, &written.bytes) {
+    if let Err(RunError::Write { kind, .. }) = write_output(&target.output, &written.payload) {
         file.status = FileStatus::Failed {
             reason: format!("cannot write the output ({kind})"),
         };
-        return file;
+        return Ok(file);
     }
 
     used_tokens.extend(written.tokens);
     file.counts = written.counts;
     file.removed = written.removed;
-    file.uncertain = uncertain_items(&analysis, map);
-    file.output = Some(planned.relative_output.clone());
-    if planned.renamed_from.is_some() {
+    file.blacked_out = written.blacked_out;
+    // A PDF with black bars has no tokens: what its report shows of the
+    // uncertain values must not add any to the map either.
+    file.uncertain = if written.blacked_out {
+        uncertain_items(&analysis, &mut map.clone())
+    } else {
+        uncertain_items(&analysis, map)
+    };
+    file.output = Some(target.relative_output);
+    file.renamed_from = target.renamed_from;
+    if file.renamed_from.is_some() {
         file.status = FileStatus::Renamed;
     } else if file.ocr_pages > 0 {
         file.status = FileStatus::Ocr;
     }
-    file
+    Ok(file)
+}
+
+/// Where an output is written, and how its name came about.
+struct Target {
+    output: PathBuf,
+    relative_output: PathBuf,
+    renamed_from: Option<PathBuf>,
+}
+
+impl Target {
+    fn planned(planned: &PlannedFile) -> Self {
+        Self {
+            output: planned.output.clone(),
+            relative_output: planned.relative_output.clone(),
+            renamed_from: planned.renamed_from.clone(),
+        }
+    }
+
+    /// The Markdown name reserved for a PDF; the planned one if the plan has
+    /// none (which only happens for a plan not made by this crate).
+    fn fallback(planned: &PlannedFile) -> Self {
+        match &planned.fallback {
+            Some(fallback) => Self {
+                output: fallback.output.clone(),
+                relative_output: fallback.relative_output.clone(),
+                renamed_from: fallback.renamed_from.clone(),
+            },
+            None => Self {
+                output: planned.output.with_extension("md"),
+                relative_output: planned.relative_output.with_extension("md"),
+                renamed_from: planned.renamed_from.clone(),
+            },
+        }
+    }
+}
+
+/// The output itself.
+enum Payload {
+    Bytes(Vec<u8>),
+    /// Already written at this path next to the output; renamed into place.
+    Staged(PathBuf),
 }
 
 /// An output ready to be written, and what it replaced.
 struct Written {
-    bytes: Vec<u8>,
+    payload: Payload,
     counts: BTreeMap<Category, usize>,
     tokens: Vec<String>,
     removed: BTreeMap<Removed, usize>,
+    /// A PDF with black bars.
+    blacked_out: bool,
 }
 
 fn markdown_file(analysis: &Analysis, map: &mut TokenMap) -> Result<Written, String> {
     let output = apply(analysis, map).map_err(|err| err.to_string())?;
     Ok(Written {
-        bytes: output.text.into_bytes(),
+        payload: Payload::Bytes(output.text.into_bytes()),
         counts: output.counts,
         tokens: output.tokens,
         removed: BTreeMap::new(),
+        blacked_out: false,
     })
 }
 
@@ -593,11 +806,99 @@ fn rewrite_file(
         .map_err(|err| err.to_string())?;
     *map = scratch;
     Ok(Written {
-        bytes: rewritten.bytes,
+        payload: Payload::Bytes(rewritten.bytes),
         counts: replaced.counts,
         tokens: replaced.tokens,
         removed: rewritten.removed,
+        blacked_out: false,
     })
+}
+
+/// What was read of a PDF, to decide whether it can keep its format.
+#[derive(Debug, Clone, Copy)]
+struct PdfEvidence {
+    /// Pages read with OCR.
+    ocr_pages: usize,
+    /// Pages that were not read at all: without text and without OCR, or
+    /// that failed. A copy of the PDF would carry them unanalyzed.
+    unread_pages: usize,
+}
+
+/// What became of a PDF that keeps its format.
+enum PdfWritten {
+    Pdf(Written),
+    /// To be written as Markdown, for this reason.
+    Markdown(MarkdownReason),
+}
+
+enum PdfFailure {
+    Cancelled,
+    Failed(String),
+}
+
+/// Redacts a PDF for an output that keeps its format, or says why it must be
+/// written as Markdown. Nothing leaves `map`: a PDF has black bars and no
+/// tokens, so its values never reach the map.
+fn pdf_file(
+    planned: &PlannedFile,
+    analysis: &Analysis,
+    evidence: PdfEvidence,
+    map: &TokenMap,
+    redactor: &PdfRedactor<'_>,
+    cancel: &CancellationToken,
+) -> Result<PdfWritten, PdfFailure> {
+    // Pages read with OCR, or not read at all, cannot be copied: their
+    // content was never analyzed, or only as far as the OCR could read it.
+    if evidence.ocr_pages > 0 {
+        return Ok(PdfWritten::Markdown(MarkdownReason::ScannedPages));
+    }
+    if evidence.unread_pages > 0 {
+        return Ok(PdfWritten::Markdown(MarkdownReason::TextlessPages));
+    }
+    // The same decision as the Markdown output, on a copy of the map that is
+    // dropped: only the places of the values are used, never their tokens.
+    let mut scratch = map.clone();
+    let replaced =
+        replacements(analysis, &mut scratch).map_err(|err| PdfFailure::Failed(err.to_string()))?;
+    let values: Vec<Range<usize>> = replaced.items.iter().map(|r| r.start..r.end).collect();
+    let staging = temp_path(&planned.output);
+    if let Some(parent) = planned.output.parent()
+        && let Err(err) = fs::create_dir_all(parent)
+    {
+        return Err(PdfFailure::Failed(format!(
+            "cannot write the output ({})",
+            err.kind()
+        )));
+    }
+    let job = PdfJob {
+        original: &planned.input,
+        text: &analysis.text,
+        values: &values,
+        staging: &staging,
+    };
+    let outcome = redactor(&job, cancel);
+    let (payload, removed) = match outcome {
+        Ok(PdfOutcome::Redacted(pdf)) => (Payload::Bytes(pdf.bytes), pdf.removed),
+        Ok(PdfOutcome::Staged { removed }) => (Payload::Staged(staging), removed),
+        Ok(PdfOutcome::Markdown(reason)) => {
+            let _ = fs::remove_file(&staging);
+            return Ok(PdfWritten::Markdown(reason));
+        }
+        Err(err) => {
+            let _ = fs::remove_file(&staging);
+            return Err(match err {
+                PdfRedactError::Cancelled => PdfFailure::Cancelled,
+                other => PdfFailure::Failed(other.to_string()),
+            });
+        }
+    };
+    Ok(PdfWritten::Pdf(Written {
+        payload,
+        counts: replaced.counts,
+        tokens: Vec::new(),
+        removed,
+        blacked_out: true,
+    }))
 }
 
 fn unsupported_reason(path: &Path) -> String {
@@ -632,10 +933,7 @@ pub fn write_atomically(path: &Path, content: impl AsRef<[u8]>) -> Result<(), Ru
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(error)?;
     }
-    // A short, unique name: appending to the output name could exceed the
-    // file system's name length limit when the output name is already long.
-    let n = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tmp = path.with_file_name(format!(".nemo-{}-{n}.tmp", std::process::id()));
+    let tmp = temp_path(path);
     let result = (|| {
         let mut file = fs::File::create(&tmp)?;
         file.write_all(content.as_ref())?;
@@ -646,6 +944,30 @@ pub fn write_atomically(path: &Path, content: impl AsRef<[u8]>) -> Result<(), Ru
         let _ = fs::remove_file(&tmp);
     }
     result.map_err(error)
+}
+
+/// A free, hidden path next to `path` for its temporary file.
+///
+/// A short, unique name: appending to the output name could exceed the file
+/// system's name length limit when the output name is already long.
+fn temp_path(path: &Path) -> PathBuf {
+    let n = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    path.with_file_name(format!(".nemo-{}-{n}.tmp", std::process::id()))
+}
+
+/// Writes an output atomically: bytes through a temporary file, or a file
+/// that was already staged next to it by renaming it into place.
+fn write_output(path: &Path, payload: &Payload) -> Result<(), RunError> {
+    match payload {
+        Payload::Bytes(bytes) => write_atomically(path, bytes),
+        Payload::Staged(staged) => fs::rename(staged, path).map_err(|err| {
+            let _ = fs::remove_file(staged);
+            RunError::Write {
+                path: path.to_path_buf(),
+                kind: err.kind(),
+            }
+        }),
+    }
 }
 
 fn uncertain_items(analysis: &Analysis, map: &mut TokenMap) -> Vec<UncertainItem> {

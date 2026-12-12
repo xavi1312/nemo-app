@@ -198,6 +198,7 @@ export component SaveScreen inherits Rectangle {
                             text: notice.kind == 0 ? @tr("{n} uncertain value stays as it is." | "{n} uncertain values stay as they are." % notice.count)
                                 : notice.kind == 1 ? @tr("Health data in {n} file: read the free text before sharing." | "Health data in {n} files: read the free text before sharing." % notice.count)
                                 : notice.kind == 2 ? @tr("{n} scanned PDF will not be written: it needs the OCR model." | "{n} scanned PDFs will not be written: they need the OCR model." % notice.count)
+                                : notice.kind == 4 ? @tr("{n} PDF file can't be undone: values are blacked out." | "{n} PDF files can't be undone: values are blacked out." % notice.count)
                                 : @tr("{n} file will not be written: skipped or failed." | "{n} files will not be written: skipped or failed." % notice.count);
                             font-size: 13px;
                             color: Theme.text-soft;

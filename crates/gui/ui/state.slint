@@ -377,7 +377,8 @@ export global AppState {
     // Terms that will be added to the terms list when saving.
     in property <int> save-terms-added;
     // Worth a look first. kind: 0 uncertain values left, 1 health data,
-    // 2 scanned PDFs not written, 3 files not written.
+    // 2 scanned PDFs not written, 3 files not written, 4 PDFs that cannot be
+    // undone (black bars instead of codes).
     in property <[Notice]> save-notices;
     callback output-changed();
 

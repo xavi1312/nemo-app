@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use nemo_core::{
     CancellationToken, Detector, FileAnalysis, FileStatus, Format, ManualHitError, Occurrences,
     OutputMode, Plan, PlanError, ProgressEvent, ProgressSink, Report, RunError, SecretString,
-    TermEntry, TermList, TokenMap, analyze_plan, apply_plan, collect_files, output_extension, plan,
-    plan_with_mode, ready_analyses, resolve_path, save_map, set_ready_analyses, write_atomically,
+    TermEntry, TermList, TokenMap, analyze_plan, apply_plan_with, collect_files, output_extension,
+    plan, plan_with_mode, ready_analyses, resolve_path, save_map, set_ready_analyses,
+    write_atomically,
 };
 use nemo_host::{
     Header, MapTarget, NerState, OcrAttachError, OcrState, TermsError, check_terms_location,
@@ -179,6 +180,8 @@ fn install_with(window: &AppWindow, session: Shared) {
     // Typed, or the output format changed: the hint follows both.
     on!(on_output_changed, |ui, s| {
         output_changed(&ui.global::<AppState>(), &lock(s).inputs);
+        // The notices depend on the output format.
+        refresh_save(&ui, s);
     });
     on!(on_goto_step, |ui, s, step| {
         let state = ui.global::<AppState>();
@@ -1310,7 +1313,7 @@ fn refresh_save(ui: &AppWindow, session: &Shared) {
     let (Some(review), Some(analyzed)) = (guard.review.as_ref(), guard.analyzed.as_ref()) else {
         return;
     };
-    let summary = save_summary(review, analyzed, &guard.additions);
+    let summary = save_summary(review, analyzed, &guard.additions, state.get_keep_format());
     drop(guard);
     state.set_save_copies(count(summary.copies));
     state.set_save_values(count(summary.values));
@@ -1342,13 +1345,18 @@ struct SaveSummary {
     values: usize,
     /// `(kind, count)` as `AppState.save-notices`: 0 uncertain values left,
     /// 1 files with health data, 2 scanned PDFs not written, 3 files
-    /// skipped or failed.
+    /// skipped or failed, 4 PDFs that cannot be undone.
     notices: Vec<(i32, usize)>,
     /// Terms that will be added to the terms list.
     terms_added: usize,
 }
 
-fn save_summary(review: &ReviewState, analyzed: &Analyzed, additions: &[TermEntry]) -> SaveSummary {
+fn save_summary(
+    review: &ReviewState,
+    analyzed: &Analyzed,
+    additions: &[TermEntry],
+    keep_format: bool,
+) -> SaveSummary {
     let replaced: Vec<usize> = (0..review.values().len())
         .filter(|&i| review.is_replaced(i))
         .collect();
@@ -1373,6 +1381,10 @@ fn save_summary(review: &ReviewState, analyzed: &Analyzed, additions: &[TermEntr
         (1, health_files.len()),
         (2, needs_ocr),
         (3, not_written),
+        (
+            4,
+            irreversible_pdfs(&analyzed.files, keep_format, analyzed.map_target.is_some()),
+        ),
     ]
     .into_iter()
     .filter(|(_, n)| *n > 0)
@@ -1387,6 +1399,36 @@ fn save_summary(review: &ReviewState, analyzed: &Analyzed, additions: &[TermEntr
             0
         },
     }
+}
+
+/// PDFs that will be saved with black bars while a recovery file is kept: no
+/// token is written for them, so their values are not in the recovery file
+/// and they cannot be put back. Zero unless the output keeps the format and
+/// the run is pseudonymizing.
+///
+/// A PDF with scanned pages or pages that were not read is saved as Markdown
+/// (with tokens, so it can be undone) and is not counted. Others may still
+/// end up as Markdown when saving, if one of their pages cannot be redacted
+/// safely; the report says which.
+fn irreversible_pdfs(files: &[FileAnalysis], keep_format: bool, pseudonymizing: bool) -> usize {
+    if !(keep_format && pseudonymizing) {
+        return 0;
+    }
+    files
+        .iter()
+        .filter(|file| file.format == Some(Format::Pdf))
+        .filter(|file| {
+            matches!(
+                file.outcome,
+                nemo_core::Analyzed::Ready {
+                    skipped_parts: 0,
+                    ocr_pages: 0,
+                    textless_pages: 0,
+                    ..
+                }
+            )
+        })
+        .count()
 }
 
 /// Saves the copies in the output chosen on the Save screen. The choice is
@@ -1468,8 +1510,16 @@ fn write(
     let term_stats = terms.as_ref().map(|t| t.list.stats(&analyses));
     set_ready_analyses(&mut files, analyses).map_err(|e| e.to_string())?;
     // Writing offers no cancel: the review screen has no cancel control.
-    let result = apply_plan(&plan, files, &mut map, &CancellationToken::new(), progress)
-        .map_err(|err| {
+    // PDFs that keep their format are redacted in a child process.
+    let result = apply_plan_with(
+        &plan,
+        files,
+        &mut map,
+        &nemo_host::redact,
+        &CancellationToken::new(),
+        progress,
+    )
+    .map_err(|err| {
             if output_may_be_dirty(&plan) {
                 format!(
                     "{err}; some files may already be in the output folder: empty it or choose another one"
@@ -1497,6 +1547,7 @@ fn write(
         } else {
             "anonymize"
         },
+        pseudonymized: map_target.is_some(),
         options: Vec::new(),
         ner: ner.header(),
         ocr: ocr.header(),
@@ -2335,9 +2386,9 @@ mod tests {
             category: None,
             value: "Camino Real".to_owned(),
         };
-        assert_eq!(save_summary(&review, &analyzed, &[]).terms_added, 0);
+        assert_eq!(save_summary(&review, &analyzed, &[], false).terms_added, 0);
         assert_eq!(
-            save_summary(&review, &analyzed, std::slice::from_ref(&entry)).terms_added,
+            save_summary(&review, &analyzed, std::slice::from_ref(&entry), false).terms_added,
             1
         );
     }
@@ -2360,11 +2411,111 @@ mod tests {
         assert!(!detail.contains("Camino"), "{detail}");
     }
 
+    /// A PDF that was read as it is: text on every page, no OCR.
+    fn pdf_analysis(index: usize, name: &str, ocr: usize, textless: usize) -> FileAnalysis {
+        let detector = Detector::new().unwrap();
+        let analysis = nemo_core::analyze_text(
+            &detector,
+            "Titular: DNI 12345678Z\n",
+            &CancellationToken::new(),
+            &NoProgress,
+        )
+        .unwrap();
+        FileAnalysis {
+            index,
+            input: PathBuf::from(name),
+            format: Some(Format::Pdf),
+            outcome: nemo_core::Analyzed::Ready {
+                analysis,
+                skipped_parts: 0,
+                ocr_pages: ocr,
+                textless_pages: textless,
+            },
+        }
+    }
+
+    #[test]
+    fn pdfs_with_black_bars_are_counted_only_when_keeping_the_format_and_pseudonymizing() {
+        let mut text = pdf_analysis(2, "c.txt", 0, 0);
+        text.format = Some(Format::Txt);
+        let files = [
+            pdf_analysis(0, "a.pdf", 0, 0),
+            pdf_analysis(1, "b.pdf", 0, 0),
+            text,
+            // Saved as Markdown, with tokens: it can be undone.
+            pdf_analysis(3, "scan.pdf", 2, 0),
+            pdf_analysis(4, "mixed.pdf", 0, 1),
+        ];
+        assert_eq!(irreversible_pdfs(&files, true, true), 2);
+        assert_eq!(irreversible_pdfs(&files, false, true), 0);
+        assert_eq!(irreversible_pdfs(&files, true, false), 0);
+        assert_eq!(irreversible_pdfs(&files[2..], true, true), 0);
+        assert_eq!(irreversible_pdfs(&[], true, true), 0);
+    }
+
+    #[test]
+    fn the_save_notice_for_pdfs_that_cannot_be_undone_is_kind_4() {
+        let mut analyzed = analyze(request(), &CancellationToken::new(), &NoProgress).unwrap();
+        let review = ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone());
+        let kind = |summary: &SaveSummary| summary.notices.iter().find(|(k, _)| *k == 4).copied();
+        analyzed.files = vec![
+            pdf_analysis(0, "a.pdf", 0, 0),
+            pdf_analysis(1, "b.pdf", 0, 0),
+        ];
+        // Without a recovery file there is nothing to undo.
+        assert_eq!(kind(&save_summary(&review, &analyzed, &[], true)), None);
+        let dir = scratch("pdf-notice");
+        std::fs::create_dir_all(&dir).unwrap();
+        let with_map = AnalyzeRequest {
+            map: Some((
+                dir.join("names.nemomap"),
+                SecretString::from("invented-pass".to_owned()),
+            )),
+            ..request()
+        };
+        let mut pseudonymizing = analyze(with_map, &CancellationToken::new(), &NoProgress).unwrap();
+        pseudonymizing.files = analyzed.files;
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            kind(&save_summary(&review, &pseudonymizing, &[], true)),
+            Some((4, 2))
+        );
+        assert_eq!(
+            kind(&save_summary(&review, &pseudonymizing, &[], false)),
+            None
+        );
+    }
+
+    #[test]
+    fn the_pdf_notice_is_worded_and_translated_as_the_spec_says() {
+        let slint = include_str!("../ui/save.slint");
+        let one = "{n} PDF file can't be undone: values are blacked out.";
+        let many = "{n} PDF files can't be undone: values are blacked out.";
+        assert!(slint.contains(&format!("@tr(\"{one}\" | \"{many}\" % notice.count)")));
+        for (language, po) in [
+            ("es", include_str!("../lang/es/LC_MESSAGES/nemo-gui.po")),
+            ("ca", include_str!("../lang/ca/LC_MESSAGES/nemo-gui.po")),
+        ] {
+            let entry = format!("msgid \"{one}\"\nmsgid_plural \"{many}\"\nmsgstr[0] \"");
+            let at = po
+                .find(&entry)
+                .unwrap_or_else(|| panic!("{language}: no entry"));
+            let translated = &po[at + entry.len()..];
+            let singular = translated.lines().next().unwrap();
+            let plural = translated.lines().nth(1).unwrap();
+            assert!(singular.len() > 2 && singular.contains("{n}"), "{language}");
+            assert!(
+                plural.starts_with("msgstr[1] \"") && plural.contains("{n}"),
+                "{language}"
+            );
+        }
+    }
+
     #[test]
     fn the_save_summary_counts_copies_values_and_what_is_left_out() {
         let analyzed = analyze(request(), &CancellationToken::new(), &NoProgress).unwrap();
         let review = ReviewState::new(ready_analyses(&analyzed.files), analyzed.map.clone());
-        let summary = save_summary(&review, &analyzed, &[]);
+        let summary = save_summary(&review, &analyzed, &[], false);
         assert_eq!(summary.copies, review.file_count());
         assert!(summary.values > 0);
         assert_eq!(

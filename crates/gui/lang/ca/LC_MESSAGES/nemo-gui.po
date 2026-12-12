@@ -926,6 +926,12 @@ msgstr[0] "{n} fitxer no s'escriurà: omès o fallit."
 msgstr[1] "{n} fitxers no s'escriuran: omesos o fallits."
 
 #: save.slint
+msgid "{n} PDF file can't be undone: values are blacked out."
+msgid_plural "{n} PDF files can't be undone: values are blacked out."
+msgstr[0] "{n} PDF no es pot desfer: els seus valors estan tapats amb barres negres."
+msgstr[1] "{n} PDF no es poden desfer: els seus valors estan tapats amb barres negres."
+
+#: save.slint
 msgid "Review them"
 msgstr "Revisa'ls"
 
