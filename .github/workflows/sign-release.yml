@@ -2,7 +2,8 @@ name: Sign release
 
 # Called by release.yml (dist `global-artifacts-jobs`) after the binaries are
 # built and before `host` attaches them to the release and publishes it. It
-# signs every archive with minisign; `host` uploads the `.minisig` files with
+# signs every archive, and the GUI .dmg from package-gui-macos.yml, with
+# minisign; `host` uploads the `.minisig` files with
 # the rest, so a published release always has its signatures. `nemo update`
 # verifies them with the public key in minisign.pub.
 #
@@ -36,6 +37,12 @@ jobs:
           pattern: artifacts-build-local-*
           path: archives
           merge-multiple: true
+      - name: Download the GUI .dmg
+        # Built by package-gui-macos.yml, which release.yml runs before this job.
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: artifacts-gui-macos
+          path: archives
       - name: Install minisign
         run: |
           sudo apt-get update
@@ -60,7 +67,7 @@ jobs:
           trap 'rm -f "$key"' EXIT
           (umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key")
           shopt -s nullglob
-          archives=(archives/nemo-cli-*.tar.xz archives/nemo-cli-*.zip)
+          archives=(archives/nemo-cli-*.tar.xz archives/nemo-cli-*.zip archives/nemo-gui-*.dmg)
           if [ ${#archives[@]} -eq 0 ]; then
             echo "No archives to sign."
             exit 1

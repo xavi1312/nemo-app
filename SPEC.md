@@ -786,7 +786,21 @@ Diseño de referencia: tablero **6C** (revisión) y **7A** (alta a mano) del lie
 Es el logo de la cabecera (cuadrado oscuro con una «N» blanca). Se dibuja con `crates/gui/assets/make-icons.swift`, que genera `icon.png`, `icon-macos.png`, `nemo.ico` y `nemo.icns`.
 - Con la aplicación abierta, en Windows y Linux es el icono de la ventana y de la barra de tareas. En macOS se pone en el Dock al arrancar, porque macOS ignora el icono de la ventana.
 - En Windows, `nemo-gui.exe` lleva además `nemo.ico` incrustado, que es el que muestran el Explorador y los accesos directos.
-- `nemo.icns` y `icon.png` quedan listos para cuando se empaquete la interfaz (un `.app` en macOS y un `.desktop` en Linux), que todavía no se publica.
+- `nemo.icns` es el icono de `Nemo.app` en macOS (ver «Instalador»). `icon.png` queda listo para el `.desktop` de Linux, que todavía no se publica.
+
+### Instalador
+
+- **Qué se publica**: cada release de GitHub incluye, junto a los archivos de la CLI, `nemo-gui-aarch64-apple-darwin.dmg`, solo para macOS Apple Silicon. Al abrirlo muestra `Nemo.app` y un acceso directo a `Applications` para arrastrarla. Windows queda pendiente y se especificará aparte; de momento la interfaz solo se publica para macOS.
+- **El paquete `Nemo.app`** contiene:
+  - `Contents/MacOS/nemo-gui`: el ejecutable de `nemo-gui`, compilado en modo release para `aarch64-apple-darwin`;
+  - `Contents/Resources/nemo.icns`;
+  - `Contents/Info.plist`, con el nombre `Nemo`, el identificador `io.github.xavi1312.nemo`, la versión de `[workspace.package]` en `CFBundleShortVersionString` y `CFBundleVersion`, y `LSMinimumSystemVersion` 11.0, la mínima del target `aarch64-apple-darwin`.
+
+  No hace falta nada más: los procesos hijos (PDF y redacción) vuelven a lanzar el propio ejecutable con `current_exe`, que dentro del paquete es `Contents/MacOS/nemo-gui`.
+- **Sin firma de Apple** (decisión del autor, de momento): no hay firma Developer ID ni notarización, así que no hace falta cuenta de Apple Developer. El paquete solo lleva una firma *ad hoc* (`codesign --force --sign - Nemo.app`), que no requiere cuenta. Apple Silicon solo ejecuta código firmado, y la firma ad hoc del paquete entero sella también `Info.plist` y los recursos. La consecuencia: la primera vez que se abre, macOS bloquea la aplicación y el usuario tiene que permitirla en Ajustes del Sistema → Privacidad y seguridad → «Abrir igualmente». El README lo explica.
+- **Integridad**: el `.dmg` lleva su `.sha256` y su `.minisig`, igual que los demás archivos. Se firma con minisign antes de que `host` publique la release, para que no haya ninguna release publicada con el `.dmg` sin firma. Los procesos existentes no cambian: `nemo update` solo descarga `nemo-cli-<target>`, y el `installers-regex` de `publish-winget.yml` solo acepta el `.zip` de Windows.
+- **Construcción**: el paquete y el `.dmg` los crea un script del repositorio, `tools/package-macos-gui.sh`. El script compila `nemo-gui`, monta `Nemo.app`, lo firma ad hoc y crea el `.dmg` con `hdiutil`. Solo usa herramientas que ya vienen con macOS y Xcode, sin dependencias nuevas. Un job propio de `release.yml` lo ejecuta en un runner macOS ARM, y el mismo script sirve para probarlo en local. `crates/gui/Cargo.toml` sigue con `dist = false`, porque `cargo-dist` no genera paquetes `.app`.
+- **Actualizaciones**: la interfaz no tiene `update` (ver «Alcance») y nunca comprueba versiones por su cuenta. Para actualizar, el usuario descarga el `.dmg` nuevo y arrastra `Nemo.app` encima de la anterior. Los modelos de NER y OCR no se tocan.
 
 ## Requisitos no funcionales
 
