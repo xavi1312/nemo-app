@@ -2,7 +2,7 @@
 
 Herramienta de línea de comandos, escrita en Rust, que convierte documentos sueltos o directorios enteros en ficheros Markdown con los datos personales sustituidos, listos para pasarlos a un LLM. El objetivo es reducir al máximo los datos problemáticos según el RGPD/LOPDGDD.
 
-Todo se procesa en local. **Procesar o revertir documentos nunca hace ninguna conexión de red.** Las únicas excepciones son `update` y `model install` / `model status --check`, que solo se ejecutan cuando el usuario los pide (ver «Actualizaciones» y «NER»).
+Todo se procesa en local. **Procesar o revertir documentos nunca hace ninguna conexión de red.** Las únicas excepciones son `update` y `model install` / `model status --check`, que solo se ejecutan cuando el usuario los pide (ver «Actualizaciones» y «NER»), y la actualización de la interfaz gráfica, que por defecto pregunta a GitHub por la última versión al abrirse (ver «Actualizar desde la interfaz»).
 
 ## Idioma
 
@@ -659,7 +659,7 @@ Al acabar, la CLI muestra solo el resumen (ficheros y detecciones por categoría
 - **Firma de las releases (implementado)**: el workflow `sign-release.yml` corre dentro de `release.yml` (un `global-artifacts-jobs` de `cargo-dist`) después de compilar y **antes** de que `host` publique la Release, para que nunca haya una Release publicada sin firmas. Firma cada archivo con la clave privada de los secretos `MINISIGN_SECRET_KEY` y `MINISIGN_PASSWORD`, comprueba cada firma contra `minisign.pub` y deja los `.minisig` para que `host` los suba. La clave privada solo la tiene el autor y GitHub. `cargo-dist` 0.34.0 genera mal la ruta de estos jobs (`$/.github/...`), así que en `release.yml` está corregida a mano y `allow-dirty = ["ci"]` lo permite. Con esa opción, `dist generate` no toca `release.yml`: para regenerarlo hay que quitarla, generar, restaurarla y repetir la corrección en cada job propio.
 - **winget (implementado a falta del primer envío)**: el paquete `xavi1312.nemo` instala el `.zip` de Windows como paquete portable (`InstallerType: zip` + `NestedInstallerType: portable`), sin MSI. El job `publish-winget.yml` (un `post-announce-jobs` de `cargo-dist`) abre tras cada release un PR en `microsoft/winget-pkgs` con la acción `winget-releaser`. Necesita el secreto `WINGET_TOKEN` (token clásico con `public_repo`, dueño de un fork de `winget-pkgs`) y que la primera versión ya esté aceptada en `winget-pkgs`, porque la acción parte de ella; sin el secreto, el job no hace nada. El primer envío se hace a mano con `komac new`. `update` reconoce una instalación de winget porque el ejecutable está bajo `WinGet\Packages` (alcance de usuario o de máquina).
 - `--check` solo informa de si hay una versión nueva, sin descargar nada.
-- **Nunca se comprueban versiones automáticamente**: ni al arrancar ni al ejecutar `process` o `revert`. El comando `update` solo envía la petición de versión a GitHub; nunca envía datos de documentos ni del sistema.
+- **La CLI nunca comprueba versiones automáticamente**: ni al arrancar ni al ejecutar `process` o `revert`. La interfaz gráfica sí lo hace al abrirse, salvo que el usuario lo desactive (ver «Actualizar desde la interfaz»). El comando `update` solo envía la petición de versión a GitHub; nunca envía datos de documentos ni del sistema.
 - Si la herramienta se instaló con un gestor de paquetes (Homebrew o winget), `update` lo detecta por la ruta del ejecutable y muestra el comando del gestor (`brew upgrade nemo`, `winget upgrade xavi1312.nemo`) en vez de sustituirlo, para no dejar la instalación desincronizada.
 - **Modelos de NER y de OCR**: tienen versión propia, independiente del ejecutable, y se instalan o actualizan con `nemo model install` (ver «NER» y «OCR»). Los diccionarios siguen compilados dentro del ejecutable por ahora.
 
@@ -674,7 +674,7 @@ Es un crate `gui` (Slint) que usa la misma API de `core` que la CLI y nunca depe
 - **v3**: el rediseño de este apartado (dirección C): un asistente de cuatro pasos, la carpeta de salida elegida justo antes de escribir, pantallas propias para Modelos y Recuperar, y la interfaz en castellano y catalán con el idioma guardado.
 - **v4**: la lista de términos (ver «Lista de términos»): elegirla al proteger y ampliarla desde la revisión.
 - **v5**: la revisión del tablero 6C con la alta a mano del 7A (ver «Revisión»): un documento cada vez con sus dudas, el texto original y el que verá la IA en paralelo, y un icono de preferencias en la cabecera.
-- **Fuera**: `update`. La interfaz se actualiza con el instalador o el gestor de paquetes, igual que la CLI.
+- **v6**: actualizar la propia interfaz en macOS (ver «Actualizar desde la interfaz»): un aviso naranja en la cabecera cuando hay una versión nueva, y la descarga y la instalación desde la propia aplicación.
 - La instalación de modelos sigue la regla de siempre: el código de red vive solo en el módulo de red (`nemo_host::net`), detrás de la feature `updater`, que la interfaz activa por defecto. Sin ella, la interfaz no contiene código de red y solo instala desde un paquete descargado a mano.
 
 ### Diseño de referencia
@@ -689,7 +689,7 @@ Es un crate `gui` (Slint) que usa la misma API de `core` que la CLI y nunca depe
 - No hay barra lateral. Una **cabecera** fija con:
   - a la izquierda, el logo;
   - en el centro, el progreso del asistente como **texto**, sin círculos: los pasos hechos como **«✓ Documents»**, el actual como **«3 · Review»** en el color de acento y en negrita, y los siguientes («4 · Save») en gris. En la pantalla final todos están hechos;
-  - a la derecha, **«Recover data»**, el **menú de idioma** (globo y el nombre del idioma actual) y, en el extremo, un **botón de preferencias solo con icono** (controles deslizantes), con la etiqueta accesible «Preferences». Abre la pantalla **Models**, que sigue siendo la misma, y se muestra activo mientras está abierta.
+  - a la derecha, el **aviso de actualización** (un botón redondo naranja, solo cuando hay una versión nueva; ver «Actualizar desde la interfaz»), **«Recover data»**, el **menú de idioma** (globo y el nombre del idioma actual) y, en el extremo, un **botón de preferencias solo con icono** (controles deslizantes), con la etiqueta accesible «Preferences». Abre la pantalla **Preferences** (el apartado «Updates» y, debajo, los modelos, que siguen igual), y se muestra activo mientras está abierta.
 - En **Models** y **Recover data**, el progreso se sustituye por el enlace **«← Back to protecting documents»**, que vuelve al paso en el que estaba el asistente sin perder nada, y el botón de la pantalla actual se muestra activo.
 - No se puede cambiar de pantalla desde la cabecera mientras se analiza, se escribe, se recupera o se instala un modelo.
 - Cada paso tiene una sola tarea, un título que es una pregunta, y un pie con «Back» a la izquierda y la acción principal a la derecha.
@@ -718,7 +718,7 @@ El flujo es secuencial y tiene un punto de no retorno (guardar escribe en disco)
 
 ### Models
 
-- Es una pantalla propia. Cada modelo (NER: «Names, organisations and places»; OCR: «Scanned pages and images») muestra su estado y para qué sirve, la casilla **«Use when analysing»** (marcada solo si está instalado) y sus acciones:
+- Es el apartado de modelos de la pantalla **Preferences**, debajo de «Updates» (ver «Actualizar desde la interfaz»). Cada modelo (NER: «Names, organisations and places»; OCR: «Scanned pages and images») muestra su estado y para qué sirve, la casilla **«Use when analysing»** (marcada solo si está instalado) y sus acciones:
   - «Install» descarga el paquete más reciente, con progreso y cancelación;
   - «Check for update» o «Update» si ya está instalado;
   - «Install from file…» instala un paquete `nemo-<kind>-<N>.tar.xz` con su `.minisig` al lado.
@@ -800,13 +800,45 @@ Es el logo de la cabecera (cuadrado oscuro con una «N» blanca). Se dibuja con 
 - **Sin firma de Apple** (decisión del autor, de momento): no hay firma Developer ID ni notarización, así que no hace falta cuenta de Apple Developer. El paquete solo lleva una firma *ad hoc* (`codesign --force --sign - Nemo.app`), que no requiere cuenta. Apple Silicon solo ejecuta código firmado, y la firma ad hoc del paquete entero sella también `Info.plist` y los recursos. La consecuencia: la primera vez que se abre, macOS bloquea la aplicación y el usuario tiene que permitirla en Ajustes del Sistema → Privacidad y seguridad → «Abrir igualmente». El README lo explica.
 - **Integridad**: el `.dmg` lleva su `.sha256` y su `.minisig`, igual que los demás archivos. Se firma con minisign antes de que `host` publique la release, para que no haya ninguna release publicada con el `.dmg` sin firma. Los procesos existentes no cambian: `nemo update` solo descarga `nemo-cli-<target>`, y el `installers-regex` de `publish-winget.yml` solo acepta el `.zip` de Windows.
 - **Construcción**: el paquete y el `.dmg` los crea un script del repositorio, `tools/package-macos-gui.sh`. El script compila `nemo-gui`, monta `Nemo.app`, lo firma ad hoc y crea el `.dmg` con `hdiutil`. Solo usa herramientas que ya vienen con macOS y Xcode, sin dependencias nuevas. Un job propio de `release.yml` lo ejecuta en un runner macOS ARM (`macos-15`, el mismo que usa `cargo-dist`), y el mismo script sirve para probarlo en local. `crates/gui/Cargo.toml` sigue con `dist = false`, porque `cargo-dist` no genera paquetes `.app`.
-- **Actualizaciones**: la interfaz no tiene `update` (ver «Alcance») y nunca comprueba versiones por su cuenta. Para actualizar, el usuario descarga el `.dmg` nuevo y arrastra `Nemo.app` encima de la anterior. Los modelos de NER y OCR no se tocan.
+- **Paquete de actualización**: el mismo script crea también `nemo-gui-aarch64-apple-darwin.app.tar.xz`, el mismo `Nemo.app` empaquetado con `tar` (sin metadatos de macOS: `COPYFILE_DISABLE=1`), con su `.sha256`. `sign-release.yml` lo firma igual que el `.dmg`. Es lo que descarga la propia interfaz para actualizarse (ver «Actualizar desde la interfaz»).
+- **Actualizaciones**: la interfaz se actualiza sola (ver «Actualizar desde la interfaz»). También se puede descargar el `.dmg` nuevo y arrastrar `Nemo.app` encima de la anterior. Los modelos de NER y OCR no se tocan.
+- **Firma de los archivos de la interfaz**: el comentario de confianza de su firma minisign es `nemo-gui <tag> <archivo>` (el de la CLI sigue siendo `nemo-cli <tag> <archivo>`).
+
+### Actualizar desde la interfaz
+
+Diseño de referencia: el lienzo «Nemo · Update notice» (tableros 1 a 5). Solo en macOS y solo para una copia instalada como `Nemo.app` (el ejecutable está en `<algo>.app/Contents/MacOS/nemo-gui`). En otros sistemas, en una copia sin paquete (por ejemplo, `cargo run`) o sin la feature `updater`, la interfaz nunca comprueba versiones y el apartado «Updates» explica por qué no se puede actualizar desde ella.
+
+- **Comprobación**:
+  - Al abrirse, si la preferencia **«Check for updates when Nemo opens»** está activada (lo está por defecto) y la última comprobación tiene más de 24 horas, la interfaz pide a GitHub la última release (`nemo_host::net::latest_release`) en segundo plano. La petición solo lleva el agente de usuario `nemo/<versión>`: nunca se envía nada de los documentos ni del sistema.
+  - Hay versión nueva si la release es SemVer mayor que la instalada (la misma comparación que `nemo update`) y tiene el paquete `nemo-gui-aarch64-apple-darwin.app.tar.xz` y su `.minisig`. Si no los tiene, se trata como si no hubiera versión nueva.
+  - Si la comprobación falla (sin conexión, GitHub no responde, respuesta inesperada), no se muestra nada y no se guarda la fecha, para volver a intentarlo en el próximo arranque.
+  - «Check now» (en Preferences) comprueba en el acto, aunque la preferencia esté desactivada y aunque no hayan pasado 24 horas. Si falla, sí se muestra el error.
+- **Aviso en la cabecera** (tablero 1): un botón redondo naranja de 26 px con una flecha de descarga blanca, justo antes de «Recover data». Solo aparece cuando hay una versión nueva, mientras se descarga o cuando ya está instalada a falta de reiniciar. Su etiqueta accesible y su ayuda emergente son «Nemo {versión} is available».
+- **Panel** (al pulsar el aviso, anclado debajo de él):
+  - **Disponible** (tablero 2): «A new version of Nemo is available», «Nemo {nueva} · you have {actual}», hasta tres novedades sacadas de las notas de la release (las líneas de lista, sin formato Markdown) con el enlace «See what's new», que abre la página de la release en el navegador, y la nota «Downloaded from GitHub ({tamaño} MB) and installed for you. Your documents, your terms list and the models are not touched.». Botones **«Later»** (cierra el panel; el aviso sigue) y **«Download and install»**.
+  - **Descargando** (tablero 3): «Updating to Nemo {nueva}», «You can keep working while it downloads.», la barra de progreso con «{descargados} of {total} MB» y los pasos «Download» e «Install the new version». **«Cancel»** detiene la descarga y borra lo descargado. Mientras se descarga se puede seguir usando Nemo con normalidad.
+  - **Lista** (tablero 4): «Nemo {nueva} is ready», «Restart Nemo to use it.» y la nota «If you are reviewing documents, the review in progress will be lost: finish and save before restarting. If you choose Later, the new version opens the next time you start Nemo.». Botones **«Later»** y **«Restart now»**, desactivado mientras se analiza, se guarda, se recupera o se instala un modelo.
+  - **Error**: el mensaje y **«Try again»**. Los mensajes no hablan de firmas ni de detalles técnicos:
+    - descarga fallida: «Nemo couldn't download the update. Check your connection and try again.»;
+    - firma inválida o paquete que no supera las comprobaciones: «The download is damaged or isn't from Nemo. Nothing was installed.»;
+    - sin permiso para escribir junto a `Nemo.app`: «Nemo can't replace itself in this folder. Download the .dmg and drag Nemo to Applications.», con el botón **«Download the .dmg»**, que abre la página de la release en el navegador.
+- **Instalación** (`nemo_host`, sin código de interfaz):
+  1. Se comprueba que se puede escribir en la carpeta que contiene `Nemo.app`; si no, error de permisos sin descargar nada.
+  2. Se descargan la firma (en memoria) y el paquete (a un fichero temporal en una carpeta oculta `.nemo-update-<pid>` junto a `Nemo.app`, para que el cambio final sea un `rename` en el mismo volumen), con los límites de tamaño y la cancelación de las descargas de modelos.
+  3. Se verifica la firma con `minisign.pub` (la clave incrustada en el ejecutable) y el comentario de confianza exacto `nemo-gui <tag> nemo-gui-aarch64-apple-darwin.app.tar.xz`.
+  4. Se descomprime con límites (tamaño total, número de entradas): solo se aceptan ficheros y carpetas bajo `Nemo.app/`. Una ruta absoluta, con `..`, un enlace simbólico o físico, o cualquier otra cosa fuera de `Nemo.app/` rechaza el paquete entero. Se conservan los permisos de ejecución. El resultado debe contener `Nemo.app/Contents/MacOS/nemo-gui` y `Nemo.app/Contents/Info.plist`.
+  5. Se cambia la aplicación: el `Nemo.app` actual se renombra dentro de la carpeta temporal, el nuevo ocupa su sitio y la carpeta temporal se borra. Si el segundo paso falla, se deshace el primero. La copia en ejecución sigue funcionando hasta que se reinicia. En cualquier error se borra la carpeta temporal y la aplicación instalada queda intacta.
+  - Lo que descarga la propia aplicación no lleva el atributo de cuarentena, así que macOS no vuelve a pedir «Abrir igualmente».
+- **Reiniciar**: «Restart now» abre la copia nueva con `open -n <ruta de Nemo.app>` y cierra la actual.
+- **Preferences › Updates** (tablero 5): la versión instalada, la etiqueta «Nemo {nueva} available» con el punto naranja cuando la hay, la casilla «Check for updates when Nemo opens» con la explicación «At most once a day, Nemo asks GitHub for the latest version. Only that question is sent, never anything from your documents.», «Last checked: {fecha}» (o «Never checked»), «Check now» y, si hay versión nueva, «Update to {nueva}», que abre el panel del aviso.
+- **Preferencias guardadas**: `gui-preferences.json` guarda, además del idioma, `check_updates` (booleano, `true` si falta) y `last_update_check` (segundos Unix de la última comprobación correcta). Guardar una preferencia nunca borra las demás.
+
 
 ## Requisitos no funcionales
 
 - Multiplataforma: Windows, macOS y Linux. Se compila un ejecutable para cada uno.
 - Rutas: compatibles con Windows (separador `\`, tildes y espacios, más de 260 caracteres) y con sistemas de ficheros que no distinguen mayúsculas. Si dos ficheros de salida coinciden sin tener en cuenta las mayúsculas, se añade un sufijo.
-- Sin telemetría. Sin red, salvo `update`, `model install`, `model status --check` y la instalación de modelos desde la interfaz gráfica. Nunca se escribe fuera de `--output` y `--map`, salvo en el directorio del modelo, y solo con `nemo model install`, `nemo model remove` o la instalación desde la interfaz gráfica; en el fichero de preferencias de la interfaz gráfica (`gui-preferences.json`), que solo guarda el idioma (ver «Idioma de la interfaz»); y en la lista de términos, solo desde la interfaz gráfica y solo cuando el usuario lo pide (ver «Lista de términos»).
+- Sin telemetría. Sin red, salvo `update`, `model install`, `model status --check`, la instalación de modelos desde la interfaz gráfica y la comprobación y descarga de actualizaciones de la interfaz gráfica. Nunca se escribe fuera de `--output` y `--map`, salvo en el directorio del modelo, y solo con `nemo model install`, `nemo model remove` o la instalación desde la interfaz gráfica; en el fichero de preferencias de la interfaz gráfica (`gui-preferences.json`), que solo guarda el idioma, si se buscan actualizaciones al abrirla y la fecha de la última comprobación (ver «Idioma de la interfaz» y «Actualizar desde la interfaz»); al lado de `Nemo.app`, solo al instalar una actualización de la interfaz; y en la lista de términos, solo desde la interfaz gráfica y solo cuando el usuario lo pide (ver «Lista de términos»).
 - Ni los logs (`--verbose`) ni el informe muestran **nunca** valores detectados, solo tipos, recuentos y ubicaciones.
 
 ## Tests
@@ -840,7 +872,7 @@ Es el logo de la cabecera (cuadrado oscuro con una «N» blanca). Se dibuja con 
   - se rechaza una salida que es el mismo fichero que una entrada: misma ruta, ruta que solo cambia en mayúsculas y enlace simbólico, también con `--force`;
   - el original queda idéntico byte a byte después de la ejecución.
 - Test de red: comprobar que `process` y `revert` no abren ninguna conexión. Basta con que el código de red solo exista en el módulo de red (`update` y `model`) y que una feature de Cargo permita compilar sin él.
-- Test de actualización: un binario con una firma inválida debe rechazarse.
+- Test de actualización: un binario con una firma inválida debe rechazarse. En la interfaz, un paquete de actualización con una firma inválida, con rutas fuera de `Nemo.app` o con enlaces se rechaza sin tocar la aplicación instalada.
 - CI en GitHub Actions con una matriz `ubuntu-latest`, `macos-latest` y `windows-latest`: `cargo fmt --check`, `cargo clippy -D warnings` y `cargo test`.
 
 ## Ideas para el futuro
