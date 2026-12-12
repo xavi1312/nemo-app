@@ -8,8 +8,8 @@
 //!
 //! 1. Each page is checked ([`content::plan`]): content streams it cannot
 //!    decode, text drawn with operators the extractor does not read, text in
-//!    Form XObjects and fonts whose codes cannot be split all send the PDF to
-//!    Markdown.
+//!    the Form XObjects they draw and fonts whose codes cannot be split all
+//!    send the PDF to Markdown.
 //! 2. The text is read again exactly like the extractor reads it, with the
 //!    character code each character comes from ([`read`]); it must be the
 //!    analyzed text.
@@ -65,7 +65,8 @@ pub enum MarkdownReason {
     Font,
     /// Text drawn with an operator the extractor does not read (`'`, `"`).
     TextOperator,
-    /// Text inside a Form XObject.
+    /// Text inside a Form XObject or tiling pattern the pages draw (one
+    /// nothing draws is left behind).
     FormXObject,
     /// A content stream with a compression Nemo cannot read.
     Compression,

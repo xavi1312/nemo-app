@@ -1,7 +1,8 @@
 //! The output document, built from an allow-list: only what is needed to
-//! draw the pages is copied (page tree, page boxes, fonts, colour spaces,
-//! graphics states, shadings, patterns and Form XObjects without text).
-//! Everything else is left behind and counted per kind.
+//! draw the pages is copied (page tree, page boxes, and the fonts, colour
+//! spaces, graphics states, shadings, patterns and Form XObjects without
+//! text that the content selects). Everything else is left behind and
+//! counted per kind.
 
 mod copy;
 
@@ -10,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use pdf_extract::xref::XrefType;
 use pdf_extract::{Dictionary, Document, Object, ObjectId, Stream};
 
-use super::content::clean_drawing;
+use super::content::{Used, clean_drawing, used};
 use super::objects::{dict_at, inherited, name_at, operations, resolve, stream_bytes};
 use super::{MarkdownReason, RedactError, Removed};
 use copy::Kind;
@@ -79,6 +80,10 @@ const DRAWING: &[&[u8]] = &[
     b"YStep",
 ];
 
+/// Colour spaces drawn with without being selected: they replace the device
+/// colour spaces.
+const DEFAULT_COLOR_SPACES: &[&[u8]] = &[b"DefaultGray", b"DefaultRGB", b"DefaultCMYK"];
+
 /// Most outline items or name tree entries walked when counting.
 const MAX_COUNTED: usize = 100_000;
 
@@ -91,8 +96,17 @@ pub(super) struct Builder<'a> {
     copied: HashMap<(ObjectId, Kind), ObjectId>,
     /// Form XObjects and tiling patterns already cleaned.
     drawings: HashMap<ObjectId, Result<ObjectId, MarkdownReason>>,
+    /// Resource entries (dictionary, category, name) some content selects,
+    /// and those left behind somewhere because it did not.
+    selected: HashSet<Entry>,
+    unselected: HashSet<Entry>,
     removed: BTreeMap<Removed, usize>,
 }
+
+/// A resource entry of the original: the address of its resources
+/// dictionary (which lives as long as the original), its category and its
+/// name.
+type Entry = (usize, Vec<u8>, Vec<u8>);
 
 impl<'a> Builder<'a> {
     pub fn new(src: &'a Document) -> Self {
@@ -104,6 +118,8 @@ impl<'a> Builder<'a> {
             out,
             copied: HashMap::new(),
             drawings: HashMap::new(),
+            selected: HashSet::new(),
+            unselected: HashSet::new(),
             removed: BTreeMap::new(),
         }
     }
@@ -114,23 +130,30 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// The resources of a page or drawing for the output: fonts, colour
-    /// spaces, shadings and graphics states are copied; patterns and Form
-    /// XObjects are cleaned; images and marked-content properties are left
-    /// behind (their `Do` is removed from the content).
-    pub fn resources(&mut self, res: &'a Dictionary) -> Result<Dictionary, MarkdownReason> {
+    /// The resources of a page or drawing for the output, keeping only the
+    /// entries its content selects (`used`): fonts, colour spaces, shadings
+    /// and graphics states are copied; patterns and Form XObjects are
+    /// cleaned; images and marked-content properties are left behind (their
+    /// `Do` is removed from the content). An entry nothing selects is left
+    /// behind and counted, once, when the output is written.
+    pub fn resources(
+        &mut self,
+        res: &'a Dictionary,
+        used: &Used,
+    ) -> Result<Dictionary, MarkdownReason> {
         let src = self.src;
         let mut out = Dictionary::new();
         for (key, value) in res.iter() {
-            let Ok(entries) = resolve(src, value).as_dict() else {
+            let Ok(all) = resolve(src, value).as_dict() else {
                 continue;
             };
+            let entries = self.selected_entries(res, key, all, used);
             match key.as_slice() {
                 b"Font" => {
                     // Type3 glyphs are drawings of their own; text in one
-                    // was refused before, and an unused one is left behind.
+                    // was refused before.
                     let mut fonts = Dictionary::new();
-                    for (name, font) in entries.iter() {
+                    for (name, font) in entries {
                         let dict = resolve(src, font).as_dict().ok();
                         if dict.and_then(|d| name_at(src, d, b"Subtype")) == Some(b"Type3") {
                             self.count(Removed::OtherParts, 1);
@@ -147,7 +170,7 @@ impl<'a> Builder<'a> {
                         Kind::ColorSpace
                     };
                     let mut kept = Dictionary::new();
-                    for (name, entry) in entries.iter() {
+                    for (name, entry) in entries {
                         let copy = self.copy_as(entry, kind);
                         if !matches!(copy, Object::Null) {
                             kept.set(name.clone(), copy);
@@ -157,7 +180,7 @@ impl<'a> Builder<'a> {
                 }
                 b"ExtGState" => {
                     let mut states = Dictionary::new();
-                    for (name, state) in entries.iter() {
+                    for (name, state) in entries {
                         // The extractor ignores a font set this way.
                         if resolve(src, state).as_dict().is_ok_and(|s| s.has(b"Font")) {
                             return Err(MarkdownReason::Font);
@@ -168,7 +191,7 @@ impl<'a> Builder<'a> {
                 }
                 b"Pattern" => {
                     let mut patterns = Dictionary::new();
-                    for (name, pattern) in entries.iter() {
+                    for (name, pattern) in entries {
                         let copy = match (pattern, resolve(src, pattern)) {
                             (Object::Reference(id), Object::Stream(_)) => {
                                 Object::Reference(self.drawing(*id, res)?)
@@ -184,7 +207,7 @@ impl<'a> Builder<'a> {
                 }
                 b"XObject" => {
                     let mut forms = Dictionary::new();
-                    for (name, xobject) in entries.iter() {
+                    for (name, xobject) in entries {
                         let (Object::Reference(id), Object::Stream(stream)) =
                             (xobject, resolve(src, xobject))
                         else {
@@ -200,6 +223,42 @@ impl<'a> Builder<'a> {
             }
         }
         Ok(out)
+    }
+
+    /// The entries of `all`, the `category` dictionary of `res`, that `used`
+    /// selects. The others are noted as left behind, except images, whose
+    /// `Do` is counted instead, and marked-content properties, never copied.
+    fn selected_entries(
+        &mut self,
+        res: &Dictionary,
+        category: &[u8],
+        all: &'a Dictionary,
+        used: &Used,
+    ) -> Vec<(&'a Vec<u8>, &'a Object)> {
+        let src = self.src;
+        let address = std::ptr::from_ref(res).addr();
+        let mut selected = Vec::new();
+        for (name, value) in all.iter() {
+            let entry = (address, category.to_vec(), name.clone());
+            let default =
+                category == b"ColorSpace" && DEFAULT_COLOR_SPACES.contains(&name.as_slice());
+            if default || used.has(category, name) {
+                self.selected.insert(entry);
+                selected.push((name, value));
+                continue;
+            }
+            let counted = match category {
+                b"XObject" => resolve(src, value)
+                    .as_stream()
+                    .is_ok_and(|s| name_at(src, &s.dict, b"Subtype") == Some(b"Form")),
+                b"Properties" => false,
+                _ => true,
+            };
+            if counted {
+                self.unselected.insert(entry);
+            }
+        }
+        selected
     }
 
     /// A Form XObject or tiling pattern for the output, cleaned (see
@@ -237,8 +296,10 @@ impl<'a> Builder<'a> {
             .map_err(|_| MarkdownReason::Mismatch)?;
         let ops = operations(&stream_bytes(stream)?)?;
         let own = dict_at(src, &stream.dict, b"Resources");
+        // Without resources of its own, it selects from `parent`, whose
+        // content counted what it selects.
         let resources = match own {
-            Some(own) => Some(self.resources(own)?),
+            Some(own) => Some(self.resources(own, &used(src, &ops, Some(own))?)?),
             None => None,
         };
         let ops = clean_drawing(src, &ops, Some(own.unwrap_or(parent)), self)?;
@@ -322,6 +383,8 @@ impl<'a> Builder<'a> {
         if encrypted {
             self.count(Removed::Encryption, 1);
         }
+        let unselected = self.unselected.difference(&self.selected).count();
+        self.count(Removed::OtherParts, unselected);
         let mut bytes = Vec::new();
         self.out
             .save_to(&mut bytes)

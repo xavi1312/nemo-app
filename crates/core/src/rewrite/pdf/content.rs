@@ -2,7 +2,7 @@
 //! glyphs of the values (and of everything that is not drawn safely), and
 //! the black bars.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use pdf_extract::content::{Content, Operation};
@@ -63,7 +63,7 @@ pub(super) fn plan<'a>(
     let ops = operations(&bytes)?;
     let resources = inherited(doc, dict, b"Resources").and_then(|o| o.as_dict().ok());
     let new_resources = match resources {
-        Some(resources) => builder.resources(resources)?,
+        Some(resources) => builder.resources(resources, &used(doc, &ops, Some(resources))?)?,
         None => Dictionary::new(),
     };
     let fonts = text_fonts(doc, &ops, resources)?;
@@ -212,6 +212,82 @@ pub(super) fn clean_drawing(
         }
     }
     Ok(out)
+}
+
+/// The resources a content stream selects by name, per resource category
+/// (`Font`, `XObject`…).
+#[derive(Debug, Default)]
+pub(super) struct Used(HashMap<&'static [u8], HashSet<Vec<u8>>>);
+
+impl Used {
+    pub fn has(&self, category: &[u8], name: &[u8]) -> bool {
+        self.0
+            .get(category)
+            .is_some_and(|names| names.contains(name))
+    }
+
+    fn add(&mut self, category: &'static [u8], name: Option<&Object>) {
+        if let Some(Ok(name)) = name.map(Object::as_name) {
+            self.0.entry(category).or_default().insert(name.to_vec());
+        }
+    }
+}
+
+/// The resources `ops` select from `resources`, including those of the Form
+/// XObjects and tiling patterns they draw that have no resources of their
+/// own (and so draw with these).
+pub(super) fn used(
+    doc: &Document,
+    ops: &[Operation],
+    resources: Option<&Dictionary>,
+) -> Result<Used, MarkdownReason> {
+    let mut used = Used::default();
+    let mut seen = HashSet::new();
+    let mut pending = used.scan(doc, ops, resources);
+    while let Some(id) = pending.pop() {
+        let Ok(stream) = doc.get_object(id).and_then(Object::as_stream) else {
+            continue;
+        };
+        if !stream.dict.has(b"Resources") && seen.insert(id) {
+            let ops = operations(&stream_bytes(stream)?)?;
+            pending.extend(used.scan(doc, &ops, resources));
+        }
+    }
+    Ok(used)
+}
+
+impl Used {
+    /// Adds what `ops` select; returns the objects they select by
+    /// reference, which may be drawings.
+    fn scan(
+        &mut self,
+        doc: &Document,
+        ops: &[Operation],
+        resources: Option<&Dictionary>,
+    ) -> Vec<ObjectId> {
+        let mut selected = Vec::new();
+        for op in ops {
+            let (category, name): (&'static [u8], _) = match op.operator.as_str() {
+                "Tf" => (b"Font", op.operands.first()),
+                "gs" => (b"ExtGState", op.operands.first()),
+                "CS" | "cs" => (b"ColorSpace", op.operands.first()),
+                "SCN" | "scn" => (b"Pattern", op.operands.last()),
+                "sh" => (b"Shading", op.operands.first()),
+                "Do" => (b"XObject", op.operands.first()),
+                _ => continue,
+            };
+            self.add(category, name);
+            let entry = name.and_then(|n| n.as_name().ok()).and_then(|n| {
+                resources
+                    .and_then(|r| dict_at(doc, r, category))
+                    .and_then(|entries| entries.get(n).ok())
+            });
+            if let Some(Object::Reference(id)) = entry {
+                selected.push(*id);
+            }
+        }
+        selected
+    }
 }
 
 enum XObject {
