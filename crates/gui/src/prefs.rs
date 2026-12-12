@@ -1,15 +1,19 @@
-//! The interface language and the only preference the GUI keeps on disk
-//! (SPEC «Idioma de la interfaz»).
+//! The interface language and the other preferences the GUI keeps on disk
+//! (SPEC «Idioma de la interfaz» and «Actualizar desde la interfaz»).
 //!
-//! The choice is saved in `gui-preferences.json` inside the user config
+//! They are saved in `gui-preferences.json` inside the user config
 //! directory: `~/Library/Application Support/nemo` on macOS, `%APPDATA%\nemo`
 //! on Windows and `$XDG_CONFIG_HOME/nemo` (or `~/.config/nemo`) elsewhere.
-//! The file holds the language and nothing else: never paths or values.
+//! The file holds the language, whether to look for updates when the GUI
+//! opens and when it last did, and nothing else: never paths or values.
+//! Saving one preference keeps the others, and keys this version does not
+//! know are left as they are.
 
 use std::env;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// Name of the preferences file inside the config directory.
 const FILE_NAME: &str = "gui-preferences.json";
@@ -81,18 +85,87 @@ pub fn preferences_path() -> Option<PathBuf> {
     Some(config_dir()?.join("nemo").join(FILE_NAME))
 }
 
-/// The saved language. A missing, unreadable or damaged file, or an
-/// unsupported language in it, counts as no choice.
-pub fn load(path: &Path) -> Option<Language> {
-    let text = fs::read_to_string(path).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    Language::from_code(value.get("language")?.as_str()?)
+/// What the GUI remembers between runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Preferences {
+    /// The saved language; `None` until the user picks one.
+    pub language: Option<Language>,
+    /// Whether to look for a newer version when the GUI opens.
+    pub check_updates: bool,
+    /// Unix seconds of the last successful check for updates.
+    pub last_update_check: Option<u64>,
 }
 
-/// Saves the language, atomically. Other keys are not kept: the file holds
-/// only the language.
-pub fn save(path: &Path, language: Language) -> io::Result<()> {
-    let text = serde_json::json!({ "language": language.code() }).to_string();
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            language: None,
+            check_updates: true,
+            last_update_check: None,
+        }
+    }
+}
+
+/// The saved preferences. A missing, unreadable or damaged file counts as
+/// the defaults, and so does any key that is missing or has an unexpected
+/// value (an unsupported language, for example).
+pub fn load(path: &Path) -> Preferences {
+    let value = fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let Some(value) = value else {
+        return Preferences::default();
+    };
+    Preferences {
+        language: value
+            .get("language")
+            .and_then(serde_json::Value::as_str)
+            .and_then(Language::from_code),
+        check_updates: value
+            .get("check_updates")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true),
+        last_update_check: value
+            .get("last_update_check")
+            .and_then(serde_json::Value::as_u64),
+    }
+}
+
+/// Saves the language, atomically, keeping the other preferences.
+pub fn save_language(path: &Path, language: Language) -> io::Result<()> {
+    set(path, "language", language.code().into())
+}
+
+/// Saves whether to look for updates when the GUI opens.
+pub fn save_check_updates(path: &Path, enabled: bool) -> io::Result<()> {
+    set(path, "check_updates", enabled.into())
+}
+
+/// Saves when the last successful check for updates happened (Unix seconds).
+pub fn save_last_update_check(path: &Path, seconds: u64) -> io::Result<()> {
+    set(path, "last_update_check", seconds.into())
+}
+
+/// Serialises the saves: a check that ends while the user changes the
+/// language must not lose either.
+static SAVE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Sets one key of the file, atomically. The rest of the file is kept; a
+/// damaged file is replaced.
+fn set(path: &Path, key: &str, value: serde_json::Value) -> io::Result<()> {
+    let _guard = SAVE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut object = fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| match value {
+            serde_json::Value::Object(map) => Some(map),
+            _ => None,
+        })
+        .unwrap_or_default();
+    object.insert(key.to_owned(), value);
+    let text = serde_json::Value::Object(object).to_string();
     nemo_core::write_atomically(path, format!("{text}\n")).map_err(io::Error::other)
 }
 
@@ -174,13 +247,13 @@ mod tests {
     fn the_choice_survives_a_restart() {
         let dir = scratch("restart");
         let path = dir.join("nemo").join(FILE_NAME);
-        assert_eq!(load(&path), None);
-        save(&path, Language::Catalan).unwrap();
-        assert_eq!(load(&path), Some(Language::Catalan));
+        assert_eq!(load(&path).language, None);
+        save_language(&path, Language::Catalan).unwrap();
+        assert_eq!(load(&path).language, Some(Language::Catalan));
         let text = fs::read_to_string(&path).unwrap();
         assert_eq!(text, "{\"language\":\"ca\"}\n");
-        save(&path, Language::Spanish).unwrap();
-        assert_eq!(load(&path), Some(Language::Spanish));
+        save_language(&path, Language::Spanish).unwrap();
+        assert_eq!(load(&path).language, Some(Language::Spanish));
         // No temporary file is left next to it.
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
         fs::remove_dir_all(dir).unwrap();
@@ -198,8 +271,96 @@ mod tests {
             "[]",
         ] {
             fs::write(&path, content).unwrap();
-            assert_eq!(load(&path), None, "{content}");
+            assert_eq!(load(&path).language, None, "{content}");
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn every_preference_survives_a_round_trip() {
+        let dir = scratch("round-trip");
+        let path = dir.join("nemo").join(FILE_NAME);
+        save_language(&path, Language::Catalan).unwrap();
+        save_check_updates(&path, false).unwrap();
+        save_last_update_check(&path, 1_700_000_000).unwrap();
+        assert_eq!(
+            load(&path),
+            Preferences {
+                language: Some(Language::Catalan),
+                check_updates: false,
+                last_update_check: Some(1_700_000_000),
+            }
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_older_file_with_only_the_language_loads_with_defaults() {
+        let dir = scratch("older");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        fs::write(&path, "{\"language\":\"ca\"}\n").unwrap();
+        assert_eq!(
+            load(&path),
+            Preferences {
+                language: Some(Language::Catalan),
+                check_updates: true,
+                last_update_check: None,
+            }
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_file_gives_the_defaults() {
+        let dir = scratch("missing");
+        let loaded = load(&dir.join(FILE_NAME));
+        assert_eq!(loaded, Preferences::default());
+        assert!(loaded.check_updates);
+    }
+
+    #[test]
+    fn saving_one_preference_keeps_the_others_and_unknown_keys() {
+        let dir = scratch("keeps");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        fs::write(
+            &path,
+            "{\"language\":\"ca\",\"check_updates\":false,\"last_update_check\":42,\"future\":[1]}",
+        )
+        .unwrap();
+        save_last_update_check(&path, 100).unwrap();
+        let loaded = load(&path);
+        assert_eq!(loaded.language, Some(Language::Catalan));
+        assert!(!loaded.check_updates);
+        assert_eq!(loaded.last_update_check, Some(100));
+        save_language(&path, Language::Spanish).unwrap();
+        let loaded = load(&path);
+        assert_eq!(loaded.language, Some(Language::Spanish));
+        assert_eq!(loaded.last_update_check, Some(100));
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"future\":[1]"), "{text}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_file_is_replaced_when_saving() {
+        let dir = scratch("replaced");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        fs::write(&path, "[1, 2").unwrap();
+        save_check_updates(&path, false).unwrap();
+        assert!(!load(&path).check_updates);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn wrong_typed_update_keys_fall_back_to_the_defaults() {
+        let dir = scratch("typed");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        fs::write(&path, "{\"check_updates\":\"no\",\"last_update_check\":-3}").unwrap();
+        assert_eq!(load(&path), Preferences::default());
         fs::remove_dir_all(dir).unwrap();
     }
 

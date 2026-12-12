@@ -1,0 +1,372 @@
+// Updating Nemo from inside itself (SPEC «Actualizar desde la interfaz»):
+// the orange badge in the header with its panel, and the Updates card of the
+// Preferences screen.
+
+import { ProgressIndicator } from "std-widgets.slint";
+import { Theme, NemoButton, Card, Icon, VCenter } from "theme.slint";
+import { AppState } from "state.slint";
+
+// A download arrow on a coloured circle, for the panel's heading.
+component RoundIcon inherits Rectangle {
+    in property <color> tint-bg;
+    in property <string> shape;
+    in property <color> tint: Theme.accent-text;
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    background: root.tint-bg;
+    Icon { shape: root.shape; tint: root.tint; size: 16px; line: 2.2px; }
+}
+
+// One of the two steps of a download: a circle marker and its name.
+component UpdateStep inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> current;
+    spacing: 8px;
+    VCenter {
+        Rectangle {
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            border-width: root.current ? 4px : 1.5px;
+            border-color: root.current ? Theme.accent : Theme.border-strong;
+            background: Theme.surface;
+        }
+    }
+    Text {
+        text: root.text;
+        font-size: 13px;
+        font-weight: root.current ? 700 : 400;
+        color: root.current ? Theme.accent : Theme.muted;
+        vertical-alignment: center;
+    }
+}
+
+// What the panel shows for the current state. `close` is «Later» and the
+// click outside; the parent PopupWindow closes itself.
+component UpdatePanelContent inherits VerticalLayout {
+    callback close();
+    padding: 18px;
+    spacing: 14px;
+
+    // Available.
+    if AppState.update-state == 1: VerticalLayout {
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            RoundIcon { tint-bg: Theme.update; shape: "M12 4v12M6 11l6 6 6-6M5 20h14"; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text { text: @tr("A new version of Nemo is available"); font-size: 15px; font-weight: 700; wrap: word-wrap; }
+                Text { text: @tr("Nemo {} · you have {}", AppState.update-version, AppState.current-version); font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+            }
+        }
+        Rectangle {
+            background: Theme.background;
+            border-radius: 10px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 6px;
+                if AppState.update-notes.length > 0: Text { text: @tr("What's new"); font-size: 12px; font-weight: 700; color: Theme.muted; }
+                for note in AppState.update-notes: Text { text: "• " + note; font-size: 13px; wrap: word-wrap; }
+                Rectangle {
+                    height: link.preferred-height;
+                    accessible-role: button;
+                    accessible-label: @tr("See what's new");
+                    accessible-action-default => { AppState.update-open-page(); }
+                    link := Text {
+                        text: @tr("See what's new");
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: Theme.accent;
+                        horizontal-alignment: left;
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { AppState.update-open-page(); } }
+                }
+            }
+        }
+        Text {
+            text: @tr("Downloaded from GitHub ({} MB) and installed for you. Your documents, your terms list and the models are not touched.", AppState.update-size-mb);
+            font-size: 12px;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            NemoButton { text: @tr("Later"); control-height: 36px; font-size: 13px; clicked => { root.close(); } }
+            NemoButton { text: @tr("Download and install"); primary: true; control-height: 36px; font-size: 13px; clicked => { AppState.update-download(); } }
+        }
+    }
+
+    // Downloading.
+    if AppState.update-state == 2: VerticalLayout {
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            RoundIcon { tint-bg: Theme.update; shape: "M12 4v12M6 11l6 6 6-6M5 20h14"; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text { text: @tr("Updating to Nemo {}", AppState.update-version); font-size: 15px; font-weight: 700; wrap: word-wrap; }
+                Text { text: @tr("You can keep working while it downloads."); font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                Text { text: @tr("Downloading"); font-size: 12px; color: Theme.text-soft; horizontal-stretch: 1; }
+                if AppState.update-total-mb > 0: Text {
+                    text: @tr("{} of {} MB", AppState.update-downloaded-mb, AppState.update-total-mb);
+                    font-size: 12px;
+                    color: Theme.muted;
+                }
+            }
+            ProgressIndicator {
+                height: 6px;
+                indeterminate: AppState.update-total-mb == 0;
+                progress: AppState.update-total-mb == 0 ? 0 : AppState.update-downloaded-mb / AppState.update-total-mb;
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            // The install starts once every megabyte is here.
+            UpdateStep { text: @tr("Download"); current: AppState.update-total-mb == 0 || AppState.update-downloaded-mb < AppState.update-total-mb; }
+            UpdateStep { text: @tr("Install the new version"); current: AppState.update-total-mb > 0 && AppState.update-downloaded-mb >= AppState.update-total-mb; }
+        }
+        HorizontalLayout {
+            alignment: end;
+            NemoButton { text: @tr("Cancel"); control-height: 36px; font-size: 13px; clicked => { AppState.update-cancel(); } }
+        }
+    }
+
+    // Ready to restart.
+    if AppState.update-state == 3: VerticalLayout {
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 12px;
+            RoundIcon { tint-bg: Theme.ok-bg; tint: Theme.ok; shape: "M5 12l5 5 9-10"; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text { text: @tr("Nemo {} is ready", AppState.update-version); font-size: 15px; font-weight: 700; wrap: word-wrap; }
+                Text { text: @tr("Restart Nemo to use it."); font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+            }
+        }
+        Text {
+            text: @tr("If you are reviewing documents, the review in progress will be lost: finish and save before restarting. If you choose Later, the new version opens the next time you start Nemo.");
+            font-size: 12px;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+        if AppState.update-restart-failed: Text {
+            text: @tr("Nemo couldn't restart. Close it and open it again to use the new version.");
+            font-size: 12px;
+            color: Theme.danger;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            NemoButton { text: @tr("Later"); control-height: 36px; font-size: 13px; clicked => { root.close(); } }
+            NemoButton {
+                text: @tr("Restart now");
+                primary: true;
+                control-height: 36px;
+                font-size: 13px;
+                enabled: !AppState.locked;
+                clicked => { AppState.update-restart(); }
+            }
+        }
+    }
+
+    // Failed.
+    if AppState.update-state == 4: VerticalLayout {
+        spacing: 14px;
+        Text { text: AppState.update-error-text(); font-size: 13px; color: Theme.danger; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            if AppState.update-error-kind == 3: NemoButton {
+                text: @tr("Download the .dmg");
+                control-height: 36px;
+                font-size: 13px;
+                clicked => { AppState.update-open-page(); }
+            }
+            NemoButton { text: @tr("Try again"); primary: true; control-height: 36px; font-size: 13px; clicked => { AppState.update-download(); } }
+        }
+    }
+}
+
+// The round orange badge of the header, shown while an update is available,
+// downloading or waiting for a restart, and the panel it opens. Stays usable
+// while a task runs (only «Restart now» waits). The panel can also be asked
+// for by AppState.update-panel-request.
+export component UpdateBadge inherits Rectangle {
+    property <int> request: AppState.update-panel-request;
+    // 32 px for the ring and a little more room before «Recover data»; no
+    // room at all while there is no update.
+    width: AppState.update-state > 0 ? 36px : 0px;
+    // Slint 1.19 has no tooltip widget: the text is the accessible label.
+    changed request => { panel.show(); }
+
+    badge := Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: 32px;
+        height: 32px;
+        visible: AppState.update-state > 0;
+        border-radius: 16px;
+        background: Theme.update-ring;
+        accessible-role: button;
+        accessible-label: @tr("Nemo {} is available", AppState.update-version);
+        accessible-action-default => { panel.show(); }
+        Rectangle {
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            background: Theme.update;
+            Icon { shape: "M12 4v12M6 11l6 6 6-6M5 20h14"; tint: #FFFFFF; size: 14px; line: 2.4px; }
+        }
+        TouchArea { enabled: AppState.update-state > 0; mouse-cursor: pointer; clicked => { panel.show(); } }
+
+        panel := PopupWindow {
+            x: badge.width - 380px;
+            y: badge.height + 8px;
+            width: 380px;
+            Rectangle {
+                background: Theme.surface;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: Theme.border;
+                drop-shadow-blur: 24px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: #17191C26;
+            }
+            UpdatePanelContent { close => { panel.close(); } }
+        }
+    }
+}
+
+// A tick box with its label.
+component Tick inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    callback toggled();
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border-width: 1.5px;
+    border-color: root.checked ? Theme.accent : #9AA0A6;
+    background: root.checked ? Theme.accent : Theme.surface;
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggled(); }
+    if root.checked: Icon { shape: "M5 12l5 5 9-10"; tint: #FFFFFF; size: 12px; line: 3px; x: 3px; y: 3px; }
+    TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
+}
+
+// «Updates» on the Preferences screen: the installed version, whether to
+// look at startup, and checking now.
+export component UpdatesCard inherits Card {
+    VerticalLayout {
+        padding: 22px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                Text { text: @tr("Updates"); font-size: 16px; font-weight: 700; }
+                Text { text: @tr("Installed version: Nemo {}", AppState.current-version); font-size: 13px; color: Theme.muted; }
+            }
+            if AppState.update-state > 0: VCenter {
+                Rectangle {
+                    height: 24px;
+                    width: pill-label.preferred-width + 34px;
+                    border-radius: 12px;
+                    background: Theme.warn-pill;
+                    Rectangle { x: 12px; y: 8px; width: 8px; height: 8px; border-radius: 4px; background: Theme.update; }
+                    pill-label := Text {
+                        x: 26px;
+                        text: @tr("Nemo {} available", AppState.update-version);
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: Theme.warn-pill-text;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        if !AppState.update-supported: Text {
+            text: @tr("Nemo can only update itself when it is installed as Nemo.app on macOS. Download the new version from the Nemo releases on GitHub.");
+            font-size: 13px;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+
+        if AppState.update-supported: Rectangle {
+            background: Theme.background;
+            border-radius: 10px;
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 12px;
+                Tick {
+                    y: 1px;
+                    checked: AppState.update-check-enabled;
+                    label: @tr("Check for updates when Nemo opens");
+                    toggled => { AppState.update-set-check-enabled(!AppState.update-check-enabled); }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    Text { text: @tr("Check for updates when Nemo opens"); font-size: 14px; font-weight: 500; }
+                    Text {
+                        text: @tr("At most once a day, Nemo asks GitHub for the latest version. Only that question is sent, never anything from your documents.");
+                        font-size: 12px;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        if AppState.update-supported: HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: AppState.update-checking ? @tr("Checking…")
+                    : AppState.update-last-checked == "" ? @tr("Never checked")
+                    : @tr("Last checked: {}", AppState.update-last-checked);
+                font-size: 13px;
+                color: Theme.muted;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            NemoButton {
+                text: @tr("Check now");
+                control-height: 36px;
+                font-size: 13px;
+                enabled: !AppState.update-checking && AppState.update-state != 2;
+                clicked => { AppState.update-check-now(); }
+            }
+            if AppState.update-state > 0: NemoButton {
+                text: @tr("Update to {}", AppState.update-version);
+                primary: true;
+                control-height: 36px;
+                font-size: 13px;
+                clicked => { AppState.update-panel-request += 1; }
+            }
+        }
+
+        if AppState.update-check-error: Text {
+            text: @tr("Nemo couldn't check for updates. Check your connection and try again.");
+            font-size: 13px;
+            color: Theme.danger;
+            wrap: word-wrap;
+        }
+    }
+}

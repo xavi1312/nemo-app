@@ -32,7 +32,7 @@ Trabaja por fases y no empieces una nueva hasta que la anterior tenga los tests 
 
 ## Reglas
 
-- **Sin red**: ningún código puede hacer conexiones de red en tiempo de ejecución, excepto `update`, `model install`, `model status --check` y la instalación de modelos desde la interfaz gráfica. El código de red vive solo en un módulo de red, detrás de la feature de Cargo `updater`, y `core` nunca depende de él.
+- **Sin red**: ningún código puede hacer conexiones de red en tiempo de ejecución, excepto `update`, `model install`, `model status --check`, la instalación de modelos desde la interfaz gráfica y la comprobación y descarga de actualizaciones de la interfaz gráfica (ver «Actualizar desde la interfaz» en `SPEC.md`). El código de red vive solo en un módulo de red, detrás de la feature de Cargo `updater`, y `core` nunca depende de él.
 - **Escrituras atómicas**: los ficheros de salida se escriben en un temporal y después se renombran.
 - **Sin datos reales**: en tests, fixtures, ejemplos y comentarios, usa solo datos inventados.
 - **No registrar valores detectados** en logs, errores, panics ni en el informe: solo tipos, recuentos y ubicaciones.

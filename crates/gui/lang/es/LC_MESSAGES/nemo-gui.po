@@ -1268,3 +1268,149 @@ msgstr "su texto no coincide con el que se analizó"
 #: done.slint
 msgid "it has text Nemo cannot read"
 msgstr "tiene texto que Nemo no sabe leer"
+
+#: update.slint
+msgid "Nemo {} is available"
+msgstr "Nemo {} está disponible"
+
+#: update.slint
+msgid "A new version of Nemo is available"
+msgstr "Hay una versión nueva de Nemo"
+
+#: update.slint
+msgid "Nemo {} · you have {}"
+msgstr "Nemo {} · tienes la {}"
+
+#: update.slint
+msgid "What's new"
+msgstr "Novedades"
+
+#: update.slint
+msgid "See what's new"
+msgstr "Ver todas las novedades"
+
+#: update.slint
+msgid "Downloaded from GitHub ({} MB) and installed for you. Your documents, your terms list and the models are not touched."
+msgstr "Nemo la descarga de GitHub ({} MB) y la instala por ti. Tus documentos, tu lista de términos y los modelos no se tocan."
+
+#: update.slint
+msgid "Later"
+msgstr "Más tarde"
+
+#: update.slint
+msgid "Download and install"
+msgstr "Descargar e instalar"
+
+#: update.slint
+msgid "Updating to Nemo {}"
+msgstr "Actualizando a Nemo {}"
+
+#: update.slint
+msgid "You can keep working while it downloads."
+msgstr "Puedes seguir trabajando mientras se descarga."
+
+#: models.slint
+#: update.slint
+msgid "Downloading"
+msgstr "Descargando"
+
+#: update.slint
+msgid "{} of {} MB"
+msgstr "{} de {} MB"
+
+#: models.slint
+#: update.slint
+msgid "Download"
+msgstr "Descargar"
+
+#: update.slint
+msgid "Install the new version"
+msgstr "Instalar la versión nueva"
+
+#: update.slint
+msgid "Nemo {} is ready"
+msgstr "Nemo {} está lista"
+
+#: update.slint
+msgid "Restart Nemo to use it."
+msgstr "Reinicia Nemo para usarla."
+
+#: update.slint
+msgid "If you are reviewing documents, the review in progress will be lost: finish and save before restarting. If you choose Later, the new version opens the next time you start Nemo."
+msgstr "Si estás revisando documentos, la revisión en curso se perderá: termínala y guárdala antes de reiniciar. Si eliges «Más tarde», la versión nueva se abrirá la próxima vez que inicies Nemo."
+
+#: update.slint
+msgid "Restart now"
+msgstr "Reiniciar ahora"
+
+#: update.slint
+msgid "Nemo couldn't restart. Close it and open it again to use the new version."
+msgstr "Nemo no ha podido reiniciarse. Cierra Nemo y vuelve a abrirlo para usar la versión nueva."
+
+#: state.slint
+msgid "Nemo couldn't download the update. Check your connection and try again."
+msgstr "Nemo no ha podido descargar la actualización. Revisa tu conexión y vuelve a intentarlo."
+
+#: state.slint
+msgid "The download is damaged or isn't from Nemo. Nothing was installed."
+msgstr "La descarga está dañada o no procede de Nemo. No se ha instalado nada."
+
+#: state.slint
+msgid "Nemo can't replace itself in this folder. Download the .dmg and drag Nemo to Applications."
+msgstr "Nemo no puede reemplazarse en esta carpeta. Descarga el .dmg y arrastra Nemo a Aplicaciones."
+
+#: update.slint
+msgid "Download the .dmg"
+msgstr "Descarga el .dmg"
+
+#: update.slint
+msgid "Try again"
+msgstr "Intentar de nuevo"
+
+#: update.slint
+msgid "Updates"
+msgstr "Actualizaciones"
+
+#: update.slint
+msgid "Installed version: Nemo {}"
+msgstr "Versión instalada: Nemo {}"
+
+#: update.slint
+msgid "Nemo {} available"
+msgstr "Nemo {} disponible"
+
+#: update.slint
+msgid "Check for updates when Nemo opens"
+msgstr "Buscar actualizaciones al abrir Nemo"
+
+#: update.slint
+msgid "At most once a day, Nemo asks GitHub for the latest version. Only that question is sent, never anything from your documents."
+msgstr "Como máximo una vez al día, Nemo pregunta a GitHub por la última versión. Solo se envía esa consulta, nunca nada de tus documentos."
+
+#: update.slint
+msgid "Last checked: {}"
+msgstr "Última comprobación: {}"
+
+#: update.slint
+msgid "Never checked"
+msgstr "Nunca comprobado"
+
+#: update.slint
+msgid "Checking…"
+msgstr "Comprobando…"
+
+#: update.slint
+msgid "Check now"
+msgstr "Buscar ahora"
+
+#: update.slint
+msgid "Update to {}"
+msgstr "Actualizar a {}"
+
+#: update.slint
+msgid "Nemo couldn't check for updates. Check your connection and try again."
+msgstr "Nemo no ha podido buscar actualizaciones. Revisa tu conexión y vuelve a intentarlo."
+
+#: update.slint
+msgid "Nemo can only update itself when it is installed as Nemo.app on macOS. Download the new version from the Nemo releases on GitHub."
+msgstr "Nemo solo puede actualizarse a sí mismo cuando está instalado como Nemo.app en macOS. Descarga la versión nueva desde las publicaciones de Nemo en GitHub."

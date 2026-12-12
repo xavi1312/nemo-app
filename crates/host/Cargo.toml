@@ -17,6 +17,7 @@ lzma-rs = "0.3.0"
 minisign-verify = "0.3.0"
 nemo-core = { path = "../core" }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
+semver = "1.0.28"
 serde_json = "1.0.154"
 sha2 = "0.10.9"
 tar = "0.4.46"

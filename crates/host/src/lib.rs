@@ -2,8 +2,9 @@
 //! PDF extraction in an isolated process, the Markdown report, the NER and OCR
 //! model location and loading, the map lock, reverting and the clock.
 //!
-//! This crate never opens network connections, except the `net` module and the
-//! model downloads of `models`, which exist only with the `updater` feature, and
+//! This crate never opens network connections, except the `net` module, the
+//! model downloads of `models` and the GUI update of `app_update`, which exist
+//! only with the `updater` feature, and
 //! it never prints detected values. `nemo-core` stays free of environment variables, process spawning
 //! and terminal I/O; whatever needs them lives here.
 //!
@@ -13,6 +14,7 @@
 //! [`redact()`], which re-runs it with `redact-worker <original> <staging>`
 //! for [`redact_worker_main`].
 
+pub mod app_update;
 pub mod clock;
 pub mod map;
 pub mod model_dir;

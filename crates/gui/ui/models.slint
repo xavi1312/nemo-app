@@ -1,9 +1,10 @@
-// Models: the optional local models that find more personal data, and
-// whether each one is used when analysing.
+// Preferences: the updates of Nemo and, below them, the optional local models
+// that find more personal data and whether each one is used when analysing.
 
 import { ProgressIndicator } from "std-widgets.slint";
 import { Theme, NemoButton, Card, Pill, Icon, VCenter, Page } from "theme.slint";
 import { AppState } from "state.slint";
+import { UpdatesCard } from "update.slint";
 
 // An on/off switch.
 component Toggle inherits Rectangle {
@@ -181,9 +182,13 @@ export component ModelsScreen inherits Rectangle {
         top: 36px;
         spacing: 20px;
 
+        Text { text: @tr("Preferences"); font-size: 28px; font-weight: 700; }
+
+        UpdatesCard { }
+
         VerticalLayout {
             spacing: 6px;
-            Text { text: @tr("Detection models"); font-size: 28px; font-weight: 700; }
+            Text { text: @tr("Detection models"); font-size: 20px; font-weight: 700; }
             Text {
                 text: @tr("Optional extras that find more personal data. They run on this computer: installing downloads the model once and checks its signature. Your documents are never sent.");
                 font-size: 15px;

@@ -83,6 +83,31 @@ NER model.
 Copies installed with a package manager are left to that manager. Versions
 0.1.x have no `update` command: reinstall them once with the commands above.
 
+### Desktop app (macOS)
+
+The graphical interface is released for macOS (Apple Silicon) only. Download
+`nemo-gui-aarch64-apple-darwin.dmg` from the
+[latest release](https://github.com/xavi1312/nemo-app/releases/latest), open
+it and drag **Nemo** onto **Applications**. The `.dmg` comes with its SHA-256
+checksum and its minisign signature, which you can check with
+[`minisign.pub`](minisign.pub):
+
+```sh
+minisign -Vm nemo-gui-aarch64-apple-darwin.dmg -p minisign.pub
+```
+
+The app has no Apple Developer ID signature and is not notarized, so macOS
+blocks it the first time you open it. To allow it, try to open Nemo once, then
+go to **System Settings → Privacy & Security** and click **Open Anyway** next
+to the message about Nemo.
+
+When it opens, the app checks whether a new version exists (at most once a
+day). It only asks GitHub for the latest version and never sends anything from
+your documents. If there is one, an orange button appears in the header, and
+you can download and install it from the app. You can turn the check off in
+Preferences. Downloading the new `.dmg` and dragging Nemo onto Applications
+again still works. Updating never touches the NER and OCR models.
+
 To build from source (Rust stable):
 
 ```sh
@@ -258,7 +283,8 @@ map lock, the revert rules, and the download code behind `updater`),
 the `nemo` command-line interface and the `nemo-gui` graphical interface.
 All test data is invented.
 
-`nemo-gui` (in development, not released yet) has two tabs. «Protect
+`nemo-gui` (released for macOS Apple Silicon only, see «Desktop app
+(macOS)») has two tabs. «Protect
 documents» is a three-step wizard: prepare the inputs and options, review
 the detections value by value (accept uncertain ones, discard false
 positives, add missed values by hand), and apply. «Recover original data»
@@ -282,9 +308,11 @@ version picking and no AI involved:
    minor while below 1.0.0) and the generated `CHANGELOG.md` entry.
 2. Merging it tags `vX.Y.Z` and creates a draft GitHub Release.
 3. [cargo-dist](https://github.com/axodotdev/cargo-dist) builds the binaries
-   for macOS (Apple Silicon) and Windows (x86_64), a job signs every archive with
-   [minisign](https://jedisct1.github.io/minisign/), and the binaries and
-   signatures are attached and the release is published.
+   for macOS (Apple Silicon) and Windows (x86_64),
+   `tools/package-macos-gui.sh` packages the graphical interface as
+   `nemo-gui-aarch64-apple-darwin.dmg`, a job signs every archive and the
+   `.dmg` with [minisign](https://jedisct1.github.io/minisign/), and the
+   files and signatures are attached and the release is published.
 
 ## License
 
