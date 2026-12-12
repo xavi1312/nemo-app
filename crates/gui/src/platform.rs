@@ -21,6 +21,18 @@ pub fn open(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Opens an `https://` page in the default browser. Anything else is
+/// refused, so a value from the network can never start another program.
+pub fn open_url(url: &str) -> std::io::Result<()> {
+    if !url.starts_with("https://") {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "only https pages are opened",
+        ));
+    }
+    open(Path::new(url))
+}
+
 /// The deepest directory that contains every input. Report paths are shown
 /// relative to it, so they never include the user's home directory.
 pub fn common_base(inputs: &[PathBuf]) -> Option<PathBuf> {
@@ -98,6 +110,13 @@ mod tests {
         let base = common_base(&[a.join("x.txt"), b.clone()]);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(base, Some(dir));
+    }
+
+    #[test]
+    fn only_https_pages_are_opened() {
+        for url in ["file:///etc/passwd", "http://example.test", "/bin/ls", ""] {
+            assert!(open_url(url).is_err(), "{url}");
+        }
     }
 
     #[test]

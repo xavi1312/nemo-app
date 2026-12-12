@@ -123,7 +123,7 @@ export struct RevertRow {
 
 export global AppState {
     // The screen shown: 0 the wizard that protects documents, 1 Recover
-    // data, 2 Models. Leaving the wizard keeps its step.
+    // data, 2 Preferences (Updates and the models). Leaving the wizard keeps its step.
     in-out property <int> screen;
     // Nothing switches while a task runs.
     out property <bool> locked: busy || revert-busy || model-busy >= 0;
@@ -260,6 +260,48 @@ export global AppState {
     callback model-install(int);
     callback model-install-file(int);
     callback model-cancel();
+
+    // Updating Nemo from inside itself (SPEC «Actualizar desde la
+    // interfaz»). Only a macOS Nemo.app built with the updater can.
+    in property <bool> update-supported;
+    in property <string> current-version;
+    // 0 no update known, 1 available, 2 downloading, 3 installed and ready
+    // to restart, 4 failed (see update-error-text).
+    in property <int> update-state;
+    in property <string> update-version;
+    // Up to three release notes, plain text.
+    in property <[string]> update-notes;
+    in property <int> update-size-mb;
+    // Downloaded and total megabytes; total is 0 when unknown.
+    in property <int> update-downloaded-mb;
+    in property <int> update-total-mb;
+    // 1 download failed, 2 damaged or not from Nemo, 3 no permission to
+    // replace the app.
+    in property <int> update-error-kind;
+    // Restart now could not open the new copy.
+    in property <bool> update-restart-failed;
+    // «Check for updates when Nemo opens».
+    in property <bool> update-check-enabled: true;
+    // «Last checked» date and time; empty when never.
+    in property <string> update-last-checked;
+    // «Check now» is running, or failed.
+    in property <bool> update-checking;
+    in property <bool> update-check-error;
+    // Counts the requests to open the panel from the header badge (the
+    // Preferences button «Update to {}» asks the header to show it).
+    in-out property <int> update-panel-request;
+    public pure function update-error-text() -> string {
+        update-error-kind == 1 ? @tr("Nemo couldn't download the update. Check your connection and try again.")
+        : update-error-kind == 3 ? @tr("Nemo can't replace itself in this folder. Download the .dmg and drag Nemo to Applications.")
+        : @tr("The download is damaged or isn't from Nemo. Nothing was installed.")
+    }
+    callback update-download();
+    callback update-cancel();
+    callback update-restart();
+    // Opens the release page in the browser.
+    callback update-open-page();
+    callback update-check-now();
+    callback update-set-check-enabled(bool);
     // Documents added, and for a new recovery file the passwords match.
     in property <bool> can-analyze;
     in property <bool> busy;

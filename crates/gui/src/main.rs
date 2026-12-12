@@ -17,6 +17,7 @@ mod prefs;
 mod problem;
 mod revert;
 mod review;
+mod update;
 
 use std::path::Path;
 use std::process::ExitCode;

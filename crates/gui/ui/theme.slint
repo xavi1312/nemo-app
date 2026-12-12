@@ -36,6 +36,9 @@ export global Theme {
     out property <color> warn-border: #F1DFC2;
     out property <color> warn-pill: #FFF1DC;
     out property <color> warn-pill-text: #7A4200;
+    // The update badge: orange, and its soft ring.
+    out property <color> update: #C2610C;
+    out property <color> update-ring: #FCE7D2;
     // Success, information and errors.
     out property <color> ok: #0A5C40;
     out property <color> ok-bg: #E2F4EC;
@@ -284,9 +287,9 @@ component PreferencesButton inherits Rectangle {
 }
 
 // The header: the logo, the progress of the wizard as text (or the way back
-// to it from Recover and Models) and, on the right, «Recover data», the
-// interface language and the icon-only Preferences button, which opens
-// Models. Reads and sets `AppState.screen` and `AppState.step`; nothing
+// to it from Recover and Preferences) and, on the right, the children (the
+// update badge), «Recover data», the interface language and the icon-only
+// Preferences button, which opens Preferences. Reads and sets `AppState.screen` and `AppState.step`; nothing
 // switches while a task runs.
 export component TopBar inherits Rectangle {
     background: Theme.surface;
@@ -362,6 +365,8 @@ export component TopBar inherits Rectangle {
             horizontal-stretch: 1;
             alignment: end;
             spacing: 6px;
+            // The update badge, when there is an update.
+            @children
             VCenter {
                 HeaderButton {
                     text: @tr("Recover data");
@@ -465,7 +470,7 @@ export component TopBar inherits Rectangle {
                     }
                 }
             } }
-            // Preferences opens the Models screen.
+            // Preferences opens the Preferences screen (Updates and the models).
             VCenter {
                 PreferencesButton {
                     active: AppState.screen == 2;
