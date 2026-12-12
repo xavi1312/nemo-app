@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.7.0](https://github.com/xavi1312/nemo-app/compare/v0.6.0...v0.7.0) (2026-12-12)
+
+
+### Features
+
+* add user terms list to protect and keep values ([#38](https://github.com/xavi1312/nemo-app/issues/38)) ([8e7a7ac](https://github.com/xavi1312/nemo-app/commit/8e7a7aca8be34552032fee8d7bb3d31df6b1033f))
+* **gui:** label the save button «Save» ([#40](https://github.com/xavi1312/nemo-app/issues/40)) ([5a8312c](https://github.com/xavi1312/nemo-app/commit/5a8312c163665026cf198a8643b081e4ddf650ee))
+* **gui:** review doubts file by file and hide selected text in place ([#42](https://github.com/xavi1312/nemo-app/issues/42)) ([380d843](https://github.com/xavi1312/nemo-app/commit/380d843e0262d725c632dde13d7f2f624538c401))
+* **gui:** show a text stepper and a preferences button in the header ([#41](https://github.com/xavi1312/nemo-app/issues/41)) ([827760e](https://github.com/xavi1312/nemo-app/commit/827760e6931e914f48c654c0ea09c8c24da6b9dd))
+* keep the original format of .docx outputs ([#44](https://github.com/xavi1312/nemo-app/issues/44)) ([eb78f85](https://github.com/xavi1312/nemo-app/commit/eb78f85d810497b2584b1358529083221cddcc70))
+* keep the original format of .odt outputs ([#50](https://github.com/xavi1312/nemo-app/issues/50)) ([4edf82d](https://github.com/xavi1312/nemo-app/commit/4edf82d8720195e0cd06f0b1a5bf2870c1c4af12))
+* keep the original format of .pdf outputs ([#55](https://github.com/xavi1312/nemo-app/issues/55)) ([a642931](https://github.com/xavi1312/nemo-app/commit/a642931ff6b3cb6666dccacacd09cde1facdc42e))
+
+
+### Bug Fixes
+
+* **core:** keep-format pdf follow-ups (unused resources, stale pdf on --force) ([#59](https://github.com/xavi1312/nemo-app/issues/59)) ([c48e32a](https://github.com/xavi1312/nemo-app/commit/c48e32ad99e0e44e89ea9251f1c5f8bb3a006139))
+
 ## [0.6.0](https://github.com/xavi1312/nemo-app/compare/v0.5.0...v0.6.0) (2026-12-10)
 
 
