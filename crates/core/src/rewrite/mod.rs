@@ -103,9 +103,11 @@ pub(crate) enum RewriteError {
     Build { format: &'static str },
 }
 
-/// True when files of `format` can be rewritten in their own format.
+/// True when files of `format` can be rewritten in their own format. PDFs are
+/// redacted by [`redact_pdf`] (see `run`), not by [`rewrite`], and may still
+/// come out as Markdown.
 pub(crate) fn rewritable(format: Format) -> bool {
-    matches!(format, Format::Docx | Format::Odt)
+    matches!(format, Format::Docx | Format::Odt | Format::Pdf)
 }
 
 /// Rewrites `original`, whose extracted text is `text`, replacing each of

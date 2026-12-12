@@ -40,8 +40,8 @@ pub use extract::{extract_bytes_ocr, extract_file_ocr};
 pub use manual::{MANUAL_RULE, ManualHitError, Occurrences, find_occurrences};
 pub use map_file::{LoadedMap, MapError, load_map, save_map};
 pub use plan::{
-    OutputMode, Plan, PlanError, PlannedFile, REPORT_FILE, collect_files, output_extension, plan,
-    plan_with_mode, relative_to, resolve_path, rewritable,
+    OutputMode, Plan, PlanError, PlannedFile, PlannedOutput, REPORT_FILE, collect_files,
+    output_extension, plan, plan_with_mode, relative_to, resolve_path, rewritable,
 };
 pub use progress::{CancellationToken, NoProgress, ProgressEvent, ProgressSink};
 pub use review::{
@@ -50,9 +50,10 @@ pub use review::{
 };
 pub use rewrite::{MarkdownReason, RedactError, RedactedPdf, Redaction, Removed, redact_pdf};
 pub use run::{
-    Analyzed, ApplyError, Extractor, FileAnalysis, FileReport, FileStatus, Report, RunError,
-    StatusCounts, UNCERTAIN_MARK, UncertainItem, analyze_plan, apply_plan, ready_analyses,
-    ready_indices, run, set_ready_analyses, write_atomically,
+    Analyzed, ApplyError, BLACKED_OUT_MARK, Extractor, FileAnalysis, FileReport, FileStatus,
+    PdfJob, PdfOutcome, PdfRedactError, PdfRedactor, Report, RunError, StatusCounts,
+    UNCERTAIN_MARK, UncertainItem, analyze_plan, apply_plan, apply_plan_with, ready_analyses,
+    ready_indices, redact_pdf_in_process, run, run_with, set_ready_analyses, write_atomically,
 };
 pub use substitute::{
     Analysis, MapEntry, Output, Reverted, SubstituteError, TokenMap, analyze_text, apply, revert,

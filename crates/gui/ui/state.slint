@@ -98,6 +98,9 @@ export struct FileRow {
     // 0 ok, 1 renamed, 2 needs OCR, 3 skipped, 4 failed.
     status: int,
     replaced: int,
+    // Why a PDF was saved as Markdown instead of a PDF: 0 it was not, else
+    // the code of the reason (see markdown-reason in done.slint).
+    markdown: int,
 }
 
 export struct RevertInput {
@@ -135,6 +138,19 @@ export global AppState {
     // An error to show; English text from the core, never a detected value.
     in property <string> error;
     // A known problem worded by problem-text(); 0 shows `error` as it is.
+    // Why a PDF was saved as Markdown (FileRow.markdown). Keep in step with
+    // markdown_code in crates/gui/src/controller.rs.
+    public pure function markdown-reason(code: int) -> string {
+        code == 1 ? @tr("it has scanned pages")
+        : code == 2 ? @tr("it has pages without text")
+        : code == 3 ? @tr("it uses a font Nemo cannot redact")
+        : code == 4 ? @tr("it draws text in a way Nemo does not read")
+        : code == 5 ? @tr("it has text inside a reusable drawing")
+        : code == 6 ? @tr("it uses a compression Nemo cannot read")
+        : code == 7 ? @tr("its text could not be matched for redaction")
+        : @tr("it has text Nemo cannot read")
+    }
+
     // Keep in step with crates/gui/src/problem.rs.
     in property <int> error-code;
     public pure function problem-text(error-code: int, error: string) -> string {
@@ -377,7 +393,8 @@ export global AppState {
     // Terms that will be added to the terms list when saving.
     in property <int> save-terms-added;
     // Worth a look first. kind: 0 uncertain values left, 1 health data,
-    // 2 scanned PDFs not written, 3 files not written.
+    // 2 scanned PDFs not written, 3 files not written, 4 PDFs that cannot be
+    // undone (black bars instead of codes).
     in property <[Notice]> save-notices;
     callback output-changed();
 

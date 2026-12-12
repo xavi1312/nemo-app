@@ -180,11 +180,13 @@ export component DoneScreen inherits Rectangle {
                                         alignment: start;
                                         VCenter {
                                             Pill {
-                                                kind: file.status == 0 && file.replaced > 0 ? 0
+                                                kind: file.markdown > 0 && file.status <= 1 ? 1
+                                                    : file.status == 0 && file.replaced > 0 ? 0
                                                     : file.status == 1 ? 0
                                                     : file.status == 4 ? 3
                                                     : file.status == 3 ? 2 : 1;
-                                                text: file.status == 0 && file.replaced > 0 ? @tr("Saved")
+                                                text: file.markdown > 0 && file.status <= 1 ? @tr("Saved as Markdown")
+                                                    : file.status == 0 && file.replaced > 0 ? @tr("Saved")
                                                     : file.status == 0 ? @tr("Nothing found")
                                                     : file.status == 1 ? @tr("Saved, renamed")
                                                     : file.status == 2 ? @tr("Needs OCR")
@@ -198,6 +200,19 @@ export component DoneScreen inherits Rectangle {
                                         horizontal-alignment: right;
                                         font-size: 13px;
                                         vertical-alignment: center;
+                                    }
+                                }
+                                // A PDF that could not keep its format says why.
+                                if file.markdown > 0: HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-bottom: 10px;
+                                    Text {
+                                        text: @tr("Saved as Markdown because {}", AppState.markdown-reason(file.markdown));
+                                        font-size: 12px;
+                                        color: Theme.muted;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
                                     }
                                 }
                             }

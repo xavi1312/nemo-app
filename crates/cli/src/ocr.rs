@@ -50,6 +50,8 @@ mod tests {
                 ocr_pages: 0,
                 format: None,
                 removed: Default::default(),
+                markdown_reason: None,
+                blacked_out: false,
             })
             .collect();
         Report {
