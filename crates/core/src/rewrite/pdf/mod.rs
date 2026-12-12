@@ -69,6 +69,9 @@ pub enum MarkdownReason {
     FormXObject,
     /// A content stream with a compression Nemo cannot read.
     Compression,
+    /// Glyphs that do not read as text (a font without `ToUnicode`, or codes
+    /// that map to no printable character): they would be drawn unanalyzed.
+    UnreadableText,
     /// The text read for redaction is not the analyzed text.
     Mismatch,
 }
@@ -83,6 +86,7 @@ impl MarkdownReason {
             Self::TextOperator => "it draws text in a way Nemo does not read",
             Self::FormXObject => "it has text inside a reusable drawing",
             Self::Compression => "it uses a compression Nemo cannot read",
+            Self::UnreadableText => "it has text Nemo cannot read",
             Self::Mismatch => "its text could not be matched for redaction",
         }
     }
@@ -162,6 +166,9 @@ fn redact(
         plans.push(content::plan(doc, page, &mut builder)?);
     }
     let reading = read::read(doc).ok_or(MarkdownReason::Mismatch)?;
+    if reading.unreadable {
+        return Err(MarkdownReason::UnreadableText.into());
+    }
     if reading.text.text() != text || reading.pages.len() != pages.len() {
         return Err(MarkdownReason::Mismatch.into());
     }

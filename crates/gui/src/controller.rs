@@ -951,6 +951,7 @@ fn plan_problem(err: PlanError) -> Problem {
 fn plan_message(err: PlanError) -> String {
     match err {
         PlanError::OutputNotEmpty { .. } => format!("{err}: choose an empty or new folder"),
+        PlanError::MarkdownNameTaken { .. } => format!("{err}: choose another file name"),
         PlanError::FileOutputNeedsOneFile => {
             format!("{err}; choose a folder for several inputs")
         }
@@ -1612,6 +1613,44 @@ fn written_or_error<T>(
     }
 }
 
+/// The rows of the files table on Done.
+fn file_rows(report: &Report) -> Vec<FileRow> {
+    report
+        .files
+        .iter()
+        .map(|f| FileRow {
+            input: slashed(&f.input).into(),
+            output: f.output.as_deref().map(slashed).unwrap_or_default().into(),
+            status: match f.status {
+                // A file read with OCR was written like any other.
+                FileStatus::Ok | FileStatus::Ocr => 0,
+                FileStatus::Renamed => 1,
+                FileStatus::NeedsOcr => 2,
+                FileStatus::Skipped { .. } => 3,
+                FileStatus::Failed { .. } => 4,
+            },
+            replaced: count(f.counts.values().sum()),
+            markdown: f.markdown_reason.map_or(0, markdown_code),
+        })
+        .collect()
+}
+
+/// The code of a reason a PDF was saved as Markdown, as `FileRow.markdown`
+/// and `AppState.markdown-reason` word it.
+fn markdown_code(reason: nemo_core::MarkdownReason) -> i32 {
+    use nemo_core::MarkdownReason as R;
+    match reason {
+        R::ScannedPages => 1,
+        R::TextlessPages => 2,
+        R::Font => 3,
+        R::TextOperator => 4,
+        R::FormXObject => 5,
+        R::Compression => 6,
+        R::Mismatch => 7,
+        R::UnreadableText => 8,
+    }
+}
+
 fn show_result(ui: &AppWindow, report: &Report, written: &Written) {
     let state = ui.global::<AppState>();
     let counts = report.status_counts();
@@ -1640,23 +1679,7 @@ fn show_result(ui: &AppWindow, report: &Report, written: &Written) {
         count: count(n),
     })
     .collect();
-    let files: Vec<FileRow> = report
-        .files
-        .iter()
-        .map(|f| FileRow {
-            input: slashed(&f.input).into(),
-            output: f.output.as_deref().map(slashed).unwrap_or_default().into(),
-            status: match f.status {
-                // A file read with OCR was written like any other.
-                FileStatus::Ok | FileStatus::Ocr => 0,
-                FileStatus::Renamed => 1,
-                FileStatus::NeedsOcr => 2,
-                FileStatus::Skipped { .. } => 3,
-                FileStatus::Failed { .. } => 4,
-            },
-            replaced: count(f.counts.values().sum()),
-        })
-        .collect();
+    let files = file_rows(report);
     state.set_processed(count(counts.processed));
     state.set_needs_ocr(count(counts.needs_ocr));
     state.set_replaced(count(report.detections().values().sum()));
@@ -2484,6 +2507,116 @@ mod tests {
             kind(&save_summary(&review, &pseudonymizing, &[], false)),
             None
         );
+    }
+
+    fn report_file(
+        input: &str,
+        output: &str,
+        status: FileStatus,
+        reason: Option<nemo_core::MarkdownReason>,
+    ) -> nemo_core::FileReport {
+        nemo_core::FileReport {
+            input: PathBuf::from(input),
+            output: Some(PathBuf::from(output)),
+            status,
+            counts: Default::default(),
+            uncertain: Vec::new(),
+            renamed_from: None,
+            skipped_parts: 0,
+            ocr_pages: 0,
+            format: Some(Format::Pdf),
+            removed: Default::default(),
+            markdown_reason: reason,
+            blacked_out: false,
+        }
+    }
+
+    #[test]
+    fn a_pdf_saved_as_markdown_shows_its_actual_name_and_why() {
+        use nemo_core::MarkdownReason as R;
+        let reasons = [
+            R::ScannedPages,
+            R::TextlessPages,
+            R::Font,
+            R::TextOperator,
+            R::FormXObject,
+            R::Compression,
+            R::Mismatch,
+            R::UnreadableText,
+        ];
+        let mut files = vec![
+            report_file("a.pdf", "a.pdf", FileStatus::Ok, None),
+            report_file("b.pdf", "b-2.md", FileStatus::Renamed, Some(R::Font)),
+        ];
+        files.extend(
+            reasons
+                .iter()
+                .map(|r| report_file("c.pdf", "c.md", FileStatus::Ocr, Some(*r))),
+        );
+        let report = Report {
+            version: "0",
+            files,
+            distinct: Default::default(),
+            terms: None,
+        };
+        let rows = file_rows(&report);
+        // A PDF that kept its format has no reason; the others say theirs,
+        // with the name they were actually saved under.
+        assert_eq!((rows[0].markdown, rows[0].output.as_str()), (0, "a.pdf"));
+        assert_eq!((rows[1].markdown, rows[1].output.as_str()), (3, "b-2.md"));
+        assert_eq!(rows[1].status, 1);
+        let codes: Vec<i32> = rows[2..].iter().map(|r| r.markdown).collect();
+        assert_eq!(
+            codes,
+            [1, 2, 3, 4, 5, 6, 7, 8],
+            "one distinct code per reason"
+        );
+        assert!(
+            rows[2..]
+                .iter()
+                .all(|r| r.output == "c.md" && r.status == 0)
+        );
+    }
+
+    #[test]
+    fn the_markdown_reasons_and_the_row_status_are_worded_in_every_language() {
+        let slint = include_str!("../ui/state.slint");
+        let done = include_str!("../ui/done.slint");
+        assert!(done.contains("@tr(\"Saved as Markdown\")"));
+        assert!(done.contains("@tr(\"Saved as Markdown because {}\""));
+        let texts = [
+            "Saved as Markdown",
+            "Saved as Markdown because {}",
+            "it has scanned pages",
+            "it has pages without text",
+            "it uses a font Nemo cannot redact",
+            "it draws text in a way Nemo does not read",
+            "it has text inside a reusable drawing",
+            "it uses a compression Nemo cannot read",
+            "its text could not be matched for redaction",
+            "it has text Nemo cannot read",
+        ];
+        for text in &texts[2..] {
+            assert!(slint.contains(&format!("@tr(\"{text}\")")), "{text}");
+        }
+        for (language, po) in [
+            ("es", include_str!("../lang/es/LC_MESSAGES/nemo-gui.po")),
+            ("ca", include_str!("../lang/ca/LC_MESSAGES/nemo-gui.po")),
+        ] {
+            for text in texts {
+                let entry = format!("msgid \"{text}\"\nmsgstr \"");
+                let at = po
+                    .find(&entry)
+                    .unwrap_or_else(|| panic!("{language}: {text}"));
+                let line = po[at + entry.len()..].lines().next().unwrap();
+                assert!(line.len() > 1, "{language}: {text} is not translated");
+                assert_eq!(
+                    text.contains("{}"),
+                    line.contains("{}"),
+                    "{language}: {text}"
+                );
+            }
+        }
     }
 
     #[test]

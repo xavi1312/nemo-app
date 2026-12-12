@@ -118,6 +118,13 @@ pub enum PlanError {
     Nested { output: PathBuf, input: PathBuf },
     #[error("output already exists: {}", path.display())]
     OutputNotEmpty { path: PathBuf },
+    /// A single PDF output whose Markdown name already exists: that is where
+    /// the PDF goes if it cannot keep its format.
+    #[error(
+        "{} already exists, and it is where this PDF would be written as Markdown if it cannot keep its format",
+        path.display()
+    )]
+    MarkdownNameTaken { path: PathBuf },
     #[error("the report would replace the input {}", input.display())]
     ReportWouldReplaceInput { input: PathBuf },
     #[error("cannot read {}: {kind}", path.display())]
@@ -252,7 +259,7 @@ pub fn plan_with_mode(
         && let Some(fallback) = files.first().and_then(|f| f.fallback.as_ref())
         && fallback.output.exists()
     {
-        return Err(PlanError::OutputNotEmpty {
+        return Err(PlanError::MarkdownNameTaken {
             path: fallback.output.clone(),
         });
     }

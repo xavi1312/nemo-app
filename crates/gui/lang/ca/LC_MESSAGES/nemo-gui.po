@@ -1228,3 +1228,43 @@ msgid "{n} term will be added to your terms list."
 msgid_plural "{n} terms will be added to your terms list."
 msgstr[0] "S'afegirà {n} terme a la teva llista de termes."
 msgstr[1] "S'afegiran {n} termes a la teva llista de termes."
+
+#: done.slint
+msgid "Saved as Markdown"
+msgstr "Desat com a Markdown"
+
+#: done.slint
+msgid "Saved as Markdown because {}"
+msgstr "Desat com a Markdown perquè {}"
+
+#: done.slint
+msgid "it has scanned pages"
+msgstr "té pàgines escanejades"
+
+#: done.slint
+msgid "it has pages without text"
+msgstr "té pàgines sense text"
+
+#: done.slint
+msgid "it uses a font Nemo cannot redact"
+msgstr "fa servir una font que Nemo no sap tapar"
+
+#: done.slint
+msgid "it draws text in a way Nemo does not read"
+msgstr "dibuixa text d'una manera que Nemo no llegeix"
+
+#: done.slint
+msgid "it has text inside a reusable drawing"
+msgstr "té text dins d'un dibuix reutilitzable"
+
+#: done.slint
+msgid "it uses a compression Nemo cannot read"
+msgstr "fa servir una compressió que Nemo no sap llegir"
+
+#: done.slint
+msgid "its text could not be matched for redaction"
+msgstr "el seu text no coincideix amb el que es va analitzar"
+
+#: done.slint
+msgid "it has text Nemo cannot read"
+msgstr "té text que Nemo no sap llegir"

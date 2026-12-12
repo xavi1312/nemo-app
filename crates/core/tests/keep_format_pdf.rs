@@ -13,9 +13,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nemo_core::{
-    CancellationToken, Category, Detector, Extracted, FileReport, FileStatus, MarkdownReason,
-    NoProgress, OutputMode, PdfJob, PdfOutcome, PdfRedactError, Plan, RedactError, RedactedPdf,
-    Removed, Report, RunError, TokenMap, analyze_plan, apply_plan_with, extract_file,
+    BLACKED_OUT_MARK, CancellationToken, Category, Detector, Extracted, FileReport, FileStatus,
+    MarkdownReason, NoProgress, OutputMode, PdfJob, PdfOutcome, PdfRedactError, Plan, RedactError,
+    RedactedPdf, Removed, Report, RunError, TokenMap, analyze_plan, apply_plan_with, extract_file,
     plan_with_mode, run_with,
 };
 
@@ -491,14 +491,59 @@ fn a_pdf_with_black_bars_adds_nothing_to_the_map_and_other_files_still_do() {
     // the uncertain one in its report context are not.
     let values: Vec<&str> = map.iter().map(|(_, entry)| entry.value.as_str()).collect();
     assert_eq!(values, ["87654321X"], "{values:?}");
-    assert_eq!(report.distinct.get(&Category::Identity), Some(&1));
+    // Distinct values count like in any other file: the PDF's valid DNI and
+    // the text file's one, although only the second has a token.
+    assert_eq!(report.distinct.get(&Category::Identity), Some(&2));
     assert_eq!(
         s.read("anon/b.md"),
         b"Otro titular: DNI [DNI_01].\n".to_vec()
     );
     assert!(file(&report, "docs/a.pdf").blacked_out);
-    // Its uncertain value is reported without adding tokens either.
-    assert_eq!(file(&report, "docs/a.pdf").uncertain.len(), 1);
+    // Its uncertain value is reported without adding tokens either, and the
+    // value next to it shows as a neutral mark, not as a token that is not in
+    // the output (and could be another value's token in the map).
+    let uncertain = &file(&report, "docs/a.pdf").uncertain;
+    assert_eq!(uncertain.len(), 1);
+    let context = &uncertain[0].context;
+    assert!(context.contains(BLACKED_OUT_MARK), "{context}");
+    assert!(!context.contains("[DNI_"), "{context}");
+}
+
+#[test]
+fn distinct_values_of_a_pdf_with_bars_are_counted_once_across_files() {
+    let s = Sandbox::new();
+    // The same DNI in a PDF, in a text file and again in another PDF.
+    s.write(
+        "docs/a.pdf",
+        &pdf(&[&["Titular: DNI 12345678Z", "Otro: DNI 87654321X"]]),
+    );
+    s.write("docs/b.pdf", &pdf(&[&["Titular: DNI 12345678Z"]]));
+    s.write("docs/c.txt", "Titular: DNI 12345678Z.".as_bytes());
+    let plan = plan_of(&s, &[s.path("docs")], "anon", false, OutputMode::KeepFormat);
+    let only_pdfs = {
+        let s2 = Sandbox::new();
+        s2.write(
+            "docs/a.pdf",
+            &pdf(&[&["Titular: DNI 12345678Z", "Otro: DNI 87654321X"]]),
+        );
+        s2.write("docs/b.pdf", &pdf(&[&["Titular: DNI 12345678Z"]]));
+        let plan = plan_of(
+            &s2,
+            &[s2.path("docs")],
+            "anon",
+            false,
+            OutputMode::KeepFormat,
+        );
+        run_keep(&plan, &fake_pdf(), &mut TokenMap::new())
+    };
+    assert_eq!(only_pdfs.distinct.get(&Category::Identity), Some(&2));
+    assert_eq!(only_pdfs.detections().get(&Category::Identity), Some(&3));
+    let mut map = TokenMap::new();
+    let report = run_keep(&plan, &fake_pdf(), &mut map);
+    assert_eq!(report.distinct.get(&Category::Identity), Some(&2));
+    assert_eq!(report.detections().get(&Category::Identity), Some(&4));
+    // Only the text file's value has a token.
+    assert_eq!(map.len(), 1);
 }
 
 #[test]

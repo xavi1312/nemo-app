@@ -3,6 +3,8 @@
 //! graphics states, shadings, patterns and Form XObjects without text).
 //! Everything else is left behind and counted per kind.
 
+mod copy;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use pdf_extract::xref::XrefType;
@@ -11,6 +13,7 @@ use pdf_extract::{Dictionary, Document, Object, ObjectId, Stream};
 use super::content::clean_drawing;
 use super::objects::{dict_at, inherited, name_at, operations, resolve, stream_bytes};
 use super::{MarkdownReason, RedactError, Removed};
+use copy::Kind;
 
 /// Graphics state entries copied; the rest (soft masks, transfer functions,
 /// halftones, fonts) are not drawn safely or not read.
@@ -83,8 +86,9 @@ const MAX_COUNTED: usize = 100_000;
 pub(super) struct Builder<'a> {
     src: &'a Document,
     out: Document,
-    /// Objects of the original already copied, and their new number.
-    copied: HashMap<ObjectId, ObjectId>,
+    /// Objects of the original already copied as a kind, and their new
+    /// number.
+    copied: HashMap<(ObjectId, Kind), ObjectId>,
     /// Form XObjects and tiling patterns already cleaned.
     drawings: HashMap<ObjectId, Result<ObjectId, MarkdownReason>>,
     removed: BTreeMap<Removed, usize>,
@@ -110,59 +114,6 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// A deep copy of `obj` into the output, without metadata or structure
-    /// entries, and without images or drawings (only reached through
-    /// [`Builder::resources`]).
-    fn copy(&mut self, obj: &'a Object) -> Object {
-        match obj {
-            Object::Reference(id) => {
-                if let Some(new) = self.copied.get(id) {
-                    return Object::Reference(*new);
-                }
-                let new = self.out.new_object_id();
-                self.copied.insert(*id, new);
-                let copy = match self.src.get_object(*id) {
-                    Ok(target) => self.copy(target),
-                    Err(_) => Object::Null,
-                };
-                self.out.objects.insert(new, copy);
-                Object::Reference(new)
-            }
-            Object::Array(items) => Object::Array(items.iter().map(|o| self.copy(o)).collect()),
-            Object::Dictionary(dict) => Object::Dictionary(self.copy_dict(dict)),
-            Object::Stream(stream) => {
-                if matches!(
-                    name_at(self.src, &stream.dict, b"Subtype"),
-                    Some(b"Image" | b"Form" | b"PS")
-                ) {
-                    self.count(Removed::OtherParts, 1);
-                    return Object::Null;
-                }
-                Object::Stream(Stream::new(
-                    self.copy_dict(&stream.dict),
-                    stream.content.clone(),
-                ))
-            }
-            other => other.clone(),
-        }
-    }
-
-    fn copy_dict(&mut self, dict: &'a Dictionary) -> Dictionary {
-        let mut out = Dictionary::new();
-        for (key, value) in dict.iter() {
-            match key.as_slice() {
-                b"Metadata" => self.count(Removed::Metadata, 1),
-                b"PieceInfo" => self.count(Removed::OtherParts, 1),
-                b"SMask" if resolve(self.src, value).as_name().is_err() => {
-                    self.count(Removed::OtherParts, 1);
-                }
-                b"Parent" | b"P" | b"StructParent" | b"StructParents" | b"Length" => {}
-                _ => out.set(key.clone(), self.copy(value)),
-            }
-        }
-        out
-    }
-
     /// The resources of a page or drawing for the output: fonts, colour
     /// spaces, shadings and graphics states are copied; patterns and Form
     /// XObjects are cleaned; images and marked-content properties are left
@@ -185,32 +136,33 @@ impl<'a> Builder<'a> {
                             self.count(Removed::OtherParts, 1);
                             continue;
                         }
-                        fonts.set(name.clone(), self.copy(font));
+                        fonts.set(name.clone(), self.copy_as(font, Kind::Font));
                     }
                     out.set(key.clone(), fonts);
                 }
                 b"ColorSpace" | b"Shading" => {
-                    out.set(key.clone(), self.copy(value));
+                    let kind = if key == b"Shading" {
+                        Kind::Shading
+                    } else {
+                        Kind::ColorSpace
+                    };
+                    let mut kept = Dictionary::new();
+                    for (name, entry) in entries.iter() {
+                        let copy = self.copy_as(entry, kind);
+                        if !matches!(copy, Object::Null) {
+                            kept.set(name.clone(), copy);
+                        }
+                    }
+                    out.set(key.clone(), kept);
                 }
                 b"ExtGState" => {
                     let mut states = Dictionary::new();
                     for (name, state) in entries.iter() {
-                        let Ok(state) = resolve(src, state).as_dict() else {
-                            continue;
-                        };
                         // The extractor ignores a font set this way.
-                        if state.has(b"Font") {
+                        if resolve(src, state).as_dict().is_ok_and(|s| s.has(b"Font")) {
                             return Err(MarkdownReason::Font);
                         }
-                        let mut kept = Dictionary::new();
-                        for (k, v) in state.iter() {
-                            if GRAPHICS_STATE.contains(&k.as_slice()) {
-                                kept.set(k.clone(), self.copy(v));
-                            } else if k == b"SMask" && resolve(src, v).as_name().is_err() {
-                                self.count(Removed::OtherParts, 1);
-                            }
-                        }
-                        states.set(name.clone(), kept);
+                        states.set(name.clone(), self.copy_as(state, Kind::GraphicsState));
                     }
                     out.set(key.clone(), states);
                 }
@@ -221,7 +173,9 @@ impl<'a> Builder<'a> {
                             (Object::Reference(id), Object::Stream(_)) => {
                                 Object::Reference(self.drawing(*id, res)?)
                             }
-                            (_, Object::Dictionary(_)) => self.copy(pattern),
+                            (_, Object::Dictionary(_)) => {
+                                self.copy_as(pattern, Kind::ShadingPattern)
+                            }
                             _ => continue,
                         };
                         patterns.set(name.clone(), copy);
@@ -290,8 +244,13 @@ impl<'a> Builder<'a> {
         let ops = clean_drawing(src, &ops, Some(own.unwrap_or(parent)), self)?;
         let mut dict = Dictionary::new();
         for (key, value) in stream.dict.iter() {
+            let kind = if key == b"Group" {
+                Kind::Group
+            } else {
+                Kind::Plain
+            };
             if DRAWING.contains(&key.as_slice()) {
-                dict.set(key.clone(), self.copy(value));
+                dict.set(key.clone(), self.copy_as(value, kind));
             }
         }
         if let Some(resources) = resources {
@@ -326,12 +285,12 @@ impl<'a> Builder<'a> {
             out.set("Parent", Object::Reference(tree));
             for key in [&b"MediaBox"[..], b"CropBox", b"Rotate"] {
                 if let Some(value) = inherited(src, page, key) {
-                    out.set(key.to_vec(), self.copy(value));
+                    out.set(key.to_vec(), self.copy_as(value, Kind::Plain));
                 }
             }
-            for key in [&b"UserUnit"[..], b"Group"] {
+            for (key, kind) in [(&b"UserUnit"[..], Kind::Plain), (b"Group", Kind::Group)] {
                 if let Ok(value) = page.get(key) {
-                    out.set(key.to_vec(), self.copy(value));
+                    out.set(key.to_vec(), self.copy_as(value, kind));
                 }
             }
             out.set("Resources", resources);

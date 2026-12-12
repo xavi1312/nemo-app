@@ -206,7 +206,9 @@ fn open_map(
 
 fn plan_message(err: PlanError, mode: OutputMode) -> String {
     match err {
-        PlanError::OutputNotEmpty { .. } => format!("{err} (use --force to overwrite)"),
+        PlanError::OutputNotEmpty { .. } | PlanError::MarkdownNameTaken { .. } => {
+            format!("{err} (use --force to overwrite)")
+        }
         PlanError::FileOutputNeedsOneFile => {
             format!("{err}; use a directory as --output for several inputs")
         }

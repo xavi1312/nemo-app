@@ -370,7 +370,9 @@ fn the_markdown_name_of_a_pdf_follows_the_force_rule() {
     let refused = s.nemo(&args);
     assert_eq!(refused.status.code(), Some(1));
     assert!(
-        stderr(&refused).contains("a.anon.md") && stderr(&refused).contains("--force"),
+        stderr(&refused).contains("a.anon.md")
+            && stderr(&refused).contains("written as Markdown")
+            && stderr(&refused).contains("--force"),
         "{}",
         stderr(&refused)
     );

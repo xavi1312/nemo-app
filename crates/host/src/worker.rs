@@ -562,18 +562,23 @@ mod tests {
 
         #[test]
         fn progress_lines_restart_the_time_limit() {
-            // 0.9 s in all against a 0.5 s limit, with a line every 0.3 s.
+            // 2 s in all against a 1.5 s limit, with a line every 0.5 s: wide
+            // enough margins for a busy CI machine.
+            let limits = Limits {
+                timeout: Duration::from_millis(1500),
+                ..FAST
+            };
             let started = Instant::now();
             let out = supervise(
                 sh(
-                    "sleep 0.3; echo 'progress 1 3'; sleep 0.3; echo 'progress 2 3'; \
-                    sleep 0.3; echo 'progress 3 3'; sleep 0.3; printf 'ok 0 0 3\\n'",
+                    "sleep 0.5; echo 'progress 1 3'; sleep 0.5; echo 'progress 2 3'; \
+                    sleep 0.5; echo 'progress 3 3'; sleep 0.5; printf 'ok 0 0 3\\n'",
                 ),
-                FAST,
+                limits,
                 &CancellationToken::new(),
             )
             .expect("keeps making progress");
-            assert!(started.elapsed() >= Duration::from_millis(1200));
+            assert!(started.elapsed() >= Duration::from_millis(2000));
             assert!(out.starts_with(b"progress 1 3\n"));
             assert!(out.ends_with(b"ok 0 0 3\n"));
         }
