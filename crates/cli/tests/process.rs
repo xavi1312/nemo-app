@@ -398,7 +398,7 @@ fn an_odt_is_written_as_markdown_with_its_values_replaced() {
 }
 
 #[test]
-fn keep_format_writes_an_odt_as_markdown_for_now() {
+fn keep_format_writes_an_odt_as_an_odt() {
     let s = Sandbox::new();
     s.write("docs/contrato.odt", &odt_fixture());
     let out = s.nemo(&[
@@ -410,12 +410,10 @@ fn keep_format_writes_an_odt_as_markdown_for_now() {
         "--keep-format",
     ]);
     assert_eq!(code(&out), 0, "{}", stderr(&out));
-    assert!(!s.path("anon/contrato.odt").exists());
-    let text = s.read("anon/contrato.md");
-    assert!(
-        !text.contains("12345678Z") && text.contains("[DNI_01]"),
-        "{text}"
-    );
+    assert!(!s.path("anon/contrato.md").exists());
+    let bytes = fs::read(s.path("anon/contrato.odt")).expect("output");
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.starts_with("PK"), "not a zip");
     assert!(s.read("anon/report.md").contains("--keep-format"));
 }
 

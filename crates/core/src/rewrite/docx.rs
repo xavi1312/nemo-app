@@ -36,18 +36,15 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, Write};
-use std::ops::Range;
 
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::name::{Namespace, QName, ResolveResult};
 use quick_xml::{NsReader, Reader, Writer};
 use zip::write::SimpleFileOptions;
 
-use super::source::{Mapped, Sink};
 use super::values::{self, Names, generated_bookmark, sanitize_field};
-use super::{Removed, RewriteError, Rewritten};
+use super::{NodeKey, NodeText, Removed, RewriteError, Rewritten, locate_in, rebuild};
 use crate::extract::docx::{self as extractor, Walker, local, ref_content, text_content};
-use crate::extract::text::{INVISIBLE_CHARS, normalize_mapped};
 use crate::extract::zipguard::{GuardedZip, LIMITS};
 use crate::substitute::Replacement;
 
@@ -57,7 +54,7 @@ const CONTENT_TYPES: &str = "[Content_Types].xml";
 const ROOT_RELS: &str = "_rels/.rels";
 /// The blank image every picture points to: a 1×1 white PNG.
 const BLANK_PART: &str = "word/media/nemo-blank.png";
-const BLANK_PNG: &[u8] = &[
+pub(super) const BLANK_PNG: &[u8] = &[
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
     0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08, 0xD7, 0x63, 0xF8, 0xFF, 0xFF, 0x3F,
@@ -249,131 +246,8 @@ pub(super) fn rewrite(
     replacements: &[Replacement],
 ) -> Result<Rewritten, RewriteError> {
     let (raw, parts) = extractor::extract_mapped(original)?;
-    let mapped = normalize_mapped(&raw);
-    if mapped.text() != text {
-        return Err(RewriteError::Changed);
-    }
-    let nodes = locate(&mapped, replacements)?;
+    let nodes = locate_in(&raw, text, replacements)?;
     Package::open(original, parts)?.rewrite(&nodes)
-}
-
-/// What to do with one text node: the byte ranges of its text that were
-/// analyzed, and the values to replace in it.
-#[derive(Debug, Default)]
-struct NodeText {
-    covered: Vec<Range<usize>>,
-    edits: Vec<Edit>,
-}
-
-/// A value (or the part of it) held by one text node. Only the first node of
-/// a value gets the token.
-#[derive(Debug)]
-struct Edit {
-    range: Range<usize>,
-    token: Option<String>,
-}
-
-type NodeKey = (usize, usize);
-
-/// Places every replacement in the text nodes it comes from.
-fn locate(
-    mapped: &Mapped,
-    replacements: &[Replacement],
-) -> Result<HashMap<NodeKey, NodeText>, RewriteError> {
-    let mut nodes: HashMap<NodeKey, NodeText> = HashMap::new();
-    for (range, src) in mapped.origins() {
-        nodes
-            .entry((src.part, src.node))
-            .or_default()
-            .covered
-            .push(src.offset..src.offset + range.len());
-    }
-    for replacement in replacements {
-        if replacement.start >= replacement.end
-            || mapped
-                .text()
-                .get(replacement.start..replacement.end)
-                .is_none()
-        {
-            return Err(RewriteError::Unlocated);
-        }
-        // The node of the value's first character comes first.
-        let mut spans: Vec<(NodeKey, Range<usize>)> = Vec::new();
-        for (range, src) in mapped.origins_in(replacement.start..replacement.end) {
-            let key = (src.part, src.node);
-            let span = src.offset..src.offset + range.len();
-            match spans.iter_mut().find(|(k, _)| *k == key) {
-                Some((_, existing)) => {
-                    existing.start = existing.start.min(span.start);
-                    existing.end = existing.end.max(span.end);
-                }
-                None => spans.push((key, span)),
-            }
-        }
-        if spans.is_empty() {
-            return Err(RewriteError::Unlocated);
-        }
-        for (i, (key, range)) in spans.into_iter().enumerate() {
-            nodes.entry(key).or_default().edits.push(Edit {
-                range,
-                token: (i == 0).then(|| replacement.token.clone()),
-            });
-        }
-    }
-    for node in nodes.values_mut() {
-        node.covered.sort_by_key(|r| r.start);
-        node.edits.sort_by_key(|e| e.range.start);
-        if node
-            .edits
-            .windows(2)
-            .any(|w| w[0].range.end > w[1].range.start)
-        {
-            return Err(RewriteError::Unlocated);
-        }
-    }
-    Ok(nodes)
-}
-
-/// The new text of a text node: replaced values become their token, the
-/// analyzed text and whitespace stay, anything else is removed. Returns the
-/// text and whether non-invisible characters that were never analyzed were
-/// removed.
-fn rebuild(text: &str, node: Option<&NodeText>) -> Result<(String, bool), RewriteError> {
-    let empty = NodeText::default();
-    let node = node.unwrap_or(&empty);
-    for edit in &node.edits {
-        if edit.range.end > text.len() || !text.is_char_boundary(edit.range.start) {
-            return Err(RewriteError::Unlocated);
-        }
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut unanalyzed = false;
-    let mut edits = node.edits.iter().peekable();
-    let mut covered = node.covered.iter().peekable();
-    for (i, c) in text.char_indices() {
-        while edits.peek().is_some_and(|e| e.range.end <= i) {
-            edits.next();
-        }
-        if let Some(edit) = edits.peek()
-            && edit.range.start <= i
-        {
-            if edit.range.start == i
-                && let Some(token) = &edit.token
-            {
-                out.push_str(token);
-            }
-            continue;
-        }
-        while covered.peek().is_some_and(|r| r.end <= i) {
-            covered.next();
-        }
-        if covered.peek().is_some_and(|r| r.start <= i) || c.is_whitespace() {
-            out.push(c);
-        } else if !INVISIBLE_CHARS.contains(&c) {
-            unanalyzed = true;
-        }
-    }
-    Ok((out, unanalyzed))
 }
 
 /// How many things of each kind were removed.
@@ -1764,23 +1638,6 @@ mod tests {
             rels_path("word/theme/theme1.xml"),
             "word/theme/_rels/theme1.xml.rels"
         );
-    }
-
-    #[test]
-    fn rebuild_replaces_values_and_drops_what_was_not_analyzed() {
-        let node = NodeText {
-            covered: vec![0..4, 10..15],
-            edits: vec![Edit {
-                range: 4..10,
-                token: Some("[X]".into()),
-            }],
-        };
-        // "Hola" and " fin " were analyzed, "Ana\u{AD}R" is the value (with a
-        // soft hyphen inside), "zz" was never analyzed; the space before it
-        // stays.
-        let (text, unanalyzed) = rebuild("HolaAna\u{AD}R fin zz", Some(&node)).expect("rebuilds");
-        assert_eq!(text, "Hola[X] fin ");
-        assert!(unanalyzed);
     }
 
     #[test]

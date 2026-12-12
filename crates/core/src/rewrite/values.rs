@@ -438,6 +438,8 @@ pub(super) struct Names {
     styles: HashMap<String, String>,
     style_names: HashMap<String, String>,
     fonts: HashMap<String, String>,
+    /// Ids and names of things in an .odt (lists, tables, sections…).
+    ids: HashMap<String, String>,
     /// Distinct style names and fonts replaced.
     pub(super) replaced: usize,
 }
@@ -471,6 +473,24 @@ impl Names {
         let neutral = format!("Style {}", self.style_names.len() + 1);
         self.style_names.insert(name.to_owned(), neutral.clone());
         neutral
+    }
+
+    /// An .odt style name: a LibreOffice built-in name, or a generated one.
+    pub(super) fn odf_style(&mut self, name: &str) -> String {
+        if odf_built_in_style(name) {
+            return name.to_owned();
+        }
+        self.style_id(name)
+    }
+
+    /// A generated name for an id or a name given to a thing of an .odt
+    /// (a list, table, section, index or note), the same for the same value.
+    pub(super) fn odf_id(&mut self, id: &str) -> String {
+        let next = self.ids.len() + 1;
+        self.ids
+            .entry(id.to_owned())
+            .or_insert_with(|| format!("nemo{next}"))
+            .clone()
     }
 
     /// A known font, or the generic font of its family.
@@ -774,6 +794,259 @@ fn local_attr(e: &BytesStart<'_>, name: &str) -> Option<String> {
     })
 }
 
+/// LibreOffice's built-in style names, decoded (`_20_` is a space) and
+/// lower-cased. They are internal names, the same in every language.
+/// Numbered families are matched by [`ODF_BUILT_IN_STYLE_FAMILIES`].
+const ODF_BUILT_IN_STYLES: &[&str] = &[
+    "standard",
+    "default style",
+    "default page style",
+    "default paragraph style",
+    "heading",
+    "text body",
+    "body text",
+    "title",
+    "subtitle",
+    "header",
+    "footer",
+    "header and footer",
+    "header left",
+    "header right",
+    "footer left",
+    "footer right",
+    "footnote",
+    "endnote",
+    "caption",
+    "index",
+    "list",
+    "table contents",
+    "table heading",
+    "quotations",
+    "preformatted text",
+    "signature",
+    "salutation",
+    "sender",
+    "addressee",
+    "marginalia",
+    "horizontal line",
+    "list contents",
+    "list heading",
+    "text body indent",
+    "first line indent",
+    "hanging indent",
+    "frame contents",
+    "illustration",
+    "drawing",
+    "figure",
+    "table",
+    "text",
+    "contents heading",
+    "index heading",
+    "user index heading",
+    "illustration index heading",
+    "object index heading",
+    "table index heading",
+    "figure index heading",
+    "bibliography heading",
+    "footnote symbol",
+    "endnote symbol",
+    "footnote anchor",
+    "endnote anchor",
+    "footnote characters",
+    "endnote characters",
+    "internet link",
+    "visited internet link",
+    "emphasis",
+    "strong emphasis",
+    "source text",
+    "numbering symbols",
+    "bullet symbols",
+    "placeholder",
+    "page number",
+    "line numbering",
+    "main index entry",
+    "index link",
+    "graphics",
+    "frame",
+    "ole",
+    "formula",
+    "labels",
+    "watermark",
+    "first page",
+    "left page",
+    "right page",
+    "envelope",
+    "html",
+    "landscape",
+    "outline",
+    "numbering 123",
+    "numbering abc",
+    "numbering abc upper",
+    "numbering ivx",
+    "numbering ivx upper",
+    "bullet •",
+    "bullet –",
+    "bullet ☑",
+    "bullet ❑",
+    "bullet →",
+    "objectwithoutfill",
+    "objectwitharrow",
+    "objectwithshadow",
+];
+
+/// Numbered families of LibreOffice built-in style names, decoded and
+/// lower-cased.
+static ODF_BUILT_IN_STYLE_FAMILIES: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:heading|contents|index|user index|list|numbering|list bullet|list number|list contents|list heading) [0-9]{1,2}(?: (?:start|end|cont\.))?$",
+    )
+    .ok()
+});
+
+/// True for a LibreOffice built-in style name, encoded (`Heading_20_1`) or
+/// not (`Heading 1`).
+pub(super) fn odf_built_in_style(name: &str) -> bool {
+    let decoded = name.replace("_20_", " ").to_lowercase();
+    ODF_BUILT_IN_STYLES.contains(&decoded.as_str())
+        || ODF_BUILT_IN_STYLE_FAMILIES
+            .as_ref()
+            .is_some_and(|re| re.is_match(&decoded))
+}
+
+/// An .odt attribute value with no free text: a [`structural`] value, a
+/// colour (`#1a2b3c`) or a list of them separated by spaces, commas or
+/// parentheses (`0.5pt solid #000000`, `rect(0in, 0in, 0in, 0in)`).
+/// Lower-case keywords with hyphens (`from-top`) are words of the format.
+pub(super) fn odf_value(value: &str) -> bool {
+    if structural(value) || keyword(value) || color(value) {
+        return true;
+    }
+    let tokens: Vec<&str> = value
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '(' | ')'))
+        .filter(|t| !t.is_empty())
+        .collect();
+    !tokens.is_empty()
+        && tokens.len() <= 16
+        && tokens
+            .iter()
+            .all(|t| structural(t) || keyword(t) || color(t))
+}
+
+/// `#rrggbb`.
+fn color(value: &str) -> bool {
+    value
+        .strip_prefix('#')
+        .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// A lower-case keyword with hyphens: `paragraph-content`.
+fn keyword(value: &str) -> bool {
+    value.len() <= 40
+        && value.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+        && value.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
+}
+
+/// Words that drawing geometry (paths, transformations, shape formulas)
+/// is written with, and length units.
+const GEOMETRY_WORDS: &[&str] = &[
+    "in",
+    "cm",
+    "mm",
+    "pt",
+    "pc",
+    "px",
+    "rotate",
+    "translate",
+    "scale",
+    "skewx",
+    "skewy",
+    "matrix",
+    "rect",
+    "auto",
+    "sin",
+    "cos",
+    "tan",
+    "atan",
+    "atan2",
+    "sqrt",
+    "abs",
+    "min",
+    "max",
+    "if",
+    "pi",
+    "left",
+    "top",
+    "right",
+    "bottom",
+    "width",
+    "height",
+    "xstretch",
+    "ystretch",
+    "hasstroke",
+    "hasfill",
+    "logwidth",
+    "logheight",
+    "logleft",
+    "logtop",
+    "logright",
+    "logbottom",
+];
+
+/// Drawing geometry: numbers, separators, single-letter commands (`M`, `L`,
+/// `Z`), formula references (`?f0`, `$1`) and the words of
+/// [`GEOMETRY_WORDS`].
+pub(super) fn geometry(value: &str) -> bool {
+    let mut word = String::new();
+    for c in value.chars().chain(std::iter::once(' ')) {
+        if c.is_ascii_alphabetic() {
+            word.push(c);
+            continue;
+        }
+        if word.chars().count() > 1 && !GEOMETRY_WORDS.contains(&word.to_lowercase().as_str()) {
+            return false;
+        }
+        word.clear();
+        if !(c.is_ascii_digit() || c.is_whitespace() || ".,+-*/()?$#%".contains(c)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A list number format: `1`, `a`, `A`, `i`, `I`, none, or a format of
+/// other scripts without Latin letters (`一, 二, 三`).
+pub(super) fn num_format(value: &str) -> bool {
+    matches!(value, "" | "1" | "a" | "A" | "i" | "I")
+        || (value.chars().count() <= 16
+            && !value.chars().any(|c| c.is_ascii_alphanumeric())
+            && value.chars().any(char::is_alphanumeric))
+}
+
+/// Bookmarks that LibreOffice or Word generate (headings of a table of
+/// contents, numbered paragraphs, cross references).
+pub(super) fn odf_generated_bookmark(name: &str) -> bool {
+    static GENERATED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"^__Ref(?:Heading|NumPara)__(?:_Toc)?[0-9]+(?:_[0-9]+)?$").ok()
+    });
+    generated_bookmark(name) || GENERATED.as_ref().is_some_and(|re| re.is_match(name))
+}
+
+/// An ISO 639 language code (`es`, `cat`) or a LibreOffice special one.
+pub(super) fn language_code(value: &str) -> bool {
+    (2..=3).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+/// An ISO 3166 country code (`ES`) or a UN M.49 region (`419`).
+pub(super) fn country_code(value: &str) -> bool {
+    (value.len() == 2 && value.bytes().all(|b| b.is_ascii_uppercase()))
+        || (value.len() == 3 && value.bytes().all(|b| b.is_ascii_digit()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -922,5 +1195,66 @@ mod tests {
         assert!(!drawing_value("align", "12345678Z"));
         assert!(!drawing_value("posOffset", "Laura"));
         assert!(!drawing_value("pctWidth", "1.5"));
+    }
+
+    #[test]
+    fn odf_built_in_styles_are_recognized() {
+        for name in [
+            "Standard",
+            "Heading_20_1",
+            "Text_20_body",
+            "Title",
+            "Contents 10",
+        ] {
+            assert!(odf_built_in_style(name), "{name}");
+        }
+        for name in ["P1", "Laura", "Estilo_20_Quirtelo", "Heading_20_Ana"] {
+            assert!(!odf_built_in_style(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn odf_values_are_numbers_keywords_colours_or_lists_of_them() {
+        for value in [
+            "12pt",
+            "#1a2b3c",
+            "0.5pt solid #000000",
+            "rect(0in, 0in, 0in, 0in)",
+            "from-top",
+            "super 58%",
+            "0012ab34",
+        ] {
+            assert!(odf_value(value), "{value}");
+        }
+        for value in ["Laura Ferzogui", "Quirtelo", "file:///x", "a b C"] {
+            assert!(!odf_value(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn geometry_keeps_commands_numbers_and_formula_words() {
+        for value in [
+            "M 0 0 L 100 100 Z",
+            "M0,0L100,100z",
+            "rotate (0.5) translate (1in 2in)",
+            "logwidth*?f0/21600",
+            "0 0 21600 21600",
+        ] {
+            assert!(geometry(value), "{value}");
+        }
+        for value in ["Laura", "M 0 0 Quirtelo", "x@y"] {
+            assert!(!geometry(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn odf_codes_formats_and_bookmarks() {
+        assert!(num_format("A") && num_format("") && num_format("一, 二, 三"));
+        assert!(!num_format("Ana") && !num_format("12"));
+        assert!(odf_generated_bookmark("__RefHeading___Toc12_34"));
+        assert!(odf_generated_bookmark("_Toc123"));
+        assert!(!odf_generated_bookmark("Laura_Ferzogui"));
+        assert!(language_code("es") && !language_code("Laura"));
+        assert!(country_code("ES") && country_code("419") && !country_code("Ferzogui"));
     }
 }

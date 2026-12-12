@@ -930,3 +930,21 @@ fn emptied_values_do_not_leave_elements_without_their_required_value() {
     assert!(!fonts.contains("w:sig"), "{fonts}");
     assert!(fonts.contains(r#"<w:family w:val="swiss"/>"#), "{fonts}");
 }
+
+#[test]
+fn shared_value_placement_keeps_the_docx_output() {
+    // Pins the text placement that .docx shares with .odt: the token goes
+    // into the first run of a split value, the other runs lose their part,
+    // and text that was never analyzed is removed.
+    let s = Sandbox::new();
+    let body = r#"<w:p><w:r><w:t xml:space="preserve">DNI 1234</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>5678Z y fin.</w:t></w:r></w:p><w:r><w:t>Quirtelo suelto</w:t></w:r>"#;
+    let input = s.write("a.docx", &small_docx(body, "", "word/document.xml"));
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    assert!(report.files[0].status.is_processed());
+    let parts = entries(&fs::read(s.path("out.docx")).expect("output"));
+    let document = text(&parts["word/document.xml"]);
+    assert!(
+        document.ends_with(r#"<w:body><w:p><w:r><w:t xml:space="preserve">DNI [DNI_01]</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve"> y fin.</w:t></w:r></w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:body></w:document>"#),
+        "{document}"
+    );
+}
