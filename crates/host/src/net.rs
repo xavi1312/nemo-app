@@ -120,6 +120,12 @@ pub struct Release {
     pub draft: bool,
     #[serde(default)]
     pub prerelease: bool,
+    /// The release notes (Markdown), when GitHub sends them.
+    #[serde(default)]
+    pub body: Option<String>,
+    /// The release page, empty when GitHub does not send it.
+    #[serde(default)]
+    pub html_url: String,
     pub assets: Vec<Asset>,
 }
 
@@ -127,6 +133,9 @@ pub struct Release {
 pub struct Asset {
     pub name: String,
     pub browser_download_url: String,
+    /// Size in bytes, `0` when GitHub does not send it.
+    #[serde(default)]
+    pub size: u64,
 }
 
 /// The download URL of the asset called `name` in `release`.
@@ -314,6 +323,8 @@ mod tests {
                 },
                 draft: false,
                 prerelease: false,
+                body: None,
+                html_url: String::new(),
                 assets: Vec::new(),
             })
             .collect()

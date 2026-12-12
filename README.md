@@ -101,9 +101,12 @@ blocks it the first time you open it. To allow it, try to open Nemo once, then
 go to **System Settings → Privacy & Security** and click **Open Anyway** next
 to the message about Nemo.
 
-To update it, download the new `.dmg` and drag Nemo onto Applications again,
-replacing the old copy. The app never checks for new versions on its own,
-and updating it never touches the NER and OCR models.
+When it opens, the app checks whether a new version exists (at most once a
+day). It only asks GitHub for the latest version and never sends anything from
+your documents. If there is one, an orange button appears in the header, and
+you can download and install it from the app. You can turn the check off in
+Preferences. Downloading the new `.dmg` and dragging Nemo onto Applications
+again still works. Updating never touches the NER and OCR models.
 
 To build from source (Rust stable):
 

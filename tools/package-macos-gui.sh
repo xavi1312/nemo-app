@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds nemo-gui for macOS Apple Silicon and packages it as Nemo.app inside
-# nemo-gui-aarch64-apple-darwin.dmg, with its .sha256 next to it.
+# nemo-gui-aarch64-apple-darwin.dmg, and also as the update package the app
+# downloads to update itself (nemo-gui-aarch64-apple-darwin.app.tar.xz), each
+# with its .sha256 next to it.
 #
 #   tools/package-macos-gui.sh <output-dir>
 #
@@ -19,6 +21,7 @@ readonly TARGET=aarch64-apple-darwin
 readonly BUNDLE_ID=io.github.xavi1312.nemo
 readonly MIN_MACOS=11.0
 readonly DMG_NAME=nemo-gui-$TARGET.dmg
+readonly UPDATE_NAME=nemo-gui-$TARGET.app.tar.xz
 
 if [ $# -ne 1 ]; then
   echo "usage: $0 <output-dir>" >&2
@@ -92,6 +95,14 @@ plutil -lint -s "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 
+# The update package holds only Nemo.app (not the Applications shortcut).
+# COPYFILE_DISABLE=1 keeps macOS metadata (AppleDouble `._` files) out of it:
+# the app only accepts plain files and folders under Nemo.app/.
+update=$out/$UPDATE_NAME
+rm -f "$update" "$update.sha256"
+COPYFILE_DISABLE=1 tar -C "$volume" -cJf "$update" Nemo.app
+(cd "$out" && shasum -a 256 "$UPDATE_NAME" > "$UPDATE_NAME.sha256")
+
 # The volume shows Nemo.app next to a shortcut to drag it onto.
 ln -s /Applications "$volume/Applications"
 
@@ -102,4 +113,4 @@ hdiutil create -quiet -volname Nemo -srcfolder "$volume" -fs HFS+ \
 hdiutil verify -quiet "$dmg"
 (cd "$out" && shasum -a 256 "$DMG_NAME" > "$DMG_NAME.sha256")
 
-echo "packaged Nemo $version: $dmg"
+echo "packaged Nemo $version: $dmg $update"
