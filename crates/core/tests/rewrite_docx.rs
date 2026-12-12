@@ -948,3 +948,25 @@ fn shared_value_placement_keeps_the_docx_output() {
         "{document}"
     );
 }
+
+#[test]
+fn namespace_declarations_with_unknown_uris_are_removed() {
+    let s = Sandbox::new();
+    let body = r#"<w:p xmlns:x="http://schemas.openxmlformats.org/Quirtelo-12345678Z" xmlns:y="http://www.w3.org/ferzogui" xmlns:z="http://schemas.microsoft.com/office/Quirtelo"><w:r><w:t>Hola.</w:t></w:r></w:p>"#;
+    let input = s.write("a.docx", &small_docx(body, "", "word/document.xml"));
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    assert!(report.files[0].status.is_processed());
+    let parts = entries(&fs::read(s.path("out.docx")).expect("output"));
+    let document = text(&parts["word/document.xml"]);
+    for gone in [
+        "Quirtelo",
+        "12345678Z",
+        "ferzogui",
+        "xmlns:x",
+        "xmlns:y",
+        "xmlns:z",
+    ] {
+        assert!(!document.contains(gone), "{gone}: {document}");
+    }
+    assert!(document.contains("<w:t>Hola.</w:t>"), "{document}");
+}

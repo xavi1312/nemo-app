@@ -627,3 +627,234 @@ fn lower_case_names_of_frames_and_content_controls_are_removed() {
         "{content}"
     );
 }
+
+/// A minimal .odt with automatic styles `auto`, `body` as its text and, when
+/// given, `styles` as the content of its `styles.xml`.
+fn styled_odt(auto: &str, body: &str, styles: Option<&str>) -> Vec<u8> {
+    let content = format!(
+        r#"{DECL}<office:document-content {NS} office:version="1.3"><office:automatic-styles>{auto}</office:automatic-styles><office:body><office:text>{body}</office:text></office:body></office:document-content>"#
+    );
+    let styles = styles.map(|s| {
+        format!(r#"{DECL}<office:document-styles {NS} office:version="1.3">{s}</office:document-styles>"#)
+    });
+    let mut files = vec![
+        ("mimetype", MIMETYPE.as_bytes()),
+        ("content.xml", content.as_bytes()),
+    ];
+    if let Some(styles) = &styles {
+        files.push(("styles.xml", styles.as_bytes()));
+    }
+    odt(&files)
+}
+
+/// `body` (with automatic styles `auto` and optional `styles.xml`) rewritten,
+/// as its kept parts.
+fn rewrite_small(auto: &str, body: &str, styles: Option<&str>) -> BTreeMap<String, String> {
+    let s = Sandbox::new();
+    let input = s.write("a.odt", &styled_odt(auto, body, styles));
+    let (report, _) = process(&s, &input, "out.odt", OutputMode::KeepFormat);
+    assert!(
+        report.files[0].status.is_processed(),
+        "{:?}",
+        report.files[0].status
+    );
+    parts(&fs::read(s.path("out.odt")).expect("output"))
+}
+
+/// Every entry of the output, as one text.
+fn all_entries(parts: &BTreeMap<String, String>) -> String {
+    parts
+        .iter()
+        .map(|(name, data)| format!("{name}\n{data}\n"))
+        .collect()
+}
+
+#[test]
+fn namespace_declarations_with_unknown_uris_are_removed() {
+    let body = r#"<text:p xmlns:x="urn:oasis:names:tc:opendocument:xmlns:Quirtelo-12345678Z-612345678">Hola.</text:p><text:p xmlns:y="http://www.w3.org/quirtelo/87654321X" y:a="1">Hola.</text:p><text:p xmlns:z="http://openoffice.org/Quirtelo%20Ferzogui"><z:e z:b="2">x</z:e>Adiós.</text:p>"#;
+    let parts = rewrite_small("", body, None);
+    let all = all_entries(&parts);
+    assert_gone(
+        &all,
+        &[
+            "12345678Z",
+            "612345678",
+            "87654321X",
+            "Quirtelo",
+            "quirtelo",
+            "Ferzogui",
+            "xmlns:x=",
+            "xmlns:y=",
+            "xmlns:z=",
+        ],
+    );
+    let content = &parts["content.xml"];
+    assert!(
+        content.contains("<text:p>Hola.</text:p><text:p>Hola.</text:p><text:p>Adiós.</text:p>"),
+        "{content}"
+    );
+}
+
+#[test]
+fn free_text_in_attributes_is_removed() {
+    let auto = r#"<style:style style:name="P9" style:family="paragraph" style:class="quirtelo ferzogui" style:writing-mode="612345678"><style:paragraph-properties fo:border="0.5pt solid #000000" fo:hyphenation-keep="quirtelo"/><style:text-properties style:font-adornments="laura inventada" style:text-position="612345678" loext:char-shading-value="0" loext:foo="quirtelo"/></style:style><style:style style:name="P8" style:family="paragraph" style:class="text"><style:text-properties style:text-position="super 58%"/></style:style>"#;
+    let body = r#"<text:p text:style-name="P9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xhtml:about="urn:x" xhtml:property="foaf:phone" xhtml:content="+34 612 345 678" xhtml:datatype="xsd:string" xml:base="quirtelo" text:bar="612 345 678">Telefono.</text:p><text:p text:style-name="P8">Normal.</text:p><text:list><text:list-item text:start-value="612345678"><text:p>Uno</text:p></text:list-item></text:list><text:p><draw:custom-shape draw:layer="quirtelo" text:anchor-type="paragraph" svg:width="1in" svg:height="1in"><draw:enhanced-geometry draw:type="612345678" svg:viewBox="0 0 21600 21600" draw:enhanced-path="M 0 0 L 21600 21600 N"/></draw:custom-shape><draw:custom-shape draw:layer="layout" text:anchor-type="paragraph" svg:width="1in" svg:height="1in"><draw:enhanced-geometry draw:type="rectangle" svg:viewBox="0 0 21600 21600"/></draw:custom-shape></text:p><table:table table:name="T"><table:table-column/><table:table-row><table:table-cell table:content-validation-name="quirtelo"><text:p>Celda</text:p></table:table-cell></table:table-row></table:table>"#;
+    let styles = r#"<office:styles><text:bibliography-configuration text:prefix="quirtelo" text:suffix="612345678" text:sort-by-position="true"/></office:styles>"#;
+    let parts = rewrite_small(auto, body, Some(styles));
+    let all = all_entries(&parts);
+    assert_gone(
+        &all,
+        &[
+            "612 345 678",
+            "612345678",
+            "inventada",
+            "quirtelo",
+            "ferzogui",
+            "xhtml:",
+            "xml:base",
+            "text:bar",
+            "loext:foo",
+        ],
+    );
+    let content = &parts["content.xml"];
+    // Values of the format stay.
+    for kept in [
+        r#"style:class="text""#,
+        r#"style:text-position="super 58%""#,
+        r##"fo:border="0.5pt solid #000000""##,
+        r#"draw:layer="layout""#,
+        r#"draw:type="rectangle""#,
+        r#"svg:viewBox="0 0 21600 21600""#,
+        r#"loext:char-shading-value="0""#,
+    ] {
+        assert!(content.contains(kept), "{kept}: {content}");
+    }
+    assert!(parts["styles.xml"].contains(r#"text:sort-by-position="true""#));
+}
+
+#[test]
+fn a_conditional_section_keeps_its_text() {
+    let body = r#"<text:section text:name="S2" text:condition="ooow:Quirtelo" text:display="condition"><text:p>Visible</text:p></text:section>"#;
+    let s = Sandbox::new();
+    let input = s.write("a.odt", &styled_odt("", body, None));
+    let (report, _) = process(&s, &input, "out.odt", OutputMode::KeepFormat);
+    assert!(report.files[0].status.is_processed());
+    let parts = parts(&fs::read(s.path("out.odt")).expect("output"));
+    let content = &parts["content.xml"];
+    assert!(content.contains("<text:p>Visible</text:p>"), "{content}");
+    assert_gone(content, &["Quirtelo", "text:condition"]);
+    // The removed condition is counted once.
+    assert_eq!(
+        report.files[0].removed.get(&Removed::OtherParts),
+        Some(&1),
+        "{:?}",
+        report.files[0].removed
+    );
+}
+
+#[test]
+fn spaces_written_as_elements_inside_a_value_go_with_it() {
+    let body = r#"<text:p>Tel 612<text:s/>345<text:s/>678 y fin.</text:p><text:p>Hola<text:s text:c="2"/>mundo.</text:p>"#;
+    let parts = rewrite_small("", body, None);
+    let content = &parts["content.xml"];
+    assert!(
+        content.contains("<text:p>Tel [PHONE_01] y fin.</text:p>"),
+        "{content}"
+    );
+    assert!(
+        content.contains(r#"<text:p>Hola<text:s text:c="2"/>mundo.</text:p>"#),
+        "{content}"
+    );
+}
+
+#[test]
+fn note_citations_keep_only_automatic_numbers() {
+    let note = |citation: &str| {
+        format!(
+            r#"<text:note text:id="n" text:note-class="footnote">{citation}<text:note-body><text:p>Nota.</text:p></text:note-body></text:note>"#
+        )
+    };
+    let body = format!(
+        "<text:p>Uno{}, dos{}, tres{}.</text:p>",
+        note("<text:note-citation>12Z4</text:note-citation>"),
+        note("<text:note-citation>ii</text:note-citation>"),
+        note(r#"<text:note-citation text:label="Q">Q</text:note-citation>"#),
+    );
+    let parts = rewrite_small("", &body, None);
+    let content = &parts["content.xml"];
+    assert_gone(content, &["12Z4", "text:label", ">Q<"]);
+    assert!(
+        content.contains("<text:note-citation>1</text:note-citation>"),
+        "{content}"
+    );
+    assert!(
+        content.contains("<text:note-citation>ii</text:note-citation>"),
+        "{content}"
+    );
+    assert!(
+        content.contains("<text:note-citation>3</text:note-citation>"),
+        "{content}"
+    );
+}
+
+#[test]
+fn unknown_fonts_become_the_generic_font_declared_in_their_own_part() {
+    let face = |name: &str, generic: &str| {
+        format!(
+            r#"<style:font-face style:name="{name}" svg:font-family="&apos;{name}&apos;" style:font-family-generic="{generic}"/>"#
+        )
+    };
+    let decls = |faces: &[String]| {
+        format!(
+            "<office:font-face-decls>{}</office:font-face-decls>",
+            faces.concat()
+        )
+    };
+    let content_faces = decls(&[
+        face("Quirtelo Sans", "swiss"),
+        face("Quirtelo Mono", "modern"),
+        face("Quirtelo Script", "script"),
+        face("Quirtelo Deco", "decorative"),
+        face("Quirtelo System", "system"),
+    ]);
+    let auto = format!(
+        r#"{content_faces}<style:style style:name="P1" style:family="paragraph"><style:text-properties style:font-name="Quirtelo Sans"/></style:style>"#
+    );
+    let styles = decls(&[face("Quirtelo Sans", "roman")]);
+    let s = Sandbox::new();
+    // The font declarations come before the automatic styles.
+    let content = format!(
+        r#"{DECL}<office:document-content {NS} office:version="1.3">{auto}<office:body><office:text><text:p text:style-name="P1">Hola.</text:p></office:text></office:body></office:document-content>"#
+    );
+    let styles = format!(
+        r#"{DECL}<office:document-styles {NS} office:version="1.3">{styles}</office:document-styles>"#
+    );
+    let input = s.write(
+        "a.odt",
+        &odt(&[
+            ("mimetype", MIMETYPE.as_bytes()),
+            ("content.xml", content.as_bytes()),
+            ("styles.xml", styles.as_bytes()),
+        ]),
+    );
+    let (report, _) = process(&s, &input, "out.odt", OutputMode::KeepFormat);
+    assert!(report.files[0].status.is_processed());
+    let parts = parts(&fs::read(s.path("out.odt")).expect("output"));
+    let content = &parts["content.xml"];
+    // Two fonts that become the same generic font are declared once.
+    for expected in [
+        r#"style:name="Arial" svg:font-family="Arial" style:font-family-generic="swiss""#,
+        r#"style:name="Courier New" svg:font-family="&apos;Courier New&apos;" style:font-family-generic="modern""#,
+        r#"style:name="Calibri" svg:font-family="Calibri" style:font-family-generic="script""#,
+    ] {
+        assert!(content.contains(expected), "{expected}: {content}");
+    }
+    assert_eq!(content.matches("<style:font-face ").count(), 3, "{content}");
+    assert!(content.contains(r#"style:font-name="Arial""#), "{content}");
+    assert!(
+        parts["styles.xml"].contains(r#"style:name="Times New Roman""#),
+        "{}",
+        parts["styles.xml"]
+    );
+    assert_gone(&all_entries(&parts), &["Quirtelo"]);
+}

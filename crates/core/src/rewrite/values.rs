@@ -437,7 +437,8 @@ pub(super) struct Names {
     families: HashMap<String, String>,
     styles: HashMap<String, String>,
     style_names: HashMap<String, String>,
-    fonts: HashMap<String, String>,
+    /// (font, its family) → the font kept.
+    fonts: HashMap<(String, Option<String>), String>,
     /// Ids and names of things in an .odt (lists, tables, sections…).
     ids: HashMap<String, String>,
     /// Distinct style names and fonts replaced.
@@ -450,6 +451,11 @@ impl Names {
             families,
             ..Self::default()
         }
+    }
+
+    /// Replaces the font families: in an .odt each part declares its own.
+    pub(super) fn set_families(&mut self, families: HashMap<String, String>) {
+        self.families = families;
     }
 
     /// The generated id for a style id.
@@ -498,16 +504,17 @@ impl Names {
         if name.is_empty() || theme_font_reference(name) {
             return name.to_owned();
         }
-        if let Some(font) = self.fonts.get(name) {
+        let key = (name.to_owned(), self.families.get(name).cloned());
+        if let Some(font) = self.fonts.get(&key) {
             return font.clone();
         }
         let font = if known_font(name) {
             name.to_owned()
         } else {
             self.replaced += 1;
-            generic_font(self.families.get(name).map(String::as_str)).to_owned()
+            generic_font(key.1.as_deref()).to_owned()
         };
-        self.fonts.insert(name.to_owned(), font.clone());
+        self.fonts.insert(key, font.clone());
         font
     }
 }
@@ -913,23 +920,107 @@ pub(super) fn odf_built_in_style(name: &str) -> bool {
             .is_some_and(|re| re.is_match(&decoded))
 }
 
-/// An .odt attribute value with no free text: a [`structural`] value, a
-/// colour (`#1a2b3c`) or a list of them separated by spaces, commas or
-/// parentheses (`0.5pt solid #000000`, `rect(0in, 0in, 0in, 0in)`).
-/// Lower-case keywords with hyphens (`from-top`) are words of the format.
+/// An .odt attribute value with no free text, as one token: a number (with
+/// a unit), a lower-case keyword with hyphens (`from-top`), a colour
+/// (`#1a2b3c`) or a few symbols. No run of 7 or more digits (a phone or an
+/// id number) passes.
 pub(super) fn odf_value(value: &str) -> bool {
-    if structural(value) || keyword(value) || color(value) {
-        return true;
+    static NUMBER: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:%|pt|px|in|cm|mm|pc|pi|em|ex|deg|rad|grad)?$")
+            .ok()
+    });
+    if long_digits(value) {
+        return false;
     }
-    let tokens: Vec<&str> = value
-        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '(' | ')'))
-        .filter(|t| !t.is_empty())
-        .collect();
-    !tokens.is_empty()
-        && tokens.len() <= 16
-        && tokens
-            .iter()
-            .all(|t| structural(t) || keyword(t) || color(t))
+    value.is_empty()
+        || keyword(value)
+        || color(value)
+        || symbols(value)
+        || NUMBER.as_ref().is_some_and(|re| re.is_match(value))
+}
+
+/// Words of the attributes that hold a list of tokens: border styles and
+/// text positions.
+const LIST_WORDS: &[&str] = &[
+    "none",
+    "hidden",
+    "solid",
+    "dotted",
+    "dashed",
+    "double",
+    "groove",
+    "ridge",
+    "inset",
+    "outset",
+    "fine-dashed",
+    "dash-dot",
+    "dash-dot-dot",
+    "double-thin",
+    "thin",
+    "medium",
+    "thick",
+    "transparent",
+    "super",
+    "sub",
+];
+
+/// A list of at most `max` tokens separated by spaces (`0.5pt solid
+/// #000000`, `super 58%`): lengths and percentages (a bare number only when
+/// it is 0), colours and the words of borders and text positions.
+pub(super) fn odf_list(value: &str, max: usize) -> bool {
+    let tokens: Vec<&str> = value.split_whitespace().collect();
+    tokens.len() <= max && tokens.iter().all(|t| list_token(t))
+}
+
+fn list_token(token: &str) -> bool {
+    let measure = token.bytes().any(|b| b.is_ascii_digit())
+        && (token.ends_with(|c: char| c.is_ascii_alphabetic() || c == '%')
+            || token
+                .trim_start_matches(['+', '-'])
+                .bytes()
+                .all(|b| b == b'0' || b == b'.'));
+    odf_value(token) && (color(token) || LIST_WORDS.contains(&token) || measure)
+}
+
+/// The type of a custom shape: a keyword, or a shape imported from Office
+/// (`ooxml-flowChartProcess`, `mso-spt100`).
+pub(super) fn shape_type(value: &str) -> bool {
+    static IMPORTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"^(?:ooxml-[A-Za-z]{1,40}[0-9]{0,2}|mso-spt[0-9]{1,3})$").ok()
+    });
+    odf_value(value) || IMPORTED.as_ref().is_some_and(|re| re.is_match(value))
+}
+
+/// The number LibreOffice gives a note on its own: digits, a roman numeral
+/// or a letter.
+pub(super) fn auto_note_number(value: &str) -> bool {
+    static ROMAN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"^(?:m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})|M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3}))$").ok()
+    });
+    let digits = (1..=4).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit());
+    let letter = value.len() == 1 && value.bytes().all(|b| b.is_ascii_alphabetic());
+    let roman = !value.is_empty() && ROMAN.as_ref().is_some_and(|re| re.is_match(value));
+    digits || letter || roman
+}
+
+/// Whether `value` holds 7 or more digits in a row.
+fn long_digits(value: &str) -> bool {
+    let mut run = 0;
+    for b in value.bytes() {
+        run = if b.is_ascii_digit() { run + 1 } else { 0 };
+        if run >= 7 {
+            return true;
+        }
+    }
+    false
+}
+
+/// One to three symbols (`.`, `-`).
+fn symbols(value: &str) -> bool {
+    (1..=3).contains(&value.chars().count())
+        && value
+            .chars()
+            .all(|c| !c.is_alphanumeric() && !c.is_whitespace() && !c.is_control())
 }
 
 /// `#rrggbb`.
@@ -1001,6 +1092,9 @@ const GEOMETRY_WORDS: &[&str] = &[
 /// `Z`), formula references (`?f0`, `$1`) and the words of
 /// [`GEOMETRY_WORDS`].
 pub(super) fn geometry(value: &str) -> bool {
+    if long_digits(value) {
+        return false;
+    }
     let mut word = String::new();
     for c in value.chars().chain(std::iter::once(' ')) {
         if c.is_ascii_alphabetic() {
@@ -1216,18 +1310,47 @@ mod tests {
     #[test]
     fn odf_values_are_numbers_keywords_colours_or_lists_of_them() {
         for value in [
-            "12pt",
-            "#1a2b3c",
-            "0.5pt solid #000000",
-            "rect(0in, 0in, 0in, 0in)",
-            "from-top",
-            "super 58%",
-            "0012ab34",
+            "12pt", "-0.5cm", "58%", "#1a2b3c", "from-top", "true", ".", "",
         ] {
             assert!(odf_value(value), "{value}");
         }
-        for value in ["Laura Ferzogui", "Quirtelo", "file:///x", "a b C"] {
+        for value in [
+            "Laura Ferzogui",
+            "laura ferzogui",
+            "Quirtelo",
+            "lauraFerzogui",
+            "file:///x",
+            "612345678",
+            "+34612345678",
+            "0012ab34",
+            "a,b",
+        ] {
             assert!(!odf_value(value), "{value}");
+        }
+        for value in [
+            "0.5pt solid #000000",
+            "0.002cm 0.035cm 0",
+            "super 58%",
+            "none",
+        ] {
+            assert!(odf_list(value, 3), "{value}");
+        }
+        for value in [
+            "laura ferzogui",
+            "612 345 678",
+            "+34 612 345 678",
+            "1pt 6123456pt",
+            "1pt 1pt 1pt 1pt",
+        ] {
+            assert!(!odf_list(value, 3), "{value}");
+        }
+        assert!(shape_type("ooxml-flowChartProcess") && shape_type("mso-spt100"));
+        assert!(!shape_type("612345678") && !shape_type("Quirtelo"));
+        for value in ["1", "12", "ii", "IV", "a", "B"] {
+            assert!(auto_note_number(value), "{value}");
+        }
+        for value in ["12Z4", "Q1", "ab", "Laura", "12345", ""] {
+            assert!(!auto_note_number(value), "{value}");
         }
     }
 
@@ -1242,7 +1365,7 @@ mod tests {
         ] {
             assert!(geometry(value), "{value}");
         }
-        for value in ["Laura", "M 0 0 Quirtelo", "x@y"] {
+        for value in ["Laura", "M 0 0 Quirtelo", "x@y", "M 0 612345678"] {
             assert!(!geometry(value), "{value}");
         }
     }
