@@ -54,6 +54,14 @@ enum Command {
         #[arg(long, value_name = "DIR")]
         ocr_model: Option<PathBuf>,
     },
+    /// Redact one PDF in an isolated process (used internally).
+    #[command(name = "redact-worker", hide = true)]
+    RedactWorker {
+        /// The original PDF.
+        original: PathBuf,
+        /// Where to write the redacted PDF.
+        staging: PathBuf,
+    },
 }
 
 /// A model `nemo model` manages.
@@ -109,11 +117,14 @@ pub struct ProcessArgs {
     #[arg(long = "input", value_name = "FILE|DIR", required = true, num_args = 1..)]
     pub inputs: Vec<PathBuf>,
     /// Output directory, or a file when there is a single input file: `.md`,
-    /// or with --keep-format the input's own extension (`.docx`, `.odt`).
+    /// or with --keep-format the input's own extension (`.docx`, `.odt`,
+    /// `.pdf`). A PDF that cannot be redacted safely is written as `.md`.
     #[arg(long, value_name = "DIR|FILE")]
     pub output: PathBuf,
-    /// Keep the original format and layout of .docx and .odt files instead of
-    /// writing Markdown. Other files are still written as Markdown.
+    /// Keep the original format and layout of .docx, .odt and .pdf files
+    /// instead of writing Markdown (PDF values get black bars, which cannot be
+    /// reverted; a PDF Nemo cannot redact safely comes out as Markdown). Other
+    /// files are still written as Markdown.
     #[arg(long)]
     pub keep_format: bool,
     /// Overwrite existing output.
@@ -185,6 +196,9 @@ fn main() -> ExitCode {
         }
         Command::ExtractWorker { path, ocr_model } => {
             nemo_host::worker_main(&path, ocr_model.as_deref())
+        }
+        Command::RedactWorker { original, staging } => {
+            nemo_host::redact_worker_main(&original, &staging)
         }
     }
 }

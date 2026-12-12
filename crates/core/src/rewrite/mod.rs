@@ -12,6 +12,7 @@
 
 mod docx;
 mod odt;
+mod pdf;
 pub(crate) mod source;
 mod values;
 
@@ -21,6 +22,7 @@ use std::ops::Range;
 use crate::extract::text::{INVISIBLE_CHARS, normalize_mapped};
 use crate::extract::{ExtractError, Format};
 use crate::substitute::Replacement;
+pub use pdf::{MarkdownReason, RedactError, RedactedPdf, Redaction, redact_pdf};
 use source::{Mapped, Sink};
 
 /// A kind of content removed from a rewritten document.
@@ -35,6 +37,18 @@ pub enum Removed {
     Images,
     /// Any other part of the file that the extractor does not read.
     OtherParts,
+    /// PDF annotations (notes, highlights, links, stamps…).
+    Annotations,
+    /// PDF form fields and their values.
+    FormFields,
+    /// PDF bookmarks (the outline).
+    Bookmarks,
+    /// Files attached to a PDF.
+    Attachments,
+    /// PDF JavaScript and actions.
+    Scripts,
+    /// The encryption and restrictions of a PDF: the output is not encrypted.
+    Encryption,
 }
 
 impl Removed {
@@ -46,6 +60,12 @@ impl Removed {
             Self::TrackedDeletions => "tracked deletions",
             Self::Images => "images",
             Self::OtherParts => "other parts",
+            Self::Annotations => "annotations",
+            Self::FormFields => "form fields",
+            Self::Bookmarks => "bookmarks",
+            Self::Attachments => "attachments",
+            Self::Scripts => "scripts",
+            Self::Encryption => "encryption",
         }
     }
 }
@@ -83,9 +103,11 @@ pub(crate) enum RewriteError {
     Build { format: &'static str },
 }
 
-/// True when files of `format` can be rewritten in their own format.
+/// True when files of `format` can be rewritten in their own format. PDFs are
+/// redacted by [`redact_pdf`] (see `run`), not by [`rewrite`], and may still
+/// come out as Markdown.
 pub(crate) fn rewritable(format: Format) -> bool {
-    matches!(format, Format::Docx | Format::Odt)
+    matches!(format, Format::Docx | Format::Odt | Format::Pdf)
 }
 
 /// Rewrites `original`, whose extracted text is `text`, replacing each of

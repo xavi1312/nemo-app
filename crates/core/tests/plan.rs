@@ -454,3 +454,163 @@ fn collision_suffixes_keep_the_output_extension() {
         .collect();
     assert_eq!(outputs, vec!["Contract.docx", "contract-2.docx"]);
 }
+
+#[test]
+fn keep_format_pdfs_are_planned_as_pdf_with_a_markdown_name_in_reserve() {
+    let s = Sandbox::new();
+    s.file("docs/a.pdf");
+    s.file("docs/b.txt");
+    s.file("docs/c.docx");
+    let plan = plan_with_mode(
+        &[s.path("docs")],
+        &s.path("anon"),
+        &s.0,
+        false,
+        OutputMode::KeepFormat,
+    )
+    .expect("plans");
+    assert!(rewritable(Format::Pdf));
+    let a = &plan.files[0];
+    assert_eq!(slash(&a.relative_output), "a.pdf");
+    assert!(a.keep_format);
+    let fallback = a
+        .fallback
+        .as_ref()
+        .expect("a keep-format pdf has a fallback");
+    assert_eq!(slash(&fallback.relative_output), "a.md");
+    assert_eq!(fallback.output, s.path("anon/a.md"));
+    assert_eq!(fallback.renamed_from, None);
+    // Only PDFs can end up as Markdown after planning.
+    assert!(plan.files[1..].iter().all(|f| f.fallback.is_none()));
+    // The Markdown mode is unchanged: no fallback anywhere.
+    let markdown =
+        nemo_core::plan(&[s.path("docs")], &s.path("anon2"), &s.0, false).expect("plans");
+    assert!(markdown.files.iter().all(|f| f.fallback.is_none()));
+}
+
+#[test]
+fn the_markdown_name_of_a_pdf_never_takes_a_name_another_output_has() {
+    let s = Sandbox::new();
+    s.file("docs/a.pdf");
+    s.file("docs/A.md");
+    s.file("docs/b.pdf");
+    s.file("docs/c.pdf");
+    s.file("docs/c.md");
+    s.file("docs/c-2.md");
+    s.file("docs/report.pdf");
+    let plan = plan_with_mode(
+        &[s.path("docs")],
+        &s.path("anon"),
+        &s.0,
+        false,
+        OutputMode::KeepFormat,
+    )
+    .expect("plans");
+    let names: Vec<(String, Option<String>, Option<String>)> = plan
+        .files
+        .iter()
+        .map(|f| {
+            (
+                slash(&f.relative_output),
+                f.fallback.as_ref().map(|p| slash(&p.relative_output)),
+                f.fallback
+                    .as_ref()
+                    .and_then(|p| p.renamed_from.as_deref().map(slash)),
+            )
+        })
+        .collect();
+    let some = |text: &str| Some(text.to_owned());
+    // The planned outputs are what they always were; only the reserve moves.
+    assert_eq!(
+        names,
+        vec![
+            ("A.md".to_owned(), None, None),
+            ("a.pdf".to_owned(), some("a-2.md"), some("a.md")),
+            ("b.pdf".to_owned(), some("b.md"), None),
+            ("c-2.md".to_owned(), None, None),
+            ("c.md".to_owned(), None, None),
+            ("c.pdf".to_owned(), some("c-3.md"), some("c.md")),
+            // `report.md` is the name of the report.
+            (
+                "report.pdf".to_owned(),
+                some("report-2.md"),
+                some("report.md")
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_renamed_pdf_keeps_its_collision_in_its_markdown_name() {
+    let s = Sandbox::new();
+    let first = s.file("one/note.pdf");
+    let second = s.file("two/note.pdf");
+    let plan = plan_with_mode(
+        &[first, second],
+        &s.path("anon"),
+        &s.0,
+        false,
+        OutputMode::KeepFormat,
+    )
+    .expect("plans");
+    let second = &plan.files[1];
+    assert_eq!(slash(&second.relative_output), "note-2.pdf");
+    assert!(second.renamed_from.is_some());
+    let fallback = second.fallback.as_ref().expect("fallback");
+    assert_eq!(slash(&fallback.relative_output), "note-2.md");
+    assert_eq!(
+        fallback.renamed_from.as_deref().map(slash),
+        Some("note.md".to_owned())
+    );
+}
+
+#[test]
+fn a_single_pdf_file_output_reserves_the_same_name_as_markdown() {
+    let s = Sandbox::new();
+    let input = s.file("contract.pdf");
+    let plan = plan_with_mode(
+        std::slice::from_ref(&input),
+        &s.path("out/contract.anon.pdf"),
+        &s.0,
+        false,
+        OutputMode::KeepFormat,
+    )
+    .expect("plans");
+    let file = &plan.files[0];
+    assert_eq!(file.output, s.path("out/contract.anon.pdf"));
+    let fallback = file.fallback.as_ref().expect("fallback");
+    assert_eq!(fallback.output, s.path("out/contract.anon.md"));
+    assert_eq!(slash(&fallback.relative_output), "contract.anon.md");
+    assert_eq!(fallback.renamed_from, None);
+    // The report keeps its name.
+    assert_eq!(plan.report_path, s.path("out/contract.anon.report.md"));
+}
+
+#[test]
+fn a_single_pdf_output_is_refused_when_its_markdown_name_exists_unless_forced() {
+    let s = Sandbox::new();
+    let input = s.file("contract.pdf");
+    s.file("out/contract.anon.md");
+    let attempt = |force| {
+        plan_with_mode(
+            std::slice::from_ref(&input),
+            &s.path("out/contract.anon.pdf"),
+            &s.0,
+            force,
+            OutputMode::KeepFormat,
+        )
+    };
+    let err = attempt(false).expect_err("refused");
+    let PlanError::MarkdownNameTaken { path } = &err else {
+        panic!("expected MarkdownNameTaken, got {err:?}");
+    };
+    assert_eq!(path, &s.path("out/contract.anon.md"));
+    // It says what that name is for, and never shows content.
+    let message = err.to_string();
+    assert!(message.contains("contract.anon.md"), "{message}");
+    assert!(
+        message.contains("written as Markdown") && message.contains("keep its format"),
+        "{message}"
+    );
+    assert!(attempt(true).is_ok());
+}

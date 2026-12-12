@@ -427,8 +427,11 @@ En Markdown, lo que el extractor no lee no llega a la salida. En este modo ocurr
   - texto dibujado con operadores que el extractor no lee (`'` y `"`);
   - texto dentro de un objeto de dibujo reutilizable (*Form XObject*);
   - un flujo de contenido con una compresión que Nemo no sabe leer;
+  - texto cuyos glifos Nemo no sabe leer como texto (una fuente sin `ToUnicode`, o con códigos que no corresponden a ningún carácter): se vería en la salida sin haberse analizado;
+  - una página cuyo texto es todo invisible, como la capa de texto de un escaneo reconocido con OCR: se trata como una página escaneada;
   - o texto que, leído para tachar, no coincide con el que se analizó.
   Nada de eso se puede copiar a un PDF sin analizar, y quitarlo cambiaría el documento sin avisar.
+- **Límite conocido**: si el `ToUnicode` de una fuente miente (dibuja un dígito pero dice que es otra letra), Nemo analiza el texto que dice y no el que se ve. No se puede detectar sin dibujar la página.
 - **Nombre del fichero**: un PDF que sale en Markdown conserva el nombre previsto con la extensión `.md` (`contrato.anon.pdf` pasa a ser `contrato.anon.md`), también cuando es un fichero suelto con `--output contrato.anon.pdf` o elegido en la interfaz gráfica. Ese nombre sigue las reglas de siempre (`--force`, nombres repetidos), y el informe y la interfaz indican el cambio.
 
 ### Los originales no se tocan
@@ -449,9 +452,7 @@ Se implementa en tres entregas, cada una con su PR:
 
 1. **Infraestructura y docx**: el modo de salida en `core`, el plan, la CLI y la interfaz gráfica; el mapa de origen (ver «API del núcleo»); la reescritura de docx; la comprobación de identidad de ficheros. Entregada.
 2. **odt**: la entrada `.odt` (extracción) y su reescritura. Entregada.
-3. **pdf**: la redacción con barras negras.
-
-Hasta que llegue cada entrega, los formatos que aún no se pueden reescribir salen en Markdown, igual que los demás formatos de este modo.
+3. **pdf**: la redacción con barras negras. Entregada.
 
 ### API del núcleo
 

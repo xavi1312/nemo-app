@@ -93,6 +93,10 @@ pub struct Extracted {
     pub skipped_parts: usize,
     /// PDF pages (or images, or pages of a TIFF) that were read with OCR.
     pub ocr_pages: usize,
+    /// PDF pages without text that were not read with OCR (there was none):
+    /// they stay in the text as empty pages, and nothing of them was
+    /// analyzed. Always 0 for other formats.
+    pub textless_pages: usize,
 }
 
 /// What an extractor returns before normalization.
@@ -274,6 +278,7 @@ fn extract_inner(
     if cancel.is_cancelled() {
         return Err(ExtractError::Cancelled);
     }
+    let mut textless_pages = 0;
     let raw = match format {
         Format::Txt | Format::Markdown => Raw::text(text::decode(bytes)),
         Format::Csv | Format::Tsv => Raw::text(text::delimited(bytes, format)),
@@ -281,7 +286,11 @@ fn extract_inner(
         Format::Docx => Raw::text(docx::extract(bytes)?),
         Format::Odt => Raw::text(odt::extract(bytes)?),
         Format::Xlsx => xlsx::extract(bytes)?,
-        Format::Pdf => pdf_raw(bytes, cancel, progress, ocr)?,
+        Format::Pdf => {
+            let (raw, textless) = pdf_raw(bytes, cancel, progress, ocr)?;
+            textless_pages = textless;
+            raw
+        }
         Format::Image => image_raw(bytes, cancel, progress, ocr)?,
     };
     Ok(Extracted {
@@ -289,6 +298,7 @@ fn extract_inner(
         needs_ocr: raw.needs_ocr,
         skipped_parts: raw.skipped_parts,
         ocr_pages: raw.ocr_pages,
+        textless_pages,
     })
 }
 
@@ -298,7 +308,7 @@ fn pdf_raw(
     cancel: &CancellationToken,
     progress: &dyn ProgressSink,
     ocr: OcrSlot<'_>,
-) -> Result<Raw, ExtractError> {
+) -> Result<(Raw, usize), ExtractError> {
     match ocr {
         OcrSlot::None => pdf::extract(bytes, cancel, progress, None),
         OcrSlot::Model(model) => {
@@ -314,7 +324,7 @@ fn pdf_raw(
     cancel: &CancellationToken,
     progress: &dyn ProgressSink,
     _ocr: OcrSlot<'_>,
-) -> Result<Raw, ExtractError> {
+) -> Result<(Raw, usize), ExtractError> {
     pdf::extract(bytes, cancel, progress, None)
 }
 

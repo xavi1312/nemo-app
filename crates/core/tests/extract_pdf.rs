@@ -112,6 +112,19 @@ fn one_page_with_text_is_enough_to_skip_ocr() {
     assert!(!out.needs_ocr);
 }
 
+#[test]
+fn pages_without_text_are_counted_when_nothing_read_them() {
+    let out = extract(&pdf(&[&["Texto"], &[], &["Otro"], &[]])).expect("extracts");
+    assert_eq!(out.textless_pages, 2);
+    assert_eq!(out.ocr_pages, 0);
+    assert_eq!(
+        extract(&pdf(&[&["Texto"], &["Otro"]]))
+            .expect("ok")
+            .textless_pages,
+        0
+    );
+}
+
 #[derive(Default)]
 struct Recorder {
     events: Mutex<Vec<ProgressEvent>>,

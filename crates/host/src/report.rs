@@ -5,12 +5,15 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use nemo_core::{Category, FileReport, FileStatus, Format, Removed, Report};
+use nemo_core::{Category, FileReport, FileStatus, Format, MarkdownReason, Removed, Report};
 
 /// What the report header shows about the run.
 pub struct Header {
     pub date: String,
     pub mode: &'static str,
+    /// Whether a map is kept, so the outputs can be reverted: the report then
+    /// says which ones cannot.
+    pub pseudonymized: bool,
     pub options: Vec<&'static str>,
     /// Whether NER ran, and why not: `on (model 1)`, `off (--no-ner)`…
     pub ner: String,
@@ -41,7 +44,7 @@ pub fn render(report: &Report, header: &Header) -> String {
     }
 
     summary(&mut out, report, header.ocr_on);
-    review(&mut out, report, header.ocr_on);
+    review(&mut out, report, header);
     files(&mut out, report);
     errors(&mut out, report);
     removed(&mut out, report);
@@ -109,7 +112,7 @@ fn ocr_files(report: &Report) -> impl Iterator<Item = &FileReport> {
     report.files.iter().filter(|f| f.ocr_pages > 0)
 }
 
-fn review(out: &mut String, report: &Report, ocr_on: bool) {
+fn review(out: &mut String, report: &Report, header: &Header) {
     out.push_str("\n## Needs review\n\n### Uncertain detections (not replaced)\n\n");
     let uncertain: Vec<(&FileReport, _)> = report
         .files
@@ -150,7 +153,7 @@ fn review(out: &mut String, report: &Report, ocr_on: bool) {
         );
     }
 
-    if ocr_on {
+    if header.ocr_on {
         out.push_str("\n### Files read with OCR\n\n");
         let mut any = false;
         for file in ocr_files(report) {
@@ -169,6 +172,8 @@ fn review(out: &mut String, report: &Report, ocr_on: bool) {
         }
     }
 
+    pdf_notes(out, report, header.pseudonymized);
+
     out.push_str("\n### Files without detections\n\n");
     let empty: Vec<&FileReport> = report
         .files
@@ -185,6 +190,42 @@ fn review(out: &mut String, report: &Report, ocr_on: bool) {
             ""
         };
         let _ = writeln!(out, "- {}{hint}", slash(&file.input));
+    }
+}
+
+/// PDFs that kept their format when asked to, and what that means: the ones
+/// that came out as Markdown and why, and, when a map is kept, the ones that
+/// cannot be reverted.
+fn pdf_notes(out: &mut String, report: &Report, pseudonymized: bool) {
+    let markdown: Vec<(&FileReport, MarkdownReason)> = report
+        .files
+        .iter()
+        .filter_map(|f| f.markdown_reason.map(|reason| (f, reason)))
+        .collect();
+    if !markdown.is_empty() {
+        out.push_str("\n### PDF files written as Markdown\n\n");
+        for (file, reason) in markdown {
+            let output = file.output.as_deref().map(slash).unwrap_or_default();
+            let _ = writeln!(
+                out,
+                "- {}: written as {output} instead of a PDF because {}.",
+                slash(&file.input),
+                reason.as_str()
+            );
+        }
+    }
+    let blacked_out: Vec<&FileReport> = report.files.iter().filter(|f| f.blacked_out).collect();
+    if pseudonymized && !blacked_out.is_empty() {
+        let n = blacked_out.len();
+        let _ = write!(
+            out,
+            "\n### PDF files that cannot be reverted\n\n{n} PDF {} can't be undone: values are \
+             blacked out and not saved in the map.\n\n",
+            plural(n, "file", "files")
+        );
+        for file in blacked_out {
+            let _ = writeln!(out, "- {}", slash(&file.input));
+        }
     }
 }
 
@@ -272,7 +313,7 @@ fn removed(out: &mut String, report: &Report) {
             .removed
             .iter()
             .map(|(kind, n)| match kind {
-                Removed::Metadata => kind.as_str().to_owned(),
+                Removed::Metadata | Removed::Encryption => kind.as_str().to_owned(),
                 _ => format!("{n} {}", removed_noun(*kind, *n)),
             })
             .collect();
@@ -287,7 +328,12 @@ fn removed_noun(kind: Removed, n: usize) -> &'static str {
         Removed::TrackedDeletions => plural(n, "tracked deletion", "tracked deletions"),
         Removed::Images => plural(n, "image", "images"),
         Removed::OtherParts => plural(n, "other part", "other parts"),
-        Removed::Metadata => kind.as_str(),
+        Removed::Annotations => plural(n, "annotation", "annotations"),
+        Removed::FormFields => plural(n, "form field", "form fields"),
+        Removed::Bookmarks => plural(n, "bookmark", "bookmarks"),
+        Removed::Attachments => plural(n, "attachment", "attachments"),
+        Removed::Scripts => plural(n, "script", "scripts"),
+        Removed::Metadata | Removed::Encryption => kind.as_str(),
     }
 }
 
@@ -345,6 +391,7 @@ mod tests {
         Header {
             date: "2026-01-01".to_owned(),
             mode: "anonymize",
+            pseudonymized: false,
             options: vec!["--keep-format"],
             ner: "off".to_owned(),
             ocr: "off".to_owned(),
@@ -365,6 +412,8 @@ mod tests {
             ocr_pages: 0,
             format: Some(Format::Docx),
             removed,
+            markdown_reason: None,
+            blacked_out: false,
         }
     }
 
@@ -405,5 +454,103 @@ mod tests {
     fn without_removals_there_is_no_removed_section() {
         let text = render(&report(vec![file("a.docx", BTreeMap::new())]), &header());
         assert!(!text.contains("Removed from outputs"), "{text}");
+    }
+
+    fn pdf(input: &str, output: &str) -> FileReport {
+        FileReport {
+            output: Some(output.into()),
+            format: Some(Format::Pdf),
+            ..file(input, BTreeMap::new())
+        }
+    }
+
+    fn blacked_out(input: &str) -> FileReport {
+        FileReport {
+            blacked_out: true,
+            ..pdf(input, input)
+        }
+    }
+
+    fn fell_back(input: &str, output: &str, reason: MarkdownReason) -> FileReport {
+        FileReport {
+            markdown_reason: Some(reason),
+            ..pdf(input, output)
+        }
+    }
+
+    #[test]
+    fn a_pdf_written_as_markdown_says_so_with_its_reason() {
+        let text = render(
+            &report(vec![
+                fell_back("a.pdf", "a.md", MarkdownReason::ScannedPages),
+                fell_back("b.pdf", "b-2.md", MarkdownReason::Font),
+                blacked_out("c.pdf"),
+            ]),
+            &header(),
+        );
+        assert!(text.contains("### PDF files written as Markdown"), "{text}");
+        assert!(
+            text.contains(
+                "- a.pdf: written as a.md instead of a PDF because it has scanned pages.\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "- b.pdf: written as b-2.md instead of a PDF because it uses a font Nemo cannot redact.\n"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("- c.pdf: written as"), "{text}");
+        // Anonymizing keeps no map, so nothing is said about reverting.
+        assert!(!text.contains("can't be undone"), "{text}");
+    }
+
+    #[test]
+    fn pseudonymizing_counts_the_pdfs_that_cannot_be_reverted() {
+        let pseudonymized = Header {
+            mode: "pseudonymize (map used)",
+            pseudonymized: true,
+            ..header()
+        };
+        let one = render(
+            &report(vec![
+                blacked_out("a.pdf"),
+                fell_back("b.pdf", "b.md", MarkdownReason::Mismatch),
+                file("c.docx", BTreeMap::new()),
+            ]),
+            &pseudonymized,
+        );
+        assert!(
+            one.contains("### PDF files that cannot be reverted"),
+            "{one}"
+        );
+        assert!(
+            one.contains(
+                "1 PDF file can't be undone: values are blacked out and not saved in the map."
+            ),
+            "{one}"
+        );
+        assert!(one.contains("\n- a.pdf\n"), "{one}");
+        // A PDF written as Markdown carries tokens, so it can be reverted.
+        assert!(!one.contains("- b.pdf\n"), "{one}");
+        let two = render(
+            &report(vec![blacked_out("a.pdf"), blacked_out("b.pdf")]),
+            &pseudonymized,
+        );
+        assert!(two.contains("2 PDF files can't be undone"), "{two}");
+        let none = render(
+            &report(vec![file("c.docx", BTreeMap::new())]),
+            &pseudonymized,
+        );
+        assert!(!none.contains("PDF files"), "{none}");
+        assert!(!none.contains("can't be undone"), "{none}");
+    }
+
+    #[test]
+    fn a_report_without_pdf_changes_has_no_pdf_sections() {
+        let text = render(&report(vec![file("a.docx", BTreeMap::new())]), &header());
+        assert!(!text.contains("written as Markdown"), "{text}");
+        assert!(!text.contains("cannot be reverted"), "{text}");
     }
 }

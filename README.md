@@ -105,14 +105,15 @@ detected values.
 ### Keep the original format
 
 Markdown is the right format for an AI. When the copies are for a person,
-`--keep-format` writes each `.docx` as a `.docx` and each `.odt` as an `.odt`
-with its layout intact: the file is rewritten in place and only the replaced
-values change. Font names are kept as written. Other formats are still
-written as Markdown.
+`--keep-format` writes each `.docx` as a `.docx`, each `.odt` as an `.odt` and
+each `.pdf` as a `.pdf`, with its layout intact: the file is rewritten in place
+and only the replaced values change. Font names are kept as written. Other
+formats are still written as Markdown.
 
 ```sh
 nemo process --input ./docs --output ./anon --keep-format
 nemo process --input contract.docx --output contract.anon.docx --keep-format
+nemo process --input contract.pdf --output contract.anon.pdf --keep-format
 ```
 
 Anything Nemo does not analyze is removed from these copies, because it could
@@ -123,6 +124,29 @@ codes, and in `.odt` files also the page thumbnail, macros, forms and
 settings. The report lists what was removed from each file, never its content.
 The original is only read; an output can never be the same file as an input,
 not even with `--force`.
+
+**PDF files** get a black bar where each value was, not a code: the glyphs of
+the value are removed from the page and a black rectangle of the same size is
+drawn in their place, so nothing else on the page moves and the value cannot
+be copied from underneath. The bar is **irreversible**. With `--pseudonymize`
+the PDF files still get bars, so their values are not in the recovery file and
+`revert` cannot put them back; the report counts how many PDF files are in
+that case, and the other files of the run are reverted as usual. From a PDF
+Nemo also removes its metadata, annotations, form fields, bookmarks, attached
+files, images, JavaScript, page thumbnails and the tag structure (so the
+output loses its accessibility tags), and an encrypted PDF that Nemo can open
+with an empty password comes out unencrypted and without restrictions.
+
+A PDF that Nemo cannot black out safely **comes out as Markdown** instead, and
+the report says why: when any page was read with OCR (a scan), when a page has
+no text, or when a page has text in a font Nemo cannot split into glyphs, text
+drawn with operators Nemo does not read, text inside a reusable drawing
+object, a content stream with a compression Nemo cannot read, or text that
+does not match what was analyzed. Its name keeps the planned name with the
+extension `.md` (`contract.anon.pdf` becomes `contract.anon.md`), under the
+usual rules for existing and repeated names (`--force`). Because it is written
+as Markdown, it carries codes and goes into the recovery file like any other
+Markdown output.
 
 ### Named-entity recognition (NER)
 

@@ -19,7 +19,11 @@
 //!
 //! Protocol on the child's stdout: zero or more progress lines `progress
 //! <page> <total>`, then a header line `ok <needs_ocr 0|1> <skipped_parts>
-//! <ocr_pages>` followed by the text, or a single line `error <code>`.
+//! <ocr_pages> <textless_pages>` followed by the text, or a single line
+//! `error <code>`.
+//!
+//! Redacting a PDF for an output that keeps its format runs in a child too
+//! (see [`crate::redact`]), under the same limits.
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -49,10 +53,10 @@ pub const LIMITS: Limits = Limits {
 };
 
 const POLL: Duration = Duration::from_millis(20);
-const CRASHED: &str =
+pub(crate) const CRASHED: &str =
     "the PDF reader crashed; the file may be malformed or built to exhaust memory";
-const TIMED_OUT: &str = "the PDF reader ran out of time";
-const CANNOT_START: &str = "cannot start the PDF reader";
+pub(crate) const TIMED_OUT: &str = "the PDF reader ran out of time";
+pub(crate) const CANNOT_START: &str = "cannot start the PDF reader";
 const TOO_MUCH_TEXT: &str = "maximum extracted text size";
 
 /// Extracts `path`, sending PDFs to an isolated child process. With an OCR
@@ -122,18 +126,41 @@ fn skip_progress(output: &[u8]) -> &[u8] {
 /// when it goes `limits.timeout` without finishing or printing a progress
 /// line, writes too much, or `cancel` is set.
 pub fn supervise(
-    mut command: Command,
+    command: Command,
     limits: Limits,
     cancel: &CancellationToken,
 ) -> Result<Vec<u8>, ExtractError> {
+    supervise_with_input(command, limits, cancel, None)
+}
+
+/// [`supervise`], sending `input` to the child's stdin first (and closing it).
+/// The input is written on a thread, so a child that never reads it cannot
+/// block the limits.
+pub fn supervise_with_input(
+    mut command: Command,
+    limits: Limits,
+    cancel: &CancellationToken,
+    input: Option<Vec<u8>>,
+) -> Result<Vec<u8>, ExtractError> {
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| ExtractError::Aborted {
             reason: CANNOT_START,
         })?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // A child that exits early closes the pipe: the error is the child's
+        // to report through its exit status.
+        thread::spawn(move || {
+            let _ = stdin.write_all(&input).and_then(|()| stdin.flush());
+        });
+    }
 
     // Read on a thread so a large output never blocks the child and the
     // progress lines are seen as they come; stop one byte past the cap to
@@ -225,10 +252,11 @@ pub fn worker_main(path: &Path, ocr_model: Option<&Path>) -> ExitCode {
     let response = match extract_in_child(path, ocr_model) {
         Ok(extracted) => {
             let mut bytes = format!(
-                "ok {} {} {}\n",
+                "ok {} {} {} {}\n",
                 u8::from(extracted.needs_ocr),
                 extracted.skipped_parts,
-                extracted.ocr_pages
+                extracted.ocr_pages,
+                extracted.textless_pages
             )
             .into_bytes();
             bytes.extend_from_slice(extracted.text.as_bytes());
@@ -339,14 +367,16 @@ fn parse(output: &[u8]) -> Result<Extracted, ExtractError> {
     let header = std::str::from_utf8(&output[..newline]).map_err(|_| crashed())?;
     let fields: Vec<&str> = header.split(' ').collect();
     match fields.as_slice() {
-        ["ok", needs_ocr @ ("0" | "1"), skipped, ocr_pages] => {
+        ["ok", needs_ocr @ ("0" | "1"), skipped, ocr_pages, textless] => {
             let skipped_parts = skipped.parse().map_err(|_| crashed())?;
             let ocr_pages = ocr_pages.parse().map_err(|_| crashed())?;
+            let textless_pages = textless.parse().map_err(|_| crashed())?;
             Ok(Extracted {
                 text: String::from_utf8_lossy(&output[newline + 1..]).into_owned(),
                 needs_ocr: *needs_ocr == "1",
                 skipped_parts,
                 ocr_pages,
+                textless_pages,
             })
         }
         ["error", code] => Err(error_from_code(code).ok_or_else(crashed)?),
@@ -360,23 +390,31 @@ mod tests {
 
     #[test]
     fn parses_a_successful_extraction() {
-        let out = parse(b"ok 0 2 0\nline one\nline two\n").expect("ok");
+        let out = parse(b"ok 0 2 0 0\nline one\nline two\n").expect("ok");
         assert_eq!(out.text, "line one\nline two\n");
         assert!(!out.needs_ocr);
         assert_eq!(out.skipped_parts, 2);
         assert_eq!(out.ocr_pages, 0);
+        assert_eq!(out.textless_pages, 0);
+    }
+
+    #[test]
+    fn parses_the_count_of_pages_without_text() {
+        let out = parse(b"ok 0 0 0 4\ntext").expect("ok");
+        assert_eq!(out.textless_pages, 4);
+        assert_eq!(out.text, "text");
     }
 
     #[test]
     fn parses_the_ocr_page_count() {
-        let out = parse(b"ok 0 1 3\ntext").expect("ok");
+        let out = parse(b"ok 0 1 3 0\ntext").expect("ok");
         assert_eq!(out.ocr_pages, 3);
         assert_eq!(out.skipped_parts, 1);
     }
 
     #[test]
     fn progress_lines_before_the_header_are_skipped() {
-        let out = parse(b"progress 1 3\nprogress 3 3\nok 0 0 2\nprogress 9 9\n").expect("ok");
+        let out = parse(b"progress 1 3\nprogress 3 3\nok 0 0 2 0\nprogress 9 9\n").expect("ok");
         assert_eq!(out.ocr_pages, 2);
         // After the header everything is text, even a line that looks like progress.
         assert_eq!(out.text, "progress 9 9\n");
@@ -396,7 +434,7 @@ mod tests {
 
     #[test]
     fn parses_needs_ocr() {
-        let out = parse(b"ok 1 0 0\n").expect("ok");
+        let out = parse(b"ok 1 0 0 0\n").expect("ok");
         assert!(out.needs_ocr);
         assert_eq!(out.text, "");
     }
@@ -436,9 +474,11 @@ mod tests {
             &b""[..],
             b"whatever",
             b"ok\n",
-            b"ok 0 lots 0\n",
-            b"ok 0 0 lots\n",
-            b"ok 2 0 0\n",
+            b"ok 0 lots 0 0\n",
+            b"ok 0 0 lots 0\n",
+            b"ok 0 0 0 lots\n",
+            b"ok 2 0 0 0\n",
+            b"ok 0 0 0\n",
             b"ok 0 0\n",
             b"error\n",
             b"error nonsense\n",
@@ -469,11 +509,33 @@ mod tests {
         #[test]
         fn collects_the_output_of_a_well_behaved_child() {
             let out = supervise(
-                sh("printf 'ok 0 0 0\\nhola'"),
+                sh("printf 'ok 0 0 0 0\\nhola'"),
                 FAST,
                 &CancellationToken::new(),
             );
-            assert_eq!(out.expect("ok"), b"ok 0 0 0\nhola");
+            assert_eq!(out.expect("ok"), b"ok 0 0 0 0\nhola");
+        }
+
+        #[test]
+        fn the_input_reaches_the_child_and_a_child_that_ignores_it_still_times_out() {
+            let echoed = supervise_with_input(
+                sh("cat"),
+                FAST,
+                &CancellationToken::new(),
+                Some(b"ok\nhola".to_vec()),
+            );
+            assert_eq!(echoed.expect("ok"), b"ok\nhola");
+            // Far more than a pipe holds, to a child that never reads it.
+            let started = Instant::now();
+            let err = supervise_with_input(
+                sh("sleep 10"),
+                FAST,
+                &CancellationToken::new(),
+                Some(vec![b'x'; 4 * 1024 * 1024]),
+            )
+            .expect_err("never reads");
+            assert!(matches!(err, ExtractError::Aborted { reason } if reason == TIMED_OUT));
+            assert!(started.elapsed() < Duration::from_secs(5));
         }
 
         #[test]
@@ -500,18 +562,23 @@ mod tests {
 
         #[test]
         fn progress_lines_restart_the_time_limit() {
-            // 0.9 s in all against a 0.5 s limit, with a line every 0.3 s.
+            // 2 s in all against a 1.5 s limit, with a line every 0.5 s: wide
+            // enough margins for a busy CI machine.
+            let limits = Limits {
+                timeout: Duration::from_millis(1500),
+                ..FAST
+            };
             let started = Instant::now();
             let out = supervise(
                 sh(
-                    "sleep 0.3; echo 'progress 1 3'; sleep 0.3; echo 'progress 2 3'; \
-                    sleep 0.3; echo 'progress 3 3'; sleep 0.3; printf 'ok 0 0 3\\n'",
+                    "sleep 0.5; echo 'progress 1 3'; sleep 0.5; echo 'progress 2 3'; \
+                    sleep 0.5; echo 'progress 3 3'; sleep 0.5; printf 'ok 0 0 3\\n'",
                 ),
-                FAST,
+                limits,
                 &CancellationToken::new(),
             )
             .expect("keeps making progress");
-            assert!(started.elapsed() >= Duration::from_millis(1200));
+            assert!(started.elapsed() >= Duration::from_millis(2000));
             assert!(out.starts_with(b"progress 1 3\n"));
             assert!(out.ends_with(b"ok 0 0 3\n"));
         }
