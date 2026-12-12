@@ -408,7 +408,7 @@ En Markdown, lo que el extractor no lee no llega a la salida. En este modo ocurr
 
 - **docx y odt**: metadatos del documento (autor, empresa, última modificación…), comentarios, texto eliminado con control de cambios, imágenes, y cualquier otra parte que el extractor no lea.
 - **odt**, además: la miniatura de la primera página (`Thumbnails/`), que es una imagen del documento con los datos a la vista; las macros y los scripts; los formularios; los objetos incrustados; y `settings.xml`.
-- **pdf**: metadatos (diccionario `Info` y XMP), anotaciones, campos de formulario, marcadores, ficheros adjuntos, imágenes, y cualquier otra parte que el extractor no lea. Entre ellas: JavaScript y acciones, miniaturas de página y la estructura de etiquetas, que repite el texto (`ActualText`, `Alt`); la salida pierde las etiquetas de accesibilidad.
+- **pdf**: metadatos (diccionario `Info` y XMP), anotaciones, campos de formulario, marcadores, ficheros adjuntos, imágenes, y cualquier otra parte que el extractor no lea. Entre ellas: JavaScript y acciones, miniaturas de página y la estructura de etiquetas, que repite el texto (`ActualText`, `Alt`); la salida pierde las etiquetas de accesibilidad. También los recursos de una página (fuentes, espacios de color, estados gráficos, sombreados, patrones y objetos de dibujo) que su contenido no usa.
 - **PDF cifrados**: un PDF cifrado con contraseña de apertura vacía, que Nemo ya lee, sale **sin cifrar y sin restricciones** (de impresión, copia o edición). Las restricciones solo protegían el original. El informe lo indica.
 - **Imágenes**: se quitan siempre, porque Nemo no analiza su contenido y pueden llevar datos personales (firmas, fotos, documentos escaneados, capturas). Las páginas de PDF escaneadas son un caso aparte (ver «PDF que salen en Markdown»).
   - **Dejan su hueco**: en lugar de la imagen queda un área en blanco del mismo tamaño y en la misma posición, para que no se mueva el texto ni cambie la paginación. En docx y odt, el marco de la imagen se conserva con sus dimensiones y la imagen se sustituye por una imagen en blanco. En pdf, simplemente no se dibuja.
@@ -425,14 +425,14 @@ En Markdown, lo que el extractor no lee no llega a la salida. En este modo ocurr
 - **Lo que Nemo no sabe tachar con seguridad**: el PDF entero también sale en Markdown, y el informe dice por qué, si alguna página tiene:
   - texto con una fuente cuyos códigos de glifo Nemo no sabe separar (por ejemplo, una fuente Type3, o una fuente compuesta con una codificación que no reconoce);
   - texto dibujado con operadores que el extractor no lee (`'` y `"`);
-  - texto dentro de un objeto de dibujo reutilizable (*Form XObject*);
+  - texto dentro de un objeto de dibujo reutilizable (*Form XObject*) que alguna página dibuja (uno que no dibuja ninguna página se quita, como cualquier otro recurso sin usar);
   - un flujo de contenido con una compresión que Nemo no sabe leer;
   - texto cuyos glifos Nemo no sabe leer como texto (una fuente sin `ToUnicode`, o con códigos que no corresponden a ningún carácter): se vería en la salida sin haberse analizado;
   - una página cuyo texto es todo invisible, como la capa de texto de un escaneo reconocido con OCR: se trata como una página escaneada;
   - o texto que, leído para tachar, no coincide con el que se analizó.
   Nada de eso se puede copiar a un PDF sin analizar, y quitarlo cambiaría el documento sin avisar.
 - **Límite conocido**: si el `ToUnicode` de una fuente miente (dibuja un dígito pero dice que es otra letra), Nemo analiza el texto que dice y no el que se ve. No se puede detectar sin dibujar la página.
-- **Nombre del fichero**: un PDF que sale en Markdown conserva el nombre previsto con la extensión `.md` (`contrato.anon.pdf` pasa a ser `contrato.anon.md`), también cuando es un fichero suelto con `--output contrato.anon.pdf` o elegido en la interfaz gráfica. Ese nombre sigue las reglas de siempre (`--force`, nombres repetidos), y el informe y la interfaz indican el cambio.
+- **Nombre del fichero**: un PDF que sale en Markdown conserva el nombre previsto con la extensión `.md` (`contrato.anon.pdf` pasa a ser `contrato.anon.md`), también cuando es un fichero suelto con `--output contrato.anon.pdf` o elegido en la interfaz gráfica. Ese nombre sigue las reglas de siempre (`--force`, nombres repetidos), y el informe y la interfaz indican el cambio. Con `--force`, si en el nombre previsto (`contrato.anon.pdf`) hay un fichero de una ejecución anterior, se borra, para que no quede junto al `.md` una salida antigua que podría mostrar valores que la nueva oculta. Nunca se borra una entrada: se compara la identidad del fichero, como en «Los originales no se tocan».
 
 ### Los originales no se tocan
 

@@ -903,6 +903,49 @@ fn text_inside_a_form_comes_out_as_markdown() {
 }
 
 #[test]
+fn text_inside_a_form_or_pattern_nothing_draws_is_not_copied() {
+    let mut pdf = Pdf::default();
+    let font = pdf.add(HELVETICA);
+    let form = pdf.stream(
+        &format!(
+            "/Type /XObject /Subtype /Form /BBox [0 0 300 100] /Resources << /Font << /F1 {font} 0 R >> >>"
+        ),
+        b"BT /F1 12 Tf 10 10 Td (Laura Inventada) Tj ET",
+    );
+    let pattern = pdf.stream(
+        &format!(
+            "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 100 100] /XStep 100 /YStep 100 \
+             /Resources << /Font << /F1 {font} 0 R >> >>"
+        ),
+        b"BT /F1 12 Tf 10 10 Td (12345678Z) Tj ET",
+    );
+    let resources =
+        format!("/XObject << /FmUnused {form} 0 R >> /Pattern << /PUnused {pattern} 0 R >>");
+    let bytes = document(
+        &mut pdf,
+        &[Page {
+            content: b"BT /F1 12 Tf 72 720 Td (Hola) Tj ET",
+            resources: &resources,
+            extra: "",
+        }],
+        "",
+        "",
+    );
+    let out = redacted(&bytes, &[]);
+    assert_no_values(&out.bytes);
+    assert_eq!(no_whitespace(&analyze(&out.bytes)), "Hola");
+    let all = everything(&out.bytes);
+    assert!(!contains(&all, b"FmUnused") && !contains(&all, b"PUnused"));
+    assert!(
+        out.removed
+            .get(&Removed::OtherParts)
+            .is_some_and(|&n| n >= 2),
+        "{:?}",
+        out.removed
+    );
+}
+
+#[test]
 fn an_unknown_compression_comes_out_as_markdown() {
     let mut pdf = Pdf::default();
     // RunLength: copy the next 23 bytes, then end of data.
@@ -1107,6 +1150,173 @@ fn strings_not_needed_to_draw_are_not_copied() {
     let out = redacted(&bytes, &[]);
     assert_no_values(&out.bytes);
     assert_eq!(no_whitespace(&analyze(&out.bytes)), "Hola");
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+#[test]
+fn resources_the_content_never_selects_are_not_copied() {
+    let mut pdf = Pdf::default();
+    let shading = pdf.add(
+        "<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1 0] \
+         /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> >>",
+    );
+    let tint = pdf.add("<< /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>");
+    let resources = format!(
+        "/ColorSpace << /CSUsed [/Separation /Gold /DeviceGray {tint} 0 R] \
+         /CSUnused [/Indexed /DeviceRGB 1 (12345678Z)] >> \
+         /ExtGState << /GSUnused << /Type /ExtGState /CA 0.5 >> >> \
+         /Shading << /ShUnused {shading} 0 R >> \
+         /Pattern << /PUnused << /PatternType 2 /Shading {shading} 0 R >> >>"
+    );
+    let bytes = document(
+        &mut pdf,
+        &[Page {
+            content: b"/CSUsed cs 1 sc 0 0 10 10 re f BT /F1 12 Tf 72 720 Td (Hola) Tj ET",
+            resources: &resources,
+            extra: "",
+        }],
+        "",
+        "",
+    );
+    let out = redacted(&bytes, &[]);
+    assert_no_values(&out.bytes);
+    assert_eq!(no_whitespace(&analyze(&out.bytes)), "Hola");
+    let all = everything(&out.bytes);
+    assert!(
+        contains(&all, b"CSUsed"),
+        "the colour space drawn with is kept"
+    );
+    for unused in [
+        &b"CSUnused"[..],
+        b"GSUnused",
+        b"ShUnused",
+        b"PUnused",
+        b"F2",
+        b"F3",
+    ] {
+        assert!(
+            !contains(&all, unused),
+            "{} is copied",
+            String::from_utf8_lossy(unused)
+        );
+    }
+    // The unused colour space, graphics state, shading, pattern and fonts.
+    assert!(
+        out.removed
+            .get(&Removed::OtherParts)
+            .is_some_and(|&n| n >= 6),
+        "{:?}",
+        out.removed
+    );
+}
+
+#[test]
+fn resources_shared_by_pages_are_counted_once() {
+    let resources = "/ColorSpace << /CSUnused [/Indexed /DeviceRGB 1 (12345678Z)] >>";
+    let pages: Vec<Page<'_>> = (0..3)
+        .map(|_| Page {
+            content: b"BT /F1 12 Tf 72 720 Td (Hola) Tj ET",
+            resources,
+            extra: "",
+        })
+        .collect();
+    // Each page has its own resources here, so each unused entry counts.
+    let out = redacted(&simple(&pages), &[]);
+    assert_no_values(&out.bytes);
+    let each_page = out.removed.get(&Removed::OtherParts).copied();
+
+    // The same resources dictionary, inherited by every page, counts once.
+    let mut pdf = Pdf::default();
+    let f1 = pdf.add(HELVETICA);
+    let root = pdf.reserve();
+    let tree = pdf.reserve();
+    let kids: Vec<String> = (0..3)
+        .map(|_| {
+            let contents = pdf.stream("", b"BT /F1 12 Tf 72 720 Td (Hola) Tj ET");
+            let kid = pdf.add(format!(
+                "<< /Type /Page /Parent {tree} 0 R /MediaBox [0 0 612 792] /Contents {contents} 0 R >>"
+            ));
+            format!("{kid} 0 R")
+        })
+        .collect();
+    pdf.set(
+        tree,
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count 3 /Resources << /Font << /F1 {f1} 0 R >> {resources} >> >>",
+            kids.join(" ")
+        ),
+    );
+    pdf.set(root, format!("<< /Type /Catalog /Pages {tree} 0 R >>"));
+    let out = redacted(&pdf.finish(root, ""), &[]);
+    assert_no_values(&out.bytes);
+    assert_eq!(out.removed.get(&Removed::OtherParts), Some(&1));
+    assert!(each_page.is_some_and(|n| n > 1), "{each_page:?}");
+}
+
+#[test]
+fn images_and_shadings_drawn_by_a_page_are_not_read_as_content() {
+    let mut pdf = Pdf::default();
+    // JPEG data, which is no content stream: only Form XObjects and tiling
+    // patterns are drawings.
+    let image = pdf.stream(
+        "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray \
+         /BitsPerComponent 8 /Filter /DCTDecode",
+        b"\xff\xd8\xff\xe0 not a content stream ( \xff\xd9",
+    );
+    let shading = pdf.stream(
+        "/ShadingType 4 /ColorSpace /DeviceGray /BitsPerCoordinate 8 /BitsPerComponent 8 \
+         /BitsPerFlag 8 /Decode [0 1 0 1 0 1] /Filter /DCTDecode",
+        b"\xff\xd8 ( \xff\xd9",
+    );
+    let resources = format!("/XObject << /Im1 {image} 0 R >> /Shading << /Sh1 {shading} 0 R >>");
+    let bytes = document(
+        &mut pdf,
+        &[Page {
+            content: b"q 10 0 0 10 50 50 cm /Im1 Do Q q /Sh1 sh Q BT /F1 12 Tf 72 720 Td (DNI 12345678Z) Tj ET",
+            resources: &resources,
+            extra: "",
+        }],
+        "",
+        "",
+    );
+    let out = redacted(&bytes, &["12345678Z"]);
+    assert_no_values(&out.bytes);
+    assert_eq!(out.removed.get(&Removed::Images), Some(&1));
+    assert!(
+        contains(&everything(&out.bytes), b"Sh1"),
+        "the shading is kept"
+    );
+}
+
+#[test]
+fn a_form_without_resources_keeps_what_it_draws_with_from_the_page() {
+    let mut pdf = Pdf::default();
+    // A form without its own resources draws with the page's.
+    let form = pdf.stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 100 100]",
+        b"/CSForm cs 1 sc 0 0 50 50 re f",
+    );
+    let tint = pdf.add("<< /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>");
+    let resources = format!(
+        "/XObject << /Fm1 {form} 0 R >> /ColorSpace << /CSForm [/Separation /Gold /DeviceGray {tint} 0 R] >>"
+    );
+    let bytes = document(
+        &mut pdf,
+        &[Page {
+            content: b"q /Fm1 Do Q BT /F1 12 Tf 72 720 Td (Hola) Tj ET",
+            resources: &resources,
+            extra: "",
+        }],
+        "",
+        "",
+    );
+    let out = redacted(&bytes, &[]);
+    let all = everything(&out.bytes);
+    assert!(contains(&all, b"Fm1"));
+    assert!(contains(&all, b"CSForm"), "the form's colour space is kept");
 }
 
 #[test]
