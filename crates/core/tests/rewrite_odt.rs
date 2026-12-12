@@ -858,3 +858,30 @@ fn unknown_fonts_become_the_generic_font_declared_in_their_own_part() {
     );
     assert_gone(&all_entries(&parts), &["Quirtelo"]);
 }
+
+#[test]
+fn namespace_prefixes_outside_the_allow_list_are_removed() {
+    // A prefix is free text: these bind known URIs under invented names.
+    let body = r#"<text:p xmlns:quirtelo12345678Z="urn:oasis:names:tc:opendocument:xmlns:text:1.0" quirtelo12345678Z:style-name="P1">Hola.<quirtelo12345678Z:soft-page-break/></text:p><text:p xmlns:ns3="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><ns3:span>Adiós.</ns3:span></text:p>"#;
+    let parts = rewrite_small("", body, None);
+    let all = all_entries(&parts);
+    assert_gone(&all, &["12345678Z", "quirtelo"]);
+    let content = &parts["content.xml"];
+    assert!(
+        content.contains(r#"<text:p>Hola.</text:p><text:p xmlns:ns3="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><ns3:span>Adiós.</ns3:span></text:p>"#),
+        "{content}"
+    );
+}
+
+#[test]
+fn text_under_a_prefix_outside_the_allow_list_is_not_kept() {
+    let body = r#"<text:p>Hola.</text:p><lauraInventada12345678Z:p xmlns:lauraInventada12345678Z="urn:oasis:names:tc:opendocument:xmlns:text:1.0">Adiós.</lauraInventada12345678Z:p>"#;
+    let s = Sandbox::new();
+    let input = s.write("a.odt", &styled_odt("", body, None));
+    let (report, _) = process(&s, &input, "out.odt", OutputMode::KeepFormat);
+    let Ok(bytes) = fs::read(s.path("out.odt")) else {
+        assert!(!report.files[0].status.is_processed());
+        return;
+    };
+    assert_gone(&all_entries(&parts(&bytes)), &["12345678Z"]);
+}

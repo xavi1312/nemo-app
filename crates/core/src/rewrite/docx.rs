@@ -959,7 +959,7 @@ impl Scrub<'_, '_> {
                 Event::Start(ref e) | Event::Empty(ref e) => {
                     let empty = matches!(event, Event::Empty(_));
                     let name = local(e);
-                    if ns == Ns::Unknown {
+                    if ns == Ns::Unknown || !values::prefix_kept(e.name().as_ref(), PREFIXES) {
                         skip = usize::from(!empty);
                         buf.clear();
                         continue;
@@ -1179,7 +1179,9 @@ impl Scrub<'_, '_> {
             let keep = if key == "xmlns" || key.starts_with("xmlns:") {
                 // Declarations of other namespaces are never used by what is
                 // kept, and their URI could be any text.
-                vendor_namespace(&value)
+                vendor_namespace(&value) && values::prefix_kept(&key, PREFIXES)
+            } else if !values::prefix_kept(&key, PREFIXES) {
+                false
             } else {
                 let (resolved, local) = reader.resolver().resolve_attribute(attr.key);
                 let local: &str = local.as_ref();
@@ -1552,6 +1554,17 @@ fn write(writer: &mut Writer<Vec<u8>>, event: Event<'_>) -> Result<(), RewriteEr
         .map_err(|_| RewriteError::Build { format: FORMAT })
 }
 
+/// The prefixes Word and other Office Open XML writers use for the
+/// namespaces in [`VENDOR_NAMESPACES`]: elements and attributes under any
+/// other prefix are removed.
+const PREFIXES: &[&str] = &[
+    "w", "r", "m", "s", "sl", "mc", "ve", "wp", "wp14", "a", "a14", "a15", "a16", "pic", "c",
+    "c14", "c15", "c16", "c16r2", "c16r3", "cx", "cx1", "cx2", "cx3", "cx4", "cx5", "cx6", "cx7",
+    "cx8", "dgm", "dsp", "lc", "v", "o", "w10", "wne", "wx", "wo", "w14", "w15", "w16", "w16se",
+    "w16cid", "w16cex", "w16sdtdh", "w16du", "w16sdtfl", "wps", "wpg", "wpc", "wpi", "aink",
+    "am3d", "adec", "ahyp", "asvg", "thm15", "oel", "xsi", "xsd",
+];
+
 /// Namespaces of the Office Open XML and Microsoft Office specifications:
 /// exactly these URIs, since one that only looks like them could be any
 /// text.
@@ -1630,6 +1643,7 @@ const VENDOR_NAMESPACES: &[&str] = &[
 /// The prefixes of an `mc:Ignorable` list whose declaration is kept.
 fn ignorable_prefixes<R>(reader: &NsReader<R>, list: &str) -> String {
     list.split_whitespace()
+        .filter(|prefix| values::prefix_kept(&format!("xmlns:{prefix}"), PREFIXES))
         .filter(|prefix| {
             let probe = format!("{prefix}:x");
             match reader.resolver().resolve_attribute(QName(&probe)).0 {

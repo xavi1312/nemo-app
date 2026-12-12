@@ -1141,9 +1141,54 @@ pub(super) fn country_code(value: &str) -> bool {
         || (value.len() == 3 && value.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Whether the namespace prefix of an element or attribute name, or the one
+/// a declaration (`xmlns:…`) binds, is one of `known`, `xml`, or `ns` and a
+/// number as some XML libraries write them. A prefix is a name the author
+/// chose, so any other one could be any text.
+pub(super) fn prefix_kept(qname: &str, known: &[&str]) -> bool {
+    let prefix = match qname.strip_prefix("xmlns:") {
+        Some(declared) => declared,
+        None => match qname.split_once(':') {
+            Some((prefix, _)) => prefix,
+            None => return true,
+        },
+    };
+    prefix == "xml"
+        || known.contains(&prefix)
+        || prefix
+            .strip_prefix("ns")
+            .is_some_and(|n| (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefixes_are_kept_only_from_the_allow_list() {
+        let known = &["w", "w14"];
+        for kept in [
+            "w:p",
+            "w14:x",
+            "xmlns:w",
+            "xmlns",
+            "p",
+            "xml:lang",
+            "ns0:p",
+            "xmlns:ns12",
+        ] {
+            assert!(prefix_kept(kept, known), "{kept}");
+        }
+        for gone in [
+            "laura12345678Z:p",
+            "xmlns:laura",
+            "ns1234:p",
+            "ns:p",
+            "nsx:p",
+        ] {
+            assert!(!prefix_kept(gone, known), "{gone}");
+        }
+    }
 
     #[test]
     fn level_texts_keep_placeholders_and_symbols() {

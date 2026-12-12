@@ -53,6 +53,52 @@ const MIMETYPE: &str = "application/vnd.oasis.opendocument.text";
 /// The blank image every picture points to: a 1×1 white PNG.
 const BLANK_PART: &str = "Pictures/nemo-blank.png";
 const XLINK: &str = "http://www.w3.org/1999/xlink";
+/// The prefixes OpenDocument, LibreOffice and OpenOffice write for their
+/// namespaces: elements and attributes under any other prefix are removed.
+const PREFIXES: &[&str] = &[
+    "office",
+    "style",
+    "text",
+    "table",
+    "draw",
+    "fo",
+    "xlink",
+    "dc",
+    "meta",
+    "number",
+    "svg",
+    "chart",
+    "dr3d",
+    "math",
+    "form",
+    "script",
+    "config",
+    "presentation",
+    "anim",
+    "smil",
+    "db",
+    "manifest",
+    "ooo",
+    "ooow",
+    "oooc",
+    "dom",
+    "xforms",
+    "xsd",
+    "xsi",
+    "rpt",
+    "of",
+    "xhtml",
+    "grddl",
+    "officeooo",
+    "tableooo",
+    "drawooo",
+    "calcext",
+    "loext",
+    "field",
+    "formx",
+    "css3t",
+];
+
 const MANIFEST_NS: &str = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
 /// Entries that hold document metadata.
 const METADATA_ENTRIES: &[&str] = &["meta.xml", "manifest.rdf"];
@@ -866,6 +912,9 @@ impl Scrub<'_, '_> {
         e: &BytesStart<'_>,
         empty: bool,
     ) -> Result<Action, RewriteError> {
+        if !values::prefix_kept(e.name().as_ref(), PREFIXES) {
+            return Ok(Action::Drop);
+        }
         let unwrap = if empty { Action::Drop } else { Action::Unwrap };
         match (ns, name) {
             (Ns::Other | Ns::Dc | Ns::Meta | Ns::Manifest | Ns::Xhtml, _) => {
@@ -1036,10 +1085,10 @@ impl Scrub<'_, '_> {
             let (new, required) = if key == "xmlns" || key.starts_with("xmlns:") {
                 // A namespace Nemo does not know could be any text, and
                 // nothing kept uses it.
-                (
-                    (ns_of_uri(&value) != Ns::Other).then(|| value.clone()),
-                    false,
-                )
+                let kept = ns_of_uri(&value) != Ns::Other && values::prefix_kept(&key, PREFIXES);
+                (kept.then(|| value.clone()), false)
+            } else if !values::prefix_kept(&key, PREFIXES) {
+                (None, false)
             } else {
                 let (resolved, local) = reader.resolver().resolve_attribute(attr.key);
                 let local: &str = local.as_ref();

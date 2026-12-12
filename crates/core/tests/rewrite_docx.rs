@@ -970,3 +970,47 @@ fn namespace_declarations_with_unknown_uris_are_removed() {
     }
     assert!(document.contains("<w:t>Hola.</w:t>"), "{document}");
 }
+
+#[test]
+fn namespace_prefixes_outside_the_allow_list_are_removed() {
+    // A prefix is free text: these bind known URIs under invented names.
+    let s = Sandbox::new();
+    let body = r#"<w:p xmlns:quirtelo12345678Z="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:ferzogui="http://schemas.microsoft.com/office/word/2010/wordml" mc:Ignorable="ferzogui w14" quirtelo12345678Z:rsidR="00A1B2C3"><w:pPr><quirtelo12345678Z:jc w:val="center"/></w:pPr><w:r><w:t>Hola.</w:t></w:r></w:p>"#;
+    let input = s.write("a.docx", &small_docx(body, "", "word/document.xml"));
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    assert!(
+        report.files[0].status.is_processed(),
+        "{:?}",
+        report.files[0].status
+    );
+    let parts = entries(&fs::read(s.path("out.docx")).expect("output"));
+    for (name, data) in &parts {
+        let data = String::from_utf8_lossy(data);
+        for gone in ["12345678Z", "quirtelo", "ferzogui"] {
+            assert!(!data.contains(gone), "{gone} in {name}: {data}");
+        }
+    }
+    let document = text(&parts["word/document.xml"]);
+    assert!(
+        document.contains(
+            r#"<w:p mc:Ignorable="w14"><w:pPr></w:pPr><w:r><w:t>Hola.</w:t></w:r></w:p>"#
+        ),
+        "{document}"
+    );
+}
+
+#[test]
+fn text_under_a_prefix_outside_the_allow_list_is_not_kept() {
+    let s = Sandbox::new();
+    let body = r#"<w:p><w:r><w:t>Hola.</w:t><lauraInventada12345678Z:t xmlns:lauraInventada12345678Z="http://schemas.openxmlformats.org/wordprocessingml/2006/main">Adiós.</lauraInventada12345678Z:t></w:r></w:p>"#;
+    let input = s.write("a.docx", &small_docx(body, "", "word/document.xml"));
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    let Ok(bytes) = fs::read(s.path("out.docx")) else {
+        assert!(!report.files[0].status.is_processed());
+        return;
+    };
+    for (name, data) in entries(&bytes) {
+        let data = String::from_utf8_lossy(&data);
+        assert!(!data.contains("12345678Z"), "{name}: {data}");
+    }
+}
