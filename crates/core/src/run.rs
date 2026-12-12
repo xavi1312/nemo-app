@@ -722,6 +722,16 @@ fn apply_file(
             }
         },
     };
+    // A PDF written as Markdown leaves no PDF of an earlier run (kept with
+    // `force`) under the name it would have had.
+    if target.output != planned.output
+        && let Err(err) = remove_stale_output(planned)
+    {
+        file.status = FileStatus::Failed {
+            reason: format!("cannot remove the earlier output ({})", err.kind()),
+        };
+        return Ok(file);
+    }
     // A write failure (full disk, permissions, a file in the way) only fails
     // this file; the run goes on.
     if let Err(RunError::Write { kind, .. }) = write_output(&target.output, &written.payload) {
@@ -993,6 +1003,20 @@ pub fn write_atomically(path: &Path, content: impl AsRef<[u8]>) -> Result<(), Ru
 fn temp_path(path: &Path) -> PathBuf {
     let n = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     path.with_file_name(format!(".nemo-{}-{n}.tmp", std::process::id()))
+}
+
+/// Removes the file under the planned name of `planned`, left by an earlier
+/// run. Never a directory, nor the input (which the plan already refuses as
+/// an output, even through a link).
+fn remove_stale_output(planned: &PlannedFile) -> io::Result<()> {
+    let path = &planned.output;
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => Ok(()),
+        Ok(_) if same_file::is_same_file(path, &planned.input).unwrap_or(false) => Ok(()),
+        Ok(_) => fs::remove_file(path),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
 }
 
 /// Writes an output atomically: bytes through a temporary file, or a file

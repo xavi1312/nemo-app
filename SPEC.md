@@ -432,7 +432,7 @@ En Markdown, lo que el extractor no lee no llega a la salida. En este modo ocurr
   - o texto que, leído para tachar, no coincide con el que se analizó.
   Nada de eso se puede copiar a un PDF sin analizar, y quitarlo cambiaría el documento sin avisar.
 - **Límite conocido**: si el `ToUnicode` de una fuente miente (dibuja un dígito pero dice que es otra letra), Nemo analiza el texto que dice y no el que se ve. No se puede detectar sin dibujar la página.
-- **Nombre del fichero**: un PDF que sale en Markdown conserva el nombre previsto con la extensión `.md` (`contrato.anon.pdf` pasa a ser `contrato.anon.md`), también cuando es un fichero suelto con `--output contrato.anon.pdf` o elegido en la interfaz gráfica. Ese nombre sigue las reglas de siempre (`--force`, nombres repetidos), y el informe y la interfaz indican el cambio.
+- **Nombre del fichero**: un PDF que sale en Markdown conserva el nombre previsto con la extensión `.md` (`contrato.anon.pdf` pasa a ser `contrato.anon.md`), también cuando es un fichero suelto con `--output contrato.anon.pdf` o elegido en la interfaz gráfica. Ese nombre sigue las reglas de siempre (`--force`, nombres repetidos), y el informe y la interfaz indican el cambio. Con `--force`, si en el nombre previsto (`contrato.anon.pdf`) hay un fichero de una ejecución anterior, se borra, para que no quede junto al `.md` una salida antigua que podría mostrar valores que la nueva oculta. Nunca se borra una entrada: se compara la identidad del fichero, como en «Los originales no se tocan».
 
 ### Los originales no se tocan
 

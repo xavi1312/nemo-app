@@ -393,6 +393,44 @@ fn the_markdown_name_follows_the_usual_collision_and_force_rules() {
     assert!(!text.contains("12345678Z"), "{text}");
 }
 
+#[test]
+fn with_force_a_pdf_written_as_markdown_removes_the_pdf_of_an_earlier_run() {
+    // A single output file.
+    let s = Sandbox::new();
+    let input = s.write("contract.pdf", &pdf_with_id());
+    s.write("out/contract.anon.pdf", b"old pdf");
+    let plan = plan_of(
+        &s,
+        std::slice::from_ref(&input),
+        "out/contract.anon.pdf",
+        true,
+        OutputMode::KeepFormat,
+    );
+    run_keep(
+        &plan,
+        &markdown_only(MarkdownReason::Font),
+        &mut TokenMap::new(),
+    );
+    assert_eq!(s.names("out"), ["contract.anon.md"]);
+
+    // An output directory.
+    let s = Sandbox::new();
+    s.write("docs/a.pdf", &pdf_with_id());
+    s.write("anon/a.pdf", b"old pdf");
+    let plan = plan_of(&s, &[s.path("docs")], "anon", true, OutputMode::KeepFormat);
+    run_keep(
+        &plan,
+        &markdown_only(MarkdownReason::Font),
+        &mut TokenMap::new(),
+    );
+    assert_eq!(s.names("anon"), ["a.md"]);
+    assert_eq!(
+        s.read("docs/a.pdf"),
+        pdf_with_id(),
+        "the input is untouched"
+    );
+}
+
 /// Extracts every file like `extract_file` and then overrides what was read.
 fn extractor_with(
     ocr_pages: usize,
