@@ -272,7 +272,7 @@ fn removed(out: &mut String, report: &Report) {
             .removed
             .iter()
             .map(|(kind, n)| match kind {
-                Removed::Metadata => kind.as_str().to_owned(),
+                Removed::Metadata | Removed::Encryption => kind.as_str().to_owned(),
                 _ => format!("{n} {}", removed_noun(*kind, *n)),
             })
             .collect();
@@ -287,7 +287,12 @@ fn removed_noun(kind: Removed, n: usize) -> &'static str {
         Removed::TrackedDeletions => plural(n, "tracked deletion", "tracked deletions"),
         Removed::Images => plural(n, "image", "images"),
         Removed::OtherParts => plural(n, "other part", "other parts"),
-        Removed::Metadata => kind.as_str(),
+        Removed::Annotations => plural(n, "annotation", "annotations"),
+        Removed::FormFields => plural(n, "form field", "form fields"),
+        Removed::Bookmarks => plural(n, "bookmark", "bookmarks"),
+        Removed::Attachments => plural(n, "attachment", "attachments"),
+        Removed::Scripts => plural(n, "script", "scripts"),
+        Removed::Metadata | Removed::Encryption => kind.as_str(),
     }
 }
 
