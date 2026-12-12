@@ -1870,6 +1870,25 @@ mod tests {
     }
 
     #[test]
+    fn an_odt_keeps_its_format_when_asked() {
+        let (dir, request) = single_input("odt", "letter.odt", "not a document");
+        let input = request.inputs[0].clone();
+        let analyzed = analyze(request, &CancellationToken::new(), &NoProgress).unwrap();
+        assert_eq!(
+            suggested_file_name(&input, OutputMode::KeepFormat),
+            "letter.anon.odt"
+        );
+        assert_eq!(
+            suggested_file_name(&input, OutputMode::Markdown),
+            "letter.anon.md"
+        );
+        let file = dir.join("out").join("letter.anon.odt");
+        let kept = save_plan(&analyzed, &file, OutputMode::KeepFormat).unwrap();
+        assert!(kept.files[0].keep_format);
+        assert!(kept.files[0].output.ends_with("letter.anon.odt"));
+    }
+
+    #[test]
     fn saving_plans_with_the_chosen_output_format() {
         // Planning reads only the name: the contents need not be a document.
         let (dir, request) = single_input("format", "letter.docx", "not a document");

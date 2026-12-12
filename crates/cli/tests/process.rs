@@ -354,6 +354,69 @@ fn keep_format_writes_other_formats_as_markdown_and_says_so_in_the_report() {
     assert!(s.read("anon/report.md").contains("--keep-format"));
 }
 
+/// An .odt with a body paragraph, a header and a footnote, each holding an
+/// invented value.
+fn odt_fixture() -> Vec<u8> {
+    use std::io::Write;
+    const NS: &str = r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0""#;
+    let content = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content {NS}><office:body><office:text><text:h text:outline-level="1">Contrato</text:h><text:p>Firmado por Laura Ferzogui, DNI 12345678Z.<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>Testigo con DNI 87654321X.</text:p></text:note-body></text:note></text:p></office:text></office:body></office:document-content>"#
+    );
+    let styles = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles {NS}><office:master-styles><style:master-page style:name="Standard"><style:header><text:p>Expediente del DNI 11111111H</text:p></style:header></style:master-page></office:master-styles></office:document-styles>"#
+    );
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, data) in [
+        ("mimetype", "application/vnd.oasis.opendocument.text"),
+        ("content.xml", content.as_str()),
+        ("styles.xml", styles.as_str()),
+    ] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .expect("start");
+        zip.write_all(data.as_bytes()).expect("write");
+    }
+    zip.finish().expect("finish").into_inner()
+}
+
+#[test]
+fn an_odt_is_written_as_markdown_with_its_values_replaced() {
+    let s = Sandbox::new();
+    s.write("docs/contrato.odt", &odt_fixture());
+    let out = s.nemo(&["process", "--input", "docs", "--output", "anon"]);
+    assert_eq!(code(&out), 0, "{}", stderr(&out));
+    let text = s.read("anon/contrato.md");
+    for value in ["Laura", "Ferzogui", "12345678Z", "87654321X", "11111111H"] {
+        assert!(!text.contains(value), "{value:?} in {text}");
+    }
+    assert!(text.starts_with("# Contrato\n"), "{text}");
+    assert!(text.contains("## Header\n"), "{text}");
+    assert!(text.contains("## Footnotes\n"), "{text}");
+    assert!(text.contains("[DNI_03]"), "{text}");
+    let report = s.read("anon/report.md");
+    assert!(report.contains("contrato.odt"), "{report}");
+    assert!(!report.contains("Ferzogui") && !report.contains("12345678Z"));
+}
+
+#[test]
+fn keep_format_writes_an_odt_as_an_odt() {
+    let s = Sandbox::new();
+    s.write("docs/contrato.odt", &odt_fixture());
+    let out = s.nemo(&[
+        "process",
+        "--input",
+        "docs",
+        "--output",
+        "anon",
+        "--keep-format",
+    ]);
+    assert_eq!(code(&out), 0, "{}", stderr(&out));
+    assert!(!s.path("anon/contrato.md").exists());
+    let bytes = fs::read(s.path("anon/contrato.odt")).expect("output");
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.starts_with("PK"), "not a zip");
+    assert!(s.read("anon/report.md").contains("--keep-format"));
+}
+
 #[test]
 fn nested_output_is_rejected() {
     let s = Sandbox::new();
