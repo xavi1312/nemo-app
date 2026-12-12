@@ -41,8 +41,9 @@ Doubtful matches (a name with too little evidence, a DNI with a wrong
 control letter) are **not** replaced: they are listed in the report for you
 to review.
 
-Input formats: `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.docx`, `.xlsx` and
-`.pdf` (with a text layer; scanned PDFs are reported as needing OCR).
+Input formats: `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.docx`, `.odt`,
+`.xlsx` and `.pdf` (with a text layer; scanned PDFs are reported as needing
+OCR).
 
 ## Install
 

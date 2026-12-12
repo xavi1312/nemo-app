@@ -78,15 +78,17 @@ fn extract_with<T: Sink>(bytes: &[u8]) -> Result<(T, Vec<String>), ExtractError>
     Ok((out, parts))
 }
 
+/// A block of a part, rendered by [`render`]. Shared with the ODT extractor,
+/// so both formats give the same Markdown.
 #[derive(Debug, PartialEq)]
-enum Block<T> {
+pub(super) enum Block<T> {
     Paragraph(T),
     Heading(u8, T),
     ListItem(u8, T),
     Table(T),
 }
 
-fn render<T: Sink>(blocks: &[Block<T>]) -> T {
+pub(super) fn render<T: Sink>(blocks: &[Block<T>]) -> T {
     let mut out = T::default();
     for (i, block) in blocks.iter().enumerate() {
         if i > 0 {
@@ -161,17 +163,38 @@ fn outline_level(e: &BytesStart<'_>) -> Option<u8> {
 }
 
 #[derive(Default)]
-struct Paragraph<T> {
-    text: T,
-    heading: Option<u8>,
-    list_level: Option<u8>,
+pub(super) struct Paragraph<T> {
+    pub(super) text: T,
+    pub(super) heading: Option<u8>,
+    pub(super) list_level: Option<u8>,
 }
 
 #[derive(Default)]
-struct TableState<T> {
+pub(super) struct TableState<T> {
     rows: Vec<Vec<T>>,
     row: Vec<T>,
     cell: Vec<T>,
+}
+
+impl<T: Sink> TableState<T> {
+    pub(super) fn start_row(&mut self) {
+        self.row.clear();
+    }
+
+    pub(super) fn start_cell(&mut self) {
+        self.cell.clear();
+    }
+
+    /// The cell's paragraphs, joined with spaces, become one cell of the row.
+    pub(super) fn end_cell(&mut self) {
+        let cell = join(&self.cell, " ");
+        self.row.push(cell);
+    }
+
+    pub(super) fn end_row(&mut self) {
+        let row = std::mem::take(&mut self.row);
+        self.rows.push(row);
+    }
 }
 
 /// Tracks what every reader of a text part must agree on: which events are
@@ -322,12 +345,12 @@ fn parse_part<T: Sink>(
                     "tbl" if !empty => tables.push(TableState::default()),
                     "tr" if !empty => {
                         if let Some(t) = tables.last_mut() {
-                            t.row.clear();
+                            t.start_row();
                         }
                     }
                     "tc" if !empty => {
                         if let Some(t) = tables.last_mut() {
-                            t.cell.clear();
+                            t.start_cell();
                         }
                     }
                     _ => {}
@@ -353,14 +376,12 @@ fn parse_part<T: Sink>(
                 }
                 "tc" => {
                     if let Some(t) = tables.last_mut() {
-                        let cell = join(&t.cell, " ");
-                        t.row.push(cell);
+                        t.end_cell();
                     }
                 }
                 "tr" => {
                     if let Some(t) = tables.last_mut() {
-                        let row = std::mem::take(&mut t.row);
-                        t.rows.push(row);
+                        t.end_row();
                     }
                 }
                 "tbl" => {
@@ -383,7 +404,7 @@ fn push_plain<T: Sink>(paragraphs: &mut [Paragraph<T>], text: &str) {
     }
 }
 
-fn finish_paragraph<T: Sink>(
+pub(super) fn finish_paragraph<T: Sink>(
     p: Paragraph<T>,
     tables: &mut [TableState<T>],
     blocks: &mut Vec<Block<T>>,
@@ -404,7 +425,7 @@ fn finish_paragraph<T: Sink>(
 }
 
 /// Renders a finished table, or flattens it into the enclosing table's cell.
-fn finish_table<T: Sink>(
+pub(super) fn finish_table<T: Sink>(
     t: TableState<T>,
     tables: &mut [TableState<T>],
     blocks: &mut Vec<Block<T>>,

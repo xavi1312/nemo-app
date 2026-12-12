@@ -4,6 +4,7 @@
 //! characters and no runs of blank lines.
 
 pub(crate) mod docx;
+pub(crate) mod odt;
 mod pdf;
 #[cfg(feature = "ocr")]
 mod scan;
@@ -26,6 +27,8 @@ pub enum Format {
     Tsv,
     Json,
     Docx,
+    /// OpenDocument text.
+    Odt,
     Xlsx,
     Pdf,
     /// PNG, JPEG or TIFF. Only recognized when the `ocr` feature is on, and
@@ -51,6 +54,7 @@ impl Format {
             "tsv" => Self::Tsv,
             "json" => Self::Json,
             "docx" => Self::Docx,
+            "odt" => Self::Odt,
             "xlsx" => Self::Xlsx,
             "pdf" => Self::Pdf,
             #[cfg(feature = "ocr")]
@@ -69,6 +73,7 @@ impl Format {
             Self::Tsv => "tsv",
             Self::Json => "json",
             Self::Docx => "docx",
+            Self::Odt => "odt",
             Self::Xlsx => "xlsx",
             Self::Pdf => "pdf",
             Self::Image => "image",
@@ -274,6 +279,7 @@ fn extract_inner(
         Format::Csv | Format::Tsv => Raw::text(text::delimited(bytes, format)),
         Format::Json => Raw::text(text::json(bytes)?),
         Format::Docx => Raw::text(docx::extract(bytes)?),
+        Format::Odt => Raw::text(odt::extract(bytes)?),
         Format::Xlsx => xlsx::extract(bytes)?,
         Format::Pdf => pdf_raw(bytes, cancel, progress, ocr)?,
         Format::Image => image_raw(bytes, cancel, progress, ocr)?,
