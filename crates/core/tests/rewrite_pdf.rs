@@ -1257,6 +1257,41 @@ fn resources_shared_by_pages_are_counted_once() {
 }
 
 #[test]
+fn images_and_shadings_drawn_by_a_page_are_not_read_as_content() {
+    let mut pdf = Pdf::default();
+    // JPEG data, which is no content stream: only Form XObjects and tiling
+    // patterns are drawings.
+    let image = pdf.stream(
+        "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray \
+         /BitsPerComponent 8 /Filter /DCTDecode",
+        b"\xff\xd8\xff\xe0 not a content stream ( \xff\xd9",
+    );
+    let shading = pdf.stream(
+        "/ShadingType 4 /ColorSpace /DeviceGray /BitsPerCoordinate 8 /BitsPerComponent 8 \
+         /BitsPerFlag 8 /Decode [0 1 0 1 0 1] /Filter /DCTDecode",
+        b"\xff\xd8 ( \xff\xd9",
+    );
+    let resources = format!("/XObject << /Im1 {image} 0 R >> /Shading << /Sh1 {shading} 0 R >>");
+    let bytes = document(
+        &mut pdf,
+        &[Page {
+            content: b"q 10 0 0 10 50 50 cm /Im1 Do Q q /Sh1 sh Q BT /F1 12 Tf 72 720 Td (DNI 12345678Z) Tj ET",
+            resources: &resources,
+            extra: "",
+        }],
+        "",
+        "",
+    );
+    let out = redacted(&bytes, &["12345678Z"]);
+    assert_no_values(&out.bytes);
+    assert_eq!(out.removed.get(&Removed::Images), Some(&1));
+    assert!(
+        contains(&everything(&out.bytes), b"Sh1"),
+        "the shading is kept"
+    );
+}
+
+#[test]
 fn a_form_without_resources_keeps_what_it_draws_with_from_the_page() {
     let mut pdf = Pdf::default();
     // A form without its own resources draws with the page's.

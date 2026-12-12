@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use pdf_extract::content::{Content, Operation};
-use pdf_extract::{Dictionary, Document, Object, ObjectId, StringFormat};
+use pdf_extract::{Dictionary, Document, Object, ObjectId, Stream, StringFormat};
 
 use super::build::Builder;
 use super::fonts::{Font, font};
@@ -248,7 +248,7 @@ pub(super) fn used(
         let Ok(stream) = doc.get_object(id).and_then(Object::as_stream) else {
             continue;
         };
-        if !stream.dict.has(b"Resources") && seen.insert(id) {
+        if is_drawing(doc, stream) && !stream.dict.has(b"Resources") && seen.insert(id) {
             let ops = operations(&stream_bytes(stream)?)?;
             pending.extend(used.scan(doc, &ops, resources));
         }
@@ -256,8 +256,20 @@ pub(super) fn used(
     Ok(used)
 }
 
+/// A Form XObject or a tiling pattern: a stream of content. Images and
+/// shadings are streams of data, never read as content.
+fn is_drawing(doc: &Document, stream: &Stream) -> bool {
+    name_at(doc, &stream.dict, b"Subtype") == Some(b"Form")
+        || stream
+            .dict
+            .get(b"PatternType")
+            .ok()
+            .and_then(|t| number(resolve(doc, t)))
+            == Some(1.)
+}
+
 impl Used {
-    /// Adds what `ops` select; returns the objects they select by
+    /// Adds what `ops` select; returns the objects `Do` and `scn` select by
     /// reference, which may be drawings.
     fn scan(
         &mut self,
@@ -282,7 +294,9 @@ impl Used {
                     .and_then(|r| dict_at(doc, r, category))
                     .and_then(|entries| entries.get(n).ok())
             });
-            if let Some(Object::Reference(id)) = entry {
+            if let Some(Object::Reference(id)) = entry
+                && matches!(category, b"XObject" | b"Pattern")
+            {
                 selected.push(*id);
             }
         }
