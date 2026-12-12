@@ -411,6 +411,7 @@ En Markdown, lo que el extractor no lee no llega a la salida. En este modo ocurr
   - **Dejan su hueco**: en lugar de la imagen queda un área en blanco del mismo tamaño y en la misma posición, para que no se mueva el texto ni cambie la paginación. En docx y odt, el marco de la imagen se conserva con sus dimensiones y la imagen se sustituye por una imagen en blanco. En pdf, simplemente no se dibuja.
   - El texto alternativo, el título y la descripción de la imagen también se quitan, porque nadie los ve y pueden incluir datos personales.
 - El informe cuenta, por fichero, lo que se ha quitado y de qué tipo (por ejemplo, `3 comments, metadata`), nunca su contenido.
+- **Nombres de fuente**: en docx y odt se conservan tal cual, sean o no fuentes conocidas, sin ningún filtro. Cambiarlos cambia el aspecto del documento, y que un nombre de fuente lleve datos personales es un riesgo mínimo que se acepta; si algún usuario encuentra un caso, se revisará.
 
 ### PDF con páginas escaneadas
 
@@ -435,8 +436,8 @@ En Markdown, lo que el extractor no lee no llega a la salida. En este modo ocurr
 
 Se implementa en tres entregas, cada una con su PR:
 
-1. **Infraestructura y docx**: el modo de salida en `core`, el plan, la CLI y la interfaz gráfica; el mapa de origen (ver «API del núcleo»); la reescritura de docx; la comprobación de identidad de ficheros.
-2. **odt**: la entrada `.odt` (extracción) y su reescritura.
+1. **Infraestructura y docx**: el modo de salida en `core`, el plan, la CLI y la interfaz gráfica; el mapa de origen (ver «API del núcleo»); la reescritura de docx; la comprobación de identidad de ficheros. Entregada.
+2. **odt**: la entrada `.odt` (extracción) y su reescritura. Entregada.
 3. **pdf**: la redacción con barras negras.
 
 Hasta que llegue cada entrega, los formatos que aún no se pueden reescribir salen en Markdown, igual que los demás formatos de este modo.

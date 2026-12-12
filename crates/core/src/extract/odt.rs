@@ -41,7 +41,6 @@ pub(super) fn extract(bytes: &[u8]) -> Result<String, ExtractError> {
 
 /// The text of [`extract`] (before normalization) with its source map, and
 /// the names of the parts that [`Src::part`] indexes.
-#[allow(dead_code)] // Used by the ODT rewriter.
 pub(crate) fn extract_mapped(bytes: &[u8]) -> Result<(Mapped, Vec<String>), ExtractError> {
     extract_with::<Mapped>(bytes)
 }
@@ -109,6 +108,20 @@ pub(crate) enum Ns {
     Script,
     Math,
     Manifest,
+    Fo,
+    Number,
+    Xlink,
+    Xml,
+    Dc,
+    Meta,
+    /// XHTML, which OpenDocument uses for RDFa metadata.
+    Xhtml,
+    Chart,
+    /// LibreOffice extensions.
+    Loext,
+    /// Other namespaces of OpenDocument, LibreOffice, OpenOffice and the W3C
+    /// that documents use (3D, extensions, events…).
+    Known,
     Other,
 }
 
@@ -116,7 +129,12 @@ pub(crate) fn ns_of(result: &ResolveResult<'_>) -> Ns {
     let ResolveResult::Bound(Namespace(uri)) = result else {
         return Ns::Other;
     };
-    match *uri {
+    ns_of_uri(uri)
+}
+
+/// The namespace of a namespace URI.
+pub(crate) fn ns_of_uri(uri: &str) -> Ns {
+    match uri {
         "urn:oasis:names:tc:opendocument:xmlns:office:1.0" => Ns::Office,
         "urn:oasis:names:tc:opendocument:xmlns:text:1.0" => Ns::Text,
         "urn:oasis:names:tc:opendocument:xmlns:table:1.0" => Ns::Table,
@@ -127,9 +145,47 @@ pub(crate) fn ns_of(result: &ResolveResult<'_>) -> Ns {
         "urn:oasis:names:tc:opendocument:xmlns:script:1.0" => Ns::Script,
         "http://www.w3.org/1998/Math/MathML" => Ns::Math,
         "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" => Ns::Manifest,
+        "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" => Ns::Fo,
+        "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" => Ns::Number,
+        "http://www.w3.org/1999/xlink" => Ns::Xlink,
+        "http://www.w3.org/XML/1998/namespace" => Ns::Xml,
+        "http://purl.org/dc/elements/1.1/" => Ns::Dc,
+        "urn:oasis:names:tc:opendocument:xmlns:meta:1.0" => Ns::Meta,
+        "http://www.w3.org/1999/xhtml" => Ns::Xhtml,
+        "urn:oasis:names:tc:opendocument:xmlns:chart:1.0" => Ns::Chart,
+        "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" => Ns::Loext,
+        uri if KNOWN_NAMESPACES.contains(&uri) => Ns::Known,
         _ => Ns::Other,
     }
 }
+
+/// The URIs of the other namespaces in [`Ns::Known`]: exactly these, since a
+/// URI that only looks like one could be any text.
+const KNOWN_NAMESPACES: &[&str] = &[
+    "urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:config:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:animation:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:database:1.0",
+    "urn:oasis:names:tc:opendocument:xmlns:of:1.2",
+    "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0",
+    "urn:openoffice:names:experimental:ooo-ms-interop:xmlns:field:1.0",
+    "urn:openoffice:names:experimental:ooxml-odf-interop:xmlns:form:1.0",
+    "http://openoffice.org/2004/office",
+    "http://openoffice.org/2004/writer",
+    "http://openoffice.org/2004/calc",
+    "http://openoffice.org/2009/office",
+    "http://openoffice.org/2009/table",
+    "http://openoffice.org/2010/draw",
+    "http://openoffice.org/2005/report",
+    "http://www.w3.org/TR/css3-text/",
+    "http://www.w3.org/2003/g/data-view#",
+    "http://www.w3.org/2001/XMLSchema-instance",
+    "http://www.w3.org/2001/XMLSchema",
+    "http://www.w3.org/2002/xforms",
+    "http://www.w3.org/2001/xml-events",
+];
 
 /// Elements skipped with all their content by every reader of a text part:
 /// comments and the record of tracked changes (deleted text and the
@@ -213,7 +269,6 @@ impl Walker {
     }
 
     /// How many text nodes were started so far.
-    #[allow(dead_code)] // Used by the ODT rewriter.
     pub(crate) fn text_nodes(&self) -> usize {
         self.text_nodes
     }
@@ -566,7 +621,12 @@ fn outline_level<R>(reader: &NsReader<R>, e: &BytesStart<'_>) -> u8 {
 }
 
 /// The value of attribute `name` in namespace `ns`.
-fn attr<R>(reader: &NsReader<R>, e: &BytesStart<'_>, ns: Ns, name: &str) -> Option<String> {
+pub(crate) fn attr<R>(
+    reader: &NsReader<R>,
+    e: &BytesStart<'_>,
+    ns: Ns,
+    name: &str,
+) -> Option<String> {
     e.attributes().filter_map(Result::ok).find_map(|a| {
         let (resolved, local) = reader.resolver().resolve_attribute(a.key);
         if ns_of(&resolved) != ns || AsRef::<str>::as_ref(&local) != name {

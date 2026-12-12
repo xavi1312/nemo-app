@@ -105,9 +105,10 @@ detected values.
 ### Keep the original format
 
 Markdown is the right format for an AI. When the copies are for a person,
-`--keep-format` writes each `.docx` as a `.docx` with its layout intact: the
-file is rewritten in place and only the replaced values change. Other formats
-are still written as Markdown.
+`--keep-format` writes each `.docx` as a `.docx` and each `.odt` as an `.odt`
+with its layout intact: the file is rewritten in place and only the replaced
+values change. Font names are kept as written. Other formats are still
+written as Markdown.
 
 ```sh
 nemo process --input ./docs --output ./anon --keep-format
@@ -118,7 +119,8 @@ Anything Nemo does not analyze is removed from these copies, because it could
 hold personal data: document properties (author, company…), comments, tracked
 deletions, images (a blank area of the same size stays in their place, so the
 layout does not move) and their alternative text, embedded objects and field
-codes. The report lists what was removed from each file, never its content.
+codes, and in `.odt` files also the page thumbnail, macros, forms and
+settings. The report lists what was removed from each file, never its content.
 The original is only read; an output can never be the same file as an input,
 not even with `--force`.
 

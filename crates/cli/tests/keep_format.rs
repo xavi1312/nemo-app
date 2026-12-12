@@ -163,3 +163,73 @@ fn keep_format_rewrites_a_docx_without_values_and_reports_what_was_removed() {
         assert!(!report.contains(value), "{value:?} found in the report");
     }
 }
+
+const ODT_NS: &str = r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0""#;
+
+/// The same contract as an .odt: a split DNI, a comment and metadata.
+fn odt_fixture() -> Vec<u8> {
+    let content = format!(
+        r#"{DECL}<office:document-content {ODT_NS}><office:body><office:text><text:p>Firma la Sra. <text:span>Laura Ferzogui</text:span>, con DNI 1234<office:annotation><dc:creator>Laura Ferzogui</dc:creator><text:p>Llamar a Quirtelo</text:p></office:annotation><text:span>5678Z.</text:span></text:p></office:text></office:body></office:document-content>"#
+    );
+    let meta = format!(
+        r#"{DECL}<office:document-meta {ODT_NS}><office:meta><dc:creator>Laura Ferzogui</dc:creator></office:meta></office:document-meta>"#
+    );
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (path, data) in [
+        ("mimetype", "application/vnd.oasis.opendocument.text"),
+        ("content.xml", content.as_str()),
+        ("meta.xml", meta.as_str()),
+    ] {
+        zip.start_file(path, SimpleFileOptions::default())
+            .expect("start");
+        zip.write_all(data.as_bytes()).expect("write");
+    }
+    zip.finish().expect("finish").into_inner()
+}
+
+#[test]
+fn keep_format_rewrites_an_odt_without_values_and_reports_what_was_removed() {
+    let s = Sandbox::new();
+    let original = odt_fixture();
+    s.write("a.odt", &original);
+    let out = s.nemo(&[
+        "process",
+        "--input",
+        "a.odt",
+        "--output",
+        "a.anon.odt",
+        "--keep-format",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(fs::read(s.path("a.odt")).expect("original"), original);
+
+    let bytes = fs::read(s.path("a.anon.odt")).expect("output");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).expect("a zip");
+    let mut content = String::new();
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).expect("entry");
+        let name = entry.name().expect("name").into_owned();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).expect("reads");
+        let data = String::from_utf8_lossy(&data).into_owned();
+        for value in FIXTURE_VALUES {
+            assert!(!data.contains(value), "{value:?} found in {name}");
+        }
+        if name == "content.xml" {
+            content = data;
+        }
+    }
+    assert!(content.contains("[PERSON_01]"), "{content}");
+    assert!(content.contains("[DNI_01]"), "{content}");
+
+    let report = s.read("a.anon.report.md");
+    assert!(report.contains("a.odt: metadata, 1 comment"), "{report}");
+    for value in FIXTURE_VALUES {
+        assert!(!report.contains(value), "{value:?} found in the report");
+    }
+}

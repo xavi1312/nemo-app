@@ -20,7 +20,7 @@ Source: gap analysis against Ocultia and Anonimizar.app (2026-12-11).
 
 ## Specified
 
-- Layout-preserving output in the original format (`.docx`, `.odt`, `.pdf`), including `.odt` input: see «Salida en el formato original» in `SPEC.md`. Delivery 1 (infrastructure + `.docx`) merged in #44; delivery 2 (`.odt`) and delivery 3 (`.pdf`) pending.
+- Layout-preserving output in the original format (`.docx`, `.odt`, `.pdf`), including `.odt` input: see «Salida en el formato original» in `SPEC.md`. Delivery 1 (infrastructure + `.docx`) merged in #44; delivery 2 (`.odt`) on `feat/keep-format-odt` (#48); delivery 3 (`.pdf`) pending.
 
 ## Rejected
 
