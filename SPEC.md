@@ -19,7 +19,7 @@ Solo este documento de especificación está en castellano. Los datos que se det
 ## Alcance de esta fase
 
 Incluido:
-- Extracción de texto: `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.docx`, `.xlsx`, `.pdf`.
+- Extracción de texto: `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.docx`, `.odt`, `.xlsx`, `.pdf`.
 - OCR local de PDF escaneados (las páginas sin texto) e imágenes (`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`) con un modelo opcional que se instala aparte (`nemo model install`).
 - Detección por reglas con validación.
 - Detección de nombres por diccionario y contexto.
@@ -405,11 +405,13 @@ Markdown es el formato adecuado cuando el destino es un LLM, pero no cuando el d
 En Markdown, lo que el extractor no lee no llega a la salida. En este modo ocurre lo contrario: lo que no se lee se quedaría en la salida tal cual, con los datos personales que contenga. Por eso la regla es: **toda parte del fichero que Nemo no analiza se elimina o se vacía en la salida**. Nunca se copia sin analizar.
 
 - **docx y odt**: metadatos del documento (autor, empresa, última modificación…), comentarios, texto eliminado con control de cambios, imágenes, y cualquier otra parte que el extractor no lea.
+- **odt**, además: la miniatura de la primera página (`Thumbnails/`), que es una imagen del documento con los datos a la vista; las macros y los scripts; los formularios; los objetos incrustados; y `settings.xml`.
 - **pdf**: metadatos (diccionario `Info` y XMP), anotaciones, campos de formulario, marcadores, ficheros adjuntos, imágenes, y cualquier otra parte que el extractor no lea.
 - **Imágenes**: se quitan siempre, porque Nemo no analiza su contenido y pueden llevar datos personales (firmas, fotos, documentos escaneados, capturas). Las páginas de PDF escaneadas son un caso aparte (ver «PDF con páginas escaneadas»).
   - **Dejan su hueco**: en lugar de la imagen queda un área en blanco del mismo tamaño y en la misma posición, para que no se mueva el texto ni cambie la paginación. En docx y odt, el marco de la imagen se conserva con sus dimensiones y la imagen se sustituye por una imagen en blanco. En pdf, simplemente no se dibuja.
   - El texto alternativo, el título y la descripción de la imagen también se quitan, porque nadie los ve y pueden incluir datos personales.
 - El informe cuenta, por fichero, lo que se ha quitado y de qué tipo (por ejemplo, `3 comments, metadata`), nunca su contenido.
+- **Nombres de fuente**: en docx y odt se conservan tal cual, sean o no fuentes conocidas, sin ningún filtro. Cambiarlos cambia el aspecto del documento, y que un nombre de fuente lleve datos personales es un riesgo mínimo que se acepta; si algún usuario encuentra un caso, se revisará.
 
 ### PDF con páginas escaneadas
 
@@ -434,8 +436,8 @@ En Markdown, lo que el extractor no lee no llega a la salida. En este modo ocurr
 
 Se implementa en tres entregas, cada una con su PR:
 
-1. **Infraestructura y docx**: el modo de salida en `core`, el plan, la CLI y la interfaz gráfica; el mapa de origen (ver «API del núcleo»); la reescritura de docx; la comprobación de identidad de ficheros.
-2. **odt**: la entrada `.odt` (extracción) y su reescritura.
+1. **Infraestructura y docx**: el modo de salida en `core`, el plan, la CLI y la interfaz gráfica; el mapa de origen (ver «API del núcleo»); la reescritura de docx; la comprobación de identidad de ficheros. Entregada.
+2. **odt**: la entrada `.odt` (extracción) y su reescritura. Entregada.
 3. **pdf**: la redacción con barras negras.
 
 Hasta que llegue cada entrega, los formatos que aún no se pueden reescribir salen en Markdown, igual que los demás formatos de este modo.
@@ -505,6 +507,7 @@ Hasta que llegue cada entrega, los formatos que aún no se pueden reescribir sal
 ## Extracción
 
 - **docx**: `zip` + `quick-xml`. Párrafos, títulos (convertidos a `#`), listas (`-`) y tablas (en Markdown), además de cabeceras, pies de página y notas.
+- **odt**: `zip` + `quick-xml`. Igual que docx: párrafos, títulos, listas, tablas, cabeceras, pies de página y notas.
 - **xlsx**: `calamine`. Una sección `## <nombre de la hoja>` por hoja, con su tabla en Markdown.
 - **pdf**: `pdf-extract` (Rust puro; descartado `pdfium-render` porque necesita una librería del sistema). Las páginas sin texto pasan por el OCR (ver «OCR»); sin OCR, un PDF sin ninguna página con texto se registra en el informe como `needs OCR`.
 - **Imágenes** (`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`): crate `image`, solo con el OCR (ver «OCR»).
@@ -517,10 +520,11 @@ Hasta que llegue cada entrega, los formatos que aún no se pueden reescribir sal
 
 - **pdf**: se usa `pdf-extract` (Rust puro, sin librerías del sistema), página a página, para poder informar del progreso y cancelar entre páginas. Una página no tiene texto cuando, sin espacios, queda vacía. Sin OCR, un PDF es `needs OCR` cuando ninguna de sus páginas tiene texto. Los PDF cifrados con contraseña de usuario vacía se descifran; los demás se registran como protegidos. Como `pdf-extract` puede hacer *panic* con ficheros mal formados, cada llamada se aísla para que ese fichero falle solo. Si falla una página concreta, se omite, se sigue con las demás y se cuenta (`skipped_parts`) para el informe; el PDF solo falla si no se puede leer ninguna página. Lo mismo vale para una hoja de xlsx que no se pueda leer.
 - **docx**: los títulos se reconocen por el nombre interno del estilo (`heading 1`…, `Title`), que no cambia con el idioma de Word, y por el nivel de esquema. Las tablas anidadas se aplanan dentro de su celda. Los cuadros de texto se extraen como párrafos propios sin perder el texto que los rodea, y la copia alternativa que Word guarda en `mc:Fallback` no se extrae para no duplicar contenido. Después del cuerpo van, si existen, las secciones `## Header`, `## Footer`, `## Footnotes` y `## Endnotes`. El texto eliminado con control de cambios no se extrae.
+- **odt**: los títulos son los `text:h` (con su nivel de esquema) y los párrafos con el estilo interno `Title`, que no cambia con el idioma de LibreOffice. Las tablas anidadas se aplanan dentro de su celda y los cuadros de texto se extraen como párrafos propios. Las cabeceras y los pies de página están en las páginas maestras de `styles.xml`. Después del cuerpo van, si existen, las secciones `## Header`, `## Footer`, `## Footnotes` y `## Endnotes`. No se extraen los comentarios ni el texto eliminado con control de cambios.
 - **xlsx**: las fechas se escriben como `dd/mm/aaaa` (o `dd/mm/aaaa hh:mm`), no como el número de serie de Excel, que escondería las fechas de nacimiento. Las hojas vacías se omiten.
 - **json**: se valida y se conserva tal cual, dentro de un bloque de código ` ```json `.
 - **Codificaciones**: además de UTF-8 y Windows-1252, se aceptan UTF-16 con BOM. Además de los caracteres de anchura cero, se elimina el guion suave (U+00AD), que también es invisible y puede partir un nombre o un DNI.
-- **Ficheros protegidos**: un docx o xlsx con contraseña (contenedor OLE en vez de zip) se registra como protegido.
+- **Ficheros protegidos**: un docx o xlsx con contraseña (contenedor OLE en vez de zip) se registra como protegido. Un odt cifrado (su manifiesto lleva `manifest:encryption-data`) también.
 - **Límites**: se cuentan los bytes realmente descomprimidos, nunca los que declara la cabecera del zip. En xlsx se comprueban todas las entradas antes de que `calamine` las abra.
 - **Privacidad de los mensajes**: los errores de extracción solo dicen el tipo de fallo, nunca contenido del documento. La CLI no debe instalar un logger que reenvíe los logs de las dependencias, y debe silenciar el mensaje de los *panics* atrapados, porque ambos podrían incluir texto del documento.
 - **Limitación conocida (bombas PDF)**: `lopdf` descomprime los flujos del PDF sin límite de tamaño, así que un PDF preparado para inflarse a varios GB puede agotar la memoria. Un fallo de memoria aborta el proceso y no se puede atrapar dentro de él. Por eso la CLI extrae cada PDF en un proceso hijo (ver «Decisiones de la CLI»): si revienta, solo muere ese proceso y el fichero se registra como fallido.

@@ -1,4 +1,4 @@
-//! Zip reading with limits against zip bombs (DOCX and XLSX are zips).
+//! Zip reading with limits against zip bombs (DOCX, ODT and XLSX are zips).
 
 use std::io::{Cursor, Read};
 
