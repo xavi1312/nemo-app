@@ -4353,7 +4353,7 @@ dependencies = [
 
 [[package]]
 name = "nemo-cli"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4375,7 +4375,7 @@ dependencies = [
 
 [[package]]
 name = "nemo-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "age",
  "aho-corasick",
@@ -4401,7 +4401,7 @@ dependencies = [
 
 [[package]]
 name = "nemo-dictgen"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "calamine",
@@ -4411,7 +4411,7 @@ dependencies = [
 
 [[package]]
 name = "nemo-gui"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "nemo-core",
  "nemo-host",
@@ -4428,7 +4428,7 @@ dependencies = [
 
 [[package]]
 name = "nemo-host"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "lzma-rs",
  "minisign",
