@@ -435,8 +435,8 @@ En Markdown, lo que el extractor no lee no llega a la salida. En este modo ocurr
 
 Se implementa en tres entregas, cada una con su PR:
 
-1. **Infraestructura y docx**: el modo de salida en `core`, el plan, la CLI y la interfaz gráfica; el mapa de origen (ver «API del núcleo»); la reescritura de docx; la comprobación de identidad de ficheros.
-2. **odt**: la entrada `.odt` (extracción) y su reescritura.
+1. **Infraestructura y docx**: el modo de salida en `core`, el plan, la CLI y la interfaz gráfica; el mapa de origen (ver «API del núcleo»); la reescritura de docx; la comprobación de identidad de ficheros. Entregada.
+2. **odt**: la entrada `.odt` (extracción) y su reescritura. Entregada.
 3. **pdf**: la redacción con barras negras.
 
 Hasta que llegue cada entrega, los formatos que aún no se pueden reescribir salen en Markdown, igual que los demás formatos de este modo.
