@@ -411,6 +411,7 @@ En Markdown, lo que el extractor no lee no llega a la salida. En este modo ocurr
   - **Dejan su hueco**: en lugar de la imagen queda un área en blanco del mismo tamaño y en la misma posición, para que no se mueva el texto ni cambie la paginación. En docx y odt, el marco de la imagen se conserva con sus dimensiones y la imagen se sustituye por una imagen en blanco. En pdf, simplemente no se dibuja.
   - El texto alternativo, el título y la descripción de la imagen también se quitan, porque nadie los ve y pueden incluir datos personales.
 - El informe cuenta, por fichero, lo que se ha quitado y de qué tipo (por ejemplo, `3 comments, metadata`), nunca su contenido.
+- **Nombres de fuente**: en docx y odt se conservan tal cual, sean o no fuentes conocidas, sin ningún filtro. Cambiarlos cambia el aspecto del documento, y que un nombre de fuente lleve datos personales es un riesgo mínimo que se acepta; si algún usuario encuentra un caso, se revisará.
 
 ### PDF con páginas escaneadas
 

@@ -16,8 +16,6 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use quick_xml::Reader;
-use quick_xml::events::{BytesStart, Event};
 use regex::Regex;
 
 /// Elements whose `w:val` is a style id.
@@ -147,233 +145,6 @@ static BUILT_IN_STYLE_FAMILIES: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-/// Common font families: the fonts that come with Windows, macOS and
-/// Microsoft Office, the fonts of the Office themes (including the names
-/// they use for East Asian scripts) and the default fonts of LibreOffice.
-/// Compared without case.
-const KNOWN_FONTS: &[&str] = &[
-    "Agency FB",
-    "Aharoni",
-    "Algerian",
-    "American Typewriter",
-    "Andale Mono",
-    "Angsana New",
-    "AngsanaUPC",
-    "Aparajita",
-    "Apple Color Emoji",
-    "Aptos",
-    "Aptos Display",
-    "Aptos Mono",
-    "Aptos Narrow",
-    "Aptos Serif",
-    "Arabic Typesetting",
-    "Arial",
-    "Arial Black",
-    "Arial Narrow",
-    "Arial Rounded MT Bold",
-    "Arial Unicode MS",
-    "Avenir",
-    "Avenir Next",
-    "Bahnschrift",
-    "Baskerville",
-    "Baskerville Old Face",
-    "Batang",
-    "BatangChe",
-    "Bodoni MT",
-    "Book Antiqua",
-    "Bookman Old Style",
-    "Bradley Hand ITC",
-    "Browallia New",
-    "Brush Script MT",
-    "Calibri",
-    "Calibri Light",
-    "Californian FB",
-    "Cambria",
-    "Cambria Math",
-    "Candara",
-    "Castellar",
-    "Century",
-    "Century Gothic",
-    "Century Schoolbook",
-    "Comic Sans MS",
-    "Consolas",
-    "Constantia",
-    "Cooper Black",
-    "Copperplate Gothic Bold",
-    "Cordia New",
-    "CordiaUPC",
-    "Corbel",
-    "Courier",
-    "Courier New",
-    "DaunPenh",
-    "David",
-    "DejaVu Sans",
-    "DejaVu Sans Mono",
-    "DejaVu Serif",
-    "DengXian",
-    "DengXian Light",
-    "Didot",
-    "DokChampa",
-    "Dotum",
-    "Ebrima",
-    "Edwardian Script ITC",
-    "Estrangelo Edessa",
-    "Euphemia",
-    "Franklin Gothic Book",
-    "Franklin Gothic Demi",
-    "Franklin Gothic Medium",
-    "FrankRuehl",
-    "Futura",
-    "Gabriola",
-    "Gadugi",
-    "Garamond",
-    "Gautami",
-    "Geneva",
-    "Georgia",
-    "Gill Sans",
-    "Gill Sans MT",
-    "Gisha",
-    "Gulim",
-    "GulimChe",
-    "Gungsuh",
-    "Helvetica",
-    "Helvetica Neue",
-    "Hoefler Text",
-    "Impact",
-    "Iskoola Pota",
-    "Javanese Text",
-    "Kalinga",
-    "Kartika",
-    "Khmer UI",
-    "Kokila",
-    "Lao UI",
-    "Latha",
-    "Leelawadee",
-    "Leelawadee UI",
-    "Levenim MT",
-    "Liberation Mono",
-    "Liberation Sans",
-    "Liberation Serif",
-    "Lucida Bright",
-    "Lucida Console",
-    "Lucida Grande",
-    "Lucida Handwriting",
-    "Lucida Sans",
-    "Lucida Sans Typewriter",
-    "Lucida Sans Unicode",
-    "Malgun Gothic",
-    "Mangal",
-    "Marlett",
-    "Meiryo",
-    "Meiryo UI",
-    "Menlo",
-    "Microsoft Himalaya",
-    "Microsoft JhengHei",
-    "Microsoft JhengHei UI",
-    "Microsoft New Tai Lue",
-    "Microsoft PhagsPa",
-    "Microsoft Sans Serif",
-    "Microsoft Tai Le",
-    "Microsoft Uighur",
-    "Microsoft YaHei",
-    "Microsoft YaHei UI",
-    "Microsoft Yi Baiti",
-    "MingLiU",
-    "MingLiU-ExtB",
-    "Miriam",
-    "Monaco",
-    "Mongolian Baiti",
-    "MoolBoran",
-    "MS Gothic",
-    "MS Mincho",
-    "MS PGothic",
-    "MS PMincho",
-    "MS Reference Sans Serif",
-    "MS UI Gothic",
-    "MV Boli",
-    "Myanmar Text",
-    "Narkisim",
-    "Nirmala UI",
-    "Noto Sans",
-    "Noto Serif",
-    "NSimSun",
-    "Nyala",
-    "OpenSymbol",
-    "Optima",
-    "Palatino",
-    "Palatino Linotype",
-    "Perpetua",
-    "Phagspa",
-    "Plantagenet Cherokee",
-    "PMingLiU",
-    "Raavi",
-    "Rockwell",
-    "Rod",
-    "Segoe Print",
-    "Segoe Script",
-    "Segoe UI",
-    "Segoe UI Black",
-    "Segoe UI Emoji",
-    "Segoe UI Historic",
-    "Segoe UI Light",
-    "Segoe UI Semibold",
-    "Segoe UI Semilight",
-    "Segoe UI Symbol",
-    "Shruti",
-    "SimHei",
-    "Simplified Arabic",
-    "SimSun",
-    "SimSun-ExtB",
-    "Sitka Banner",
-    "Sitka Display",
-    "Sitka Heading",
-    "Sitka Small",
-    "Sitka Subheading",
-    "Sitka Text",
-    "Sylfaen",
-    "Symbol",
-    "Tahoma",
-    "Times",
-    "Times New Roman",
-    "Traditional Arabic",
-    "Trebuchet MS",
-    "Tunga",
-    "Tw Cen MT",
-    "Urdu Typesetting",
-    "Utsaah",
-    "Vani",
-    "Verdana",
-    "Vijaya",
-    "Vrinda",
-    "Webdings",
-    "Wingdings",
-    "Wingdings 2",
-    "Wingdings 3",
-    "Yu Gothic",
-    "Yu Gothic Light",
-    "Yu Gothic UI",
-    "Yu Mincho",
-    "宋体",
-    "黑体",
-    "等线",
-    "等线 Light",
-    "新細明體",
-    "細明體",
-    "微軟正黑體",
-    "微软雅黑",
-    "맑은 고딕",
-    "바탕",
-    "굴림",
-    "游ゴシック",
-    "游ゴシック Light",
-    "游明朝",
-    "ＭＳ ゴシック",
-    "ＭＳ 明朝",
-    "ＭＳ Ｐゴシック",
-    "ＭＳ Ｐ明朝",
-    "メイリオ",
-];
-
 /// Names of the Office themes and their schemes.
 const THEME_NAMES: &[&str] = &[
     "Office Theme",
@@ -433,31 +204,15 @@ const FIELD_WORDS: &[&str] = &[
 /// every part of one document.
 #[derive(Debug, Default)]
 pub(super) struct Names {
-    /// Font name → its `w:family` in the font table.
-    families: HashMap<String, String>,
     styles: HashMap<String, String>,
     style_names: HashMap<String, String>,
-    /// (font, its family) → the font kept.
-    fonts: HashMap<(String, Option<String>), String>,
     /// Ids and names of things in an .odt (lists, tables, sections…).
     ids: HashMap<String, String>,
-    /// Distinct style names and fonts replaced.
+    /// Distinct style names replaced.
     pub(super) replaced: usize,
 }
 
 impl Names {
-    pub(super) fn new(families: HashMap<String, String>) -> Self {
-        Self {
-            families,
-            ..Self::default()
-        }
-    }
-
-    /// Replaces the font families: in an .odt each part declares its own.
-    pub(super) fn set_families(&mut self, families: HashMap<String, String>) {
-        self.families = families;
-    }
-
     /// The generated id for a style id.
     pub(super) fn style_id(&mut self, id: &str) -> String {
         let next = self.styles.len() + 1;
@@ -498,25 +253,6 @@ impl Names {
             .or_insert_with(|| format!("nemo{next}"))
             .clone()
     }
-
-    /// A known font, or the generic font of its family.
-    pub(super) fn font(&mut self, name: &str) -> String {
-        if name.is_empty() || theme_font_reference(name) {
-            return name.to_owned();
-        }
-        let key = (name.to_owned(), self.families.get(name).cloned());
-        if let Some(font) = self.fonts.get(&key) {
-            return font.clone();
-        }
-        let font = if known_font(name) {
-            name.to_owned()
-        } else {
-            self.replaced += 1;
-            generic_font(key.1.as_deref()).to_owned()
-        };
-        self.fonts.insert(key, font.clone());
-        font
-    }
 }
 
 fn built_in_style(name: &str) -> bool {
@@ -526,29 +262,6 @@ fn built_in_style(name: &str) -> bool {
         || BUILT_IN_STYLE_FAMILIES
             .as_ref()
             .is_some_and(|re| re.is_match(lower))
-}
-
-pub(super) fn known_font(name: &str) -> bool {
-    KNOWN_FONTS
-        .iter()
-        .any(|font| font.eq_ignore_ascii_case(name))
-}
-
-/// `+mj-lt`, `+mn-ea`…: the major or minor font of the theme.
-fn theme_font_reference(name: &str) -> bool {
-    matches!(
-        name,
-        "+mj-lt" | "+mj-ea" | "+mj-cs" | "+mn-lt" | "+mn-ea" | "+mn-cs"
-    )
-}
-
-fn generic_font(family: Option<&str>) -> &'static str {
-    match family {
-        Some("roman") => "Times New Roman",
-        Some("swiss") => "Arial",
-        Some("modern") => "Courier New",
-        _ => "Calibri",
-    }
 }
 
 /// An Office theme name, or `neutral`. The flag tells whether it changed.
@@ -760,45 +473,6 @@ fn heading_range(value: &str) -> bool {
         Some((from, to)) => level(from) && level(to),
         None => level(value),
     }
-}
-
-/// Font name → `w:family`, from the font table. A table that cannot be read
-/// gives what was read so far: unknown fonts then get the default generic
-/// font.
-pub(super) fn font_families(xml: &[u8]) -> HashMap<String, String> {
-    let mut reader = Reader::from_reader(xml);
-    let mut buf = Vec::new();
-    let mut families = HashMap::new();
-    let mut current: Option<String> = None;
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e) | Event::Empty(e)) => match e.local_name().as_ref() {
-                "font" => current = local_attr(&e, "name"),
-                "family" => {
-                    if let (Some(font), Some(family)) = (&current, local_attr(&e, "val")) {
-                        families.insert(font.clone(), family);
-                    }
-                }
-                _ => {}
-            },
-            Ok(Event::Eof) | Err(_) => return families,
-            _ => {}
-        }
-        buf.clear();
-    }
-}
-
-/// An attribute's value by its local name, whatever its prefix.
-fn local_attr(e: &BytesStart<'_>, name: &str) -> Option<String> {
-    e.attributes().filter_map(Result::ok).find_map(|a| {
-        (AsRef::<str>::as_ref(&a.key.local_name()) == name)
-            .then(|| {
-                a.normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                    .ok()
-                    .map(|v| v.into_owned())
-            })
-            .flatten()
-    })
 }
 
 /// LibreOffice's built-in style names, decoded (`_20_` is a space) and
@@ -1223,20 +897,14 @@ mod tests {
 
     #[test]
     fn names_are_replaced_consistently() {
-        let families = HashMap::from([("Letra Inventada".to_owned(), "modern".to_owned())]);
-        let mut names = Names::new(families);
+        let mut names = Names::default();
         assert_eq!(names.style_id("Cliente"), "NemoStyle1");
         assert_eq!(names.style_id("Heading1"), "NemoStyle2");
         assert_eq!(names.style_id("Cliente"), "NemoStyle1");
         assert_eq!(names.style_name("heading 1"), "heading 1");
         assert_eq!(names.style_name("Cliente"), "Style 1");
         assert_eq!(names.style_name("Cliente"), "Style 1");
-        assert_eq!(names.font("calibri"), "calibri");
-        assert_eq!(names.font("Letra Inventada"), "Courier New");
-        assert_eq!(names.font("Otra Letra"), "Calibri");
-        assert_eq!(names.font("+mj-lt"), "+mj-lt");
-        assert_eq!(names.font("+Laura"), "Calibri");
-        assert_eq!(names.replaced, 4);
+        assert_eq!(names.replaced, 1);
     }
 
     #[test]

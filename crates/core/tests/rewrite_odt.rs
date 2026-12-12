@@ -42,13 +42,13 @@ const UNTOUCHED: &str = r#"<text:p text:style-name="Standard">Texto sin datos.</
 const SPLIT_NAME: &str = r#"<text:p>Firma la <text:span text:style-name="T1">Sra. Laura Fer</text:span><text:span text:style-name="T2">zo&#173;gui</text:span> hoy.</text:p>"#;
 
 fn font_faces() -> &'static str {
-    r#"<office:font-face-decls><style:font-face style:name="Liberation Serif" svg:font-family="&apos;Liberation Serif&apos;" style:font-family-generic="roman" style:font-pitch="variable"/><style:font-face style:name="Ferzogui Sans" svg:font-family="&apos;Ferzogui Sans&apos;" style:font-family-generic="swiss"><svg:font-face-src><svg:font-face-uri xlink:href="Fonts/Ferzogui.ttf"/></svg:font-face-src></style:font-face></office:font-face-decls>"#
+    r#"<office:font-face-decls><style:font-face style:name="Liberation Serif" svg:font-family="&apos;Liberation Serif&apos;" style:font-family-generic="roman" style:font-pitch="variable"/><style:font-face style:name="Ondaria Sans" svg:font-family="&apos;Ondaria Sans&apos;" style:font-family-generic="swiss"><svg:font-face-src><svg:font-face-uri xlink:href="Fonts/Ferzogui.ttf"/></svg:font-face-src></style:font-face></office:font-face-decls>"#
 }
 
 fn content() -> String {
     let styles = [
         r#"<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Title"/>"#,
-        r##"<style:style style:name="Laura" style:family="paragraph" style:parent-style-name="Standard" style:display-name="Estilo Laura"><style:text-properties style:font-name="Ferzogui Sans" fo:color="#112233" fo:language="es" fo:country="ES" style:text-line-through-text="Quirtelo" officeooo:rsid="0012ab34"/></style:style>"##,
+        r##"<style:style style:name="Laura" style:family="paragraph" style:parent-style-name="Standard" style:display-name="Estilo Laura"><style:text-properties style:font-name="Ondaria Sans" fo:color="#112233" fo:language="es" fo:country="ES" style:text-line-through-text="Quirtelo" officeooo:rsid="0012ab34"/></style:style>"##,
         r#"<style:style style:name="Quirtelo" style:family="text"><style:text-properties fo:font-weight="bold" fo:country="Ferzogui" style:language-asian="Quirtelo"/></style:style>"#,
         r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>"#,
         r#"<style:style style:name="T2" style:family="text"><style:text-properties fo:font-style="italic"/></style:style>"#,
@@ -564,19 +564,21 @@ fn style_font_and_list_names_are_neutral_and_headings_stay() {
     let content = &parts["content.xml"];
     let styles = &parts["styles.xml"];
     for xml in [content, styles] {
-        // An unknown font becomes the generic font of its family; known
-        // fonts and built-in style names stay.
+        // Font names are kept as written, and so are built-in style names.
         assert!(
             xml.contains(r#"<style:font-face style:name="Liberation Serif" svg:font-family="&apos;Liberation Serif&apos;" style:font-family-generic="roman" style:font-pitch="variable"/>"#),
             "{xml}"
         );
         assert!(
-            xml.contains(r#"<style:font-face style:name="Arial" svg:font-family="Arial" style:font-family-generic="swiss">"#),
+            xml.contains(r#"<style:font-face style:name="Ondaria Sans" svg:font-family="&apos;Ondaria Sans&apos;" style:font-family-generic="swiss">"#),
             "{xml}"
         );
         assert_gone(xml, &["Fonts/", "display-name", "Estilo"]);
     }
-    assert!(content.contains(r#"style:font-name="Arial""#), "{content}");
+    assert!(
+        content.contains(r#"style:font-name="Ondaria Sans""#),
+        "{content}"
+    );
     // The title's automatic style keeps its built-in parent.
     assert!(content.contains(r#"style:parent-style-name="Title"/>"#));
     assert!(content.contains(r#"style:parent-style-name="Standard""#));
@@ -798,7 +800,7 @@ fn note_citations_keep_only_automatic_numbers() {
 }
 
 #[test]
-fn unknown_fonts_become_the_generic_font_declared_in_their_own_part() {
+fn font_names_are_kept_as_written() {
     let face = |name: &str, generic: &str| {
         format!(
             r#"<style:font-face style:name="{name}" svg:font-family="&apos;{name}&apos;" style:font-family-generic="{generic}"/>"#
@@ -811,16 +813,16 @@ fn unknown_fonts_become_the_generic_font_declared_in_their_own_part() {
         )
     };
     let content_faces = decls(&[
-        face("Quirtelo Sans", "swiss"),
-        face("Quirtelo Mono", "modern"),
-        face("Quirtelo Script", "script"),
-        face("Quirtelo Deco", "decorative"),
-        face("Quirtelo System", "system"),
+        face("Ondaria Sans", "swiss"),
+        face("Ondaria Mono", "modern"),
+        face("Ondaria Script", "script"),
+        face("Ondaria Deco", "decorative"),
+        face("Ondaria System", "system"),
     ]);
     let auto = format!(
-        r#"{content_faces}<style:style style:name="P1" style:family="paragraph"><style:text-properties style:font-name="Quirtelo Sans"/></style:style>"#
+        r#"{content_faces}<style:style style:name="P1" style:family="paragraph"><style:text-properties style:font-name="Ondaria Sans"/></style:style>"#
     );
-    let styles = decls(&[face("Quirtelo Sans", "roman")]);
+    let styles = decls(&[face("Ondaria Sans", "roman")]);
     let s = Sandbox::new();
     // The font declarations come before the automatic styles.
     let content = format!(
@@ -841,22 +843,23 @@ fn unknown_fonts_become_the_generic_font_declared_in_their_own_part() {
     assert!(report.files[0].status.is_processed());
     let parts = parts(&fs::read(s.path("out.odt")).expect("output"));
     let content = &parts["content.xml"];
-    // Two fonts that become the same generic font are declared once.
-    for expected in [
-        r#"style:name="Arial" svg:font-family="Arial" style:font-family-generic="swiss""#,
-        r#"style:name="Courier New" svg:font-family="&apos;Courier New&apos;" style:font-family-generic="modern""#,
-        r#"style:name="Calibri" svg:font-family="Calibri" style:font-family-generic="script""#,
+    for (name, generic) in [
+        ("Ondaria Sans", "swiss"),
+        ("Ondaria Mono", "modern"),
+        ("Ondaria Script", "script"),
+        ("Ondaria Deco", "decorative"),
+        ("Ondaria System", "system"),
     ] {
-        assert!(content.contains(expected), "{expected}: {content}");
+        let expected = face(name, generic);
+        assert!(content.contains(&expected), "{expected}: {content}");
     }
-    assert_eq!(content.matches("<style:font-face ").count(), 3, "{content}");
-    assert!(content.contains(r#"style:font-name="Arial""#), "{content}");
+    assert_eq!(content.matches("<style:font-face ").count(), 5, "{content}");
     assert!(
-        parts["styles.xml"].contains(r#"style:name="Times New Roman""#),
-        "{}",
-        parts["styles.xml"]
+        content.contains(r#"style:font-name="Ondaria Sans""#),
+        "{content}"
     );
-    assert_gone(&all_entries(&parts), &["Quirtelo"]);
+    let styles = &parts["styles.xml"];
+    assert!(styles.contains(&face("Ondaria Sans", "roman")), "{styles}");
 }
 
 #[test]
