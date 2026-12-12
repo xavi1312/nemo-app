@@ -1014,3 +1014,31 @@ fn text_under_a_prefix_outside_the_allow_list_is_not_kept() {
         assert!(!data.contains("12345678Z"), "{name}: {data}");
     }
 }
+
+#[test]
+fn markup_compatibility_lists_keep_only_kept_prefixes() {
+    let s = Sandbox::new();
+    let body = r#"<mc:AlternateContent><mc:Choice Requires="lauraInventada12345678Z wps"><w:p mc:MustUnderstand="quirtelo w14" mc:ProcessContent="w14:Ferzogui"><w:r><w:t>Hola.</w:t></w:r></w:p></mc:Choice><mc:Fallback><w:p><w:r><w:t>Hola.</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent>"#;
+    let input = s.write("a.docx", &small_docx(body, "", "word/document.xml"));
+    let (report, _) = process(&s, &input, "out.docx", OutputMode::KeepFormat);
+    assert!(
+        report.files[0].status.is_processed(),
+        "{:?}",
+        report.files[0].status
+    );
+    let parts = entries(&fs::read(s.path("out.docx")).expect("output"));
+    let document = text(&parts["word/document.xml"]);
+    for gone in [
+        "12345678Z",
+        "lauraInventada",
+        "quirtelo",
+        "Ferzogui",
+        "ProcessContent",
+    ] {
+        assert!(!document.contains(gone), "{gone}: {document}");
+    }
+    assert!(
+        document.contains(r#"<mc:Choice Requires="wps"><w:p mc:MustUnderstand="w14">"#),
+        "{document}"
+    );
+}

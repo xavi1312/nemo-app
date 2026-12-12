@@ -1190,7 +1190,22 @@ impl Scrub<'_, '_> {
                 } else {
                     Ns::Known
                 };
-                if attr_ns == Ns::Mc && local == "Ignorable" {
+                // Markup compatibility lists name prefixes, which an author
+                // chooses: only kept, declared ones stay. Lists of qualified
+                // names also carry local names, so they go.
+                let prefix_list = match (attr_ns, local) {
+                    (Ns::Mc, "Ignorable" | "MustUnderstand") => true,
+                    (Ns::Known, "Requires") => ns == Ns::Mc,
+                    _ => false,
+                };
+                let qname_list = attr_ns == Ns::Mc
+                    && matches!(
+                        local,
+                        "ProcessContent" | "PreserveElements" | "PreserveAttributes"
+                    );
+                if qname_list {
+                    false
+                } else if prefix_list {
                     let declared = ignorable_prefixes(reader, &value);
                     if declared != value {
                         changed = true;
@@ -1640,11 +1655,14 @@ const VENDOR_NAMESPACES: &[&str] = &[
     "http://www.w3.org/2001/XMLSchema",
 ];
 
-/// The prefixes of an `mc:Ignorable` list whose declaration is kept.
+/// The prefixes of a markup compatibility list (`mc:Ignorable`, `Requires`,
+/// `mc:MustUnderstand`) that are kept and declared.
 fn ignorable_prefixes<R>(reader: &NsReader<R>, list: &str) -> String {
     list.split_whitespace()
-        .filter(|prefix| values::prefix_kept(&format!("xmlns:{prefix}"), PREFIXES))
         .filter(|prefix| {
+            if !values::prefix_kept(&format!("xmlns:{prefix}"), PREFIXES) {
+                return false;
+            }
             let probe = format!("{prefix}:x");
             match reader.resolver().resolve_attribute(QName(&probe)).0 {
                 ResolveResult::Bound(Namespace(uri)) => vendor_namespace(uri),
