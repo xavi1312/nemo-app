@@ -280,6 +280,7 @@ fn a_file_read_with_ocr_has_status_ocr_and_counts_as_processed() {
             needs_ocr: false,
             skipped_parts: 0,
             ocr_pages: if scanned { 2 } else { 0 },
+            textless_pages: 0,
         })
     };
     let plan = plan(&[s.path("docs")], &s.path("anon"), &s.0, false).expect("plans");

@@ -34,10 +34,14 @@ use ui::{
     RevertInput, RevertRow, ReviewFile,
 };
 
-/// Runs the hidden `extract-worker <path> [--ocr-model <dir>]` command the
-/// PDF extractor starts this executable with, if that is what was asked.
+/// Runs the hidden `extract-worker <path> [--ocr-model <dir>]` or
+/// `redact-worker <original> <staging>` command the PDF extractor and the PDF
+/// redactor start this executable with, if that is what was asked.
 fn worker(args: &[std::ffi::OsString]) -> Option<ExitCode> {
     match args {
+        [_, command, original, staging] if command == "redact-worker" => Some(
+            nemo_host::redact_worker_main(Path::new(original), Path::new(staging)),
+        ),
         [_, command, path] if command == "extract-worker" => {
             Some(nemo_host::worker_main(Path::new(path), None))
         }
@@ -52,7 +56,7 @@ fn worker(args: &[std::ffi::OsString]) -> Option<ExitCode> {
 }
 
 fn main() -> ExitCode {
-    // PDFs are extracted by this same executable in a child process.
+    // PDFs are extracted and redacted by this same executable in a child process.
     let args: Vec<_> = std::env::args_os().collect();
     if let Some(code) = worker(&args) {
         return code;
@@ -83,11 +87,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_extract_worker_command_runs_the_worker() {
+    fn only_the_worker_commands_run_a_worker() {
         let args = |list: &[&str]| -> Vec<std::ffi::OsString> {
             list.iter().map(std::ffi::OsString::from).collect()
         };
         assert!(worker(&args(&["nemo-gui"])).is_none());
+        assert!(worker(&args(&["nemo-gui", "redact-worker", "a.pdf"])).is_none());
+        assert!(
+            worker(&args(&[
+                "nemo-gui",
+                "redact-worker",
+                "a.pdf",
+                "b.tmp",
+                "extra"
+            ]))
+            .is_none()
+        );
         assert!(worker(&args(&["nemo-gui", "other", "a.pdf"])).is_none());
         assert!(
             worker(&args(&[

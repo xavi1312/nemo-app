@@ -35,7 +35,7 @@ pub(super) fn extract(
     cancel: &CancellationToken,
     progress: &dyn ProgressSink,
     scanned: Option<&mut ScannedPage<'_>>,
-) -> Result<Raw, ExtractError> {
+) -> Result<(Raw, usize), ExtractError> {
     let mut doc = isolated(|| Document::load_mem(bytes))?.map_err(|_| corrupt())?;
     if isolated(|| doc.is_encrypted())? && isolated(|| doc.decrypt(""))?.is_err() {
         return Err(ExtractError::Encrypted);
@@ -64,17 +64,22 @@ pub(super) fn extract(
 /// progress before every page. A page whose text is empty goes to `scanned`
 /// when there is one. Pages that fail are skipped and counted; the document
 /// only fails when it has pages and none of them could be read.
+///
+/// Also returns how many pages have no text and were not read with OCR
+/// (there was no OCR): their empty text stays in the result, but a copy of
+/// the document would carry them unanalyzed.
 fn collect_pages(
     pages: &[u32],
     cancel: &CancellationToken,
     progress: &dyn ProgressSink,
     mut page_text: impl FnMut(u32) -> Option<String>,
     mut scanned: Option<&mut ScannedPage<'_>>,
-) -> Result<Raw, ExtractError> {
+) -> Result<(Raw, usize), ExtractError> {
     let total = pages.len();
     let mut texts = Vec::with_capacity(total);
     let mut skipped = 0;
     let mut ocr_pages = 0;
+    let mut textless = 0;
     for (index, &page) in pages.iter().enumerate() {
         if cancel.is_cancelled() {
             return Err(ExtractError::Cancelled);
@@ -87,6 +92,9 @@ fn collect_pages(
             skipped += 1;
             continue;
         };
+        if text.trim().is_empty() && scanned.is_none() {
+            textless += 1;
+        }
         if text.trim().is_empty()
             && let Some(read) = scanned.as_deref_mut()
         {
@@ -112,12 +120,13 @@ fn collect_pages(
         return Err(corrupt());
     }
     let needs_ocr = scanned.is_none() && total > 0 && texts.iter().all(|t| t.trim().is_empty());
-    Ok(Raw {
+    let raw = Raw {
         text: texts.join("\n\n"),
         needs_ocr,
         skipped_parts: skipped,
         ocr_pages,
-    })
+    };
+    Ok((raw, textless))
 }
 
 /// Runs `f`, turning a panic into a corrupt-file error.
@@ -136,7 +145,7 @@ mod tests {
 
     #[test]
     fn a_failing_page_is_skipped_and_counted() {
-        let raw = collect_pages(
+        let (raw, _) = collect_pages(
             &[1, 2, 3],
             &CancellationToken::new(),
             &NoProgress,
@@ -166,7 +175,7 @@ mod tests {
 
     #[test]
     fn a_document_without_pages_is_empty_not_corrupt() {
-        let raw = collect_pages(&[], &CancellationToken::new(), &NoProgress, |_| None, None)
+        let (raw, _) = collect_pages(&[], &CancellationToken::new(), &NoProgress, |_| None, None)
             .expect("empty");
         assert_eq!(raw.text, "");
         assert!(!raw.needs_ocr);
@@ -197,7 +206,7 @@ mod tests {
             asked.push(index);
             Ok(Some(format!("scanned {}", index + 1)))
         };
-        let raw = collect_pages(
+        let (raw, _) = collect_pages(
             &[1, 2, 3],
             &CancellationToken::new(),
             &NoProgress,
@@ -213,8 +222,46 @@ mod tests {
     }
 
     #[test]
+    fn pages_without_text_that_were_not_read_are_counted() {
+        let (raw, textless) = collect_pages(
+            &[1, 2, 3],
+            &CancellationToken::new(),
+            &NoProgress,
+            mixed_page_text,
+            None,
+        )
+        .expect("extracts");
+        assert_eq!(textless, 1);
+        assert_eq!(raw.ocr_pages, 0);
+        let (_, none) = collect_pages(
+            &[1, 3],
+            &CancellationToken::new(),
+            &NoProgress,
+            mixed_page_text,
+            None,
+        )
+        .expect("extracts");
+        assert_eq!(none, 0);
+    }
+
+    #[test]
+    fn pages_read_with_ocr_are_not_counted_as_without_text() {
+        let mut scan = |_: usize| -> Result<Option<String>, ExtractError> { Ok(Some("s".into())) };
+        let (raw, textless) = collect_pages(
+            &[1, 2, 3],
+            &CancellationToken::new(),
+            &NoProgress,
+            mixed_page_text,
+            Some(&mut scan),
+        )
+        .expect("extracts");
+        assert_eq!(raw.ocr_pages, 1);
+        assert_eq!(textless, 0);
+    }
+
+    #[test]
     fn without_ocr_a_mixed_pdf_keeps_its_empty_pages_and_is_not_needs_ocr() {
-        let raw = collect_pages(
+        let (raw, _) = collect_pages(
             &[1, 2, 3],
             &CancellationToken::new(),
             &NoProgress,
@@ -230,13 +277,14 @@ mod tests {
     #[test]
     fn a_pdf_with_only_empty_pages_needs_ocr_without_it_and_not_with_it() {
         let empty = |_| Some(String::new());
-        let without = collect_pages(&[1, 2], &CancellationToken::new(), &NoProgress, empty, None)
-            .expect("extracts");
+        let (without, _) =
+            collect_pages(&[1, 2], &CancellationToken::new(), &NoProgress, empty, None)
+                .expect("extracts");
         assert!(without.needs_ocr);
         assert_eq!(without.ocr_pages, 0);
 
         let mut scan = |_: usize| -> Result<Option<String>, ExtractError> { Ok(Some("x".into())) };
-        let with = collect_pages(
+        let (with, _) = collect_pages(
             &[1, 2],
             &CancellationToken::new(),
             &NoProgress,
@@ -253,7 +301,7 @@ mod tests {
         let mut scan = |index: usize| -> Result<Option<String>, ExtractError> {
             Ok((index != 1).then(|| "ok".to_owned()))
         };
-        let raw = collect_pages(
+        let (raw, _) = collect_pages(
             &[1, 2, 3],
             &CancellationToken::new(),
             &NoProgress,

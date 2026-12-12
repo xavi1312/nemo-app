@@ -2,7 +2,10 @@
 //!
 //! - One file into a directory gives `<output>/<name>.md`; into a path ending
 //!   in `.md`, exactly that file. With [`OutputMode::KeepFormat`], a file whose
-//!   format can be rewritten keeps its extension instead (`<name>.docx`).
+//!   format can be rewritten keeps its extension instead (`<name>.docx`). A
+//!   PDF that turns out not to be safe to redact is written as Markdown under
+//!   its planned name with `.md`, which the plan reserves up front
+//!   ([`PlannedFile::fallback`]).
 //! - A directory is walked recursively and mirrored; with several directories
 //!   each one gets a subfolder named after it.
 //! - Outputs whose paths only differ in case get a numeric suffix
@@ -67,6 +70,23 @@ pub struct PlannedFile {
     pub renamed_from: Option<PathBuf>,
     /// The input is rewritten in its own format instead of written as Markdown.
     pub keep_format: bool,
+    /// Where the output goes when a PDF that should keep its format cannot be
+    /// redacted safely and is written as Markdown instead (see
+    /// [`crate::MarkdownReason`]): the planned name with the extension `.md`,
+    /// settled against every other output. `None` for every other file.
+    pub fallback: Option<PlannedOutput>,
+}
+
+/// An output path: absolute, relative to the output directory, and the path
+/// it would have had without a name collision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedOutput {
+    /// Absolute output path.
+    pub output: PathBuf,
+    /// Output path relative to the output directory, for the report.
+    pub relative_output: PathBuf,
+    /// The output path this file would have had without a collision.
+    pub renamed_from: Option<PathBuf>,
 }
 
 /// Every file of a run, in processing order, and where the report goes.
@@ -98,6 +118,13 @@ pub enum PlanError {
     Nested { output: PathBuf, input: PathBuf },
     #[error("output already exists: {}", path.display())]
     OutputNotEmpty { path: PathBuf },
+    /// A single PDF output whose Markdown name already exists: that is where
+    /// the PDF goes if it cannot keep its format.
+    #[error(
+        "{} already exists, and it is where this PDF would be written as Markdown if it cannot keep its format",
+        path.display()
+    )]
+    MarkdownNameTaken { path: PathBuf },
     #[error("the report would replace the input {}", input.display())]
     ReportWouldReplaceInput { input: PathBuf },
     #[error("cannot read {}: {kind}", path.display())]
@@ -193,7 +220,7 @@ pub fn plan_with_mode(
     if !single {
         taken.insert(REPORT_FILE.to_owned());
     }
-    let files = sources
+    let mut files: Vec<PlannedFile> = sources
         .into_iter()
         .map(|(input, relative)| {
             let extension = output_extension(&input, mode);
@@ -217,14 +244,63 @@ pub fn plan_with_mode(
                 output: output_path,
                 relative_output,
                 renamed_from,
+                fallback: None,
             }
         })
         .collect();
+    // After every output has its name, so the reserve names never move one.
+    for file in &mut files {
+        if file.keep_format && Format::from_path(&file.input) == Some(Format::Pdf) {
+            file.fallback = Some(markdown_fallback(file, &output, single, &mut taken));
+        }
+    }
+    if single
+        && !force
+        && let Some(fallback) = files.first().and_then(|f| f.fallback.as_ref())
+        && fallback.output.exists()
+    {
+        return Err(PlanError::MarkdownNameTaken {
+            path: fallback.output.clone(),
+        });
+    }
     Ok(Plan {
         files,
         report_path,
         output_dir: (!single).then_some(output),
     })
+}
+
+/// The name of a keep-format PDF written as Markdown: its planned name with
+/// the extension `.md`, kept apart from every other output.
+fn markdown_fallback(
+    file: &PlannedFile,
+    output: &Path,
+    single: bool,
+    taken: &mut HashSet<String>,
+) -> PlannedOutput {
+    if single {
+        let path = output.with_extension("md");
+        return PlannedOutput {
+            relative_output: PathBuf::from(path.file_name().unwrap_or_default()),
+            output: path,
+            renamed_from: None,
+        };
+    }
+    let wanted = file.relative_output.with_extension("md");
+    let unique = unique_path(&wanted, taken);
+    // A name that already lost a collision as PDF keeps saying so.
+    let renamed_from = if unique == wanted {
+        file.renamed_from
+            .as_ref()
+            .map(|path| path.with_extension("md"))
+    } else {
+        Some(wanted)
+    };
+    PlannedOutput {
+        output: output.join(&unique),
+        relative_output: unique,
+        renamed_from,
+    }
 }
 
 fn canonical_input(base: &Path, input: &Path) -> Result<PathBuf, PlanError> {
