@@ -56,7 +56,14 @@ fn worker(args: &[std::ffi::OsString]) -> Option<ExitCode> {
     }
 }
 
+/// A panic message may quote document content (for example from a parser),
+/// so it is never printed, as in the CLI: `guarded` reports the failure.
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|_| {}));
+}
+
 fn main() -> ExitCode {
+    install_panic_hook();
     // PDFs are extracted and redacted by this same executable in a child process.
     let args: Vec<_> = std::env::args_os().collect();
     if let Some(code) = worker(&args) {
@@ -86,6 +93,27 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Re-runs itself as a child that panics with a message, to look at what
+    /// reaches stderr.
+    #[test]
+    fn a_panic_message_never_reaches_stderr() {
+        const MARKER: &str = "NEMO_PANIC_CHILD";
+        if std::env::var_os(MARKER).is_some() {
+            install_panic_hook();
+            let _ = std::panic::catch_unwind(|| panic!("invented-secret-text"));
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::a_panic_message_never_reaches_stderr"])
+            .args(["--nocapture", "--test-threads=1"])
+            .env(MARKER, "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stderr.contains("invented-secret-text"), "{stderr}");
+    }
 
     #[test]
     fn only_the_worker_commands_run_a_worker() {
