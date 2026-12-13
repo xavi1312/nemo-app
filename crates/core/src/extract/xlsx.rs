@@ -29,7 +29,7 @@ pub(super) fn extract(bytes: &[u8]) -> Result<Raw, ExtractError> {
             .rows()
             .map(|row| row.iter().map(cell_text).collect())
             .collect();
-        let markdown = table::render(&rows);
+        let markdown = table::render(&rows)?;
         if !markdown.is_empty() {
             sections.push(format!("## {name}\n\n{markdown}"));
         }

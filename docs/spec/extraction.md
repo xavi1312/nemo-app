@@ -10,6 +10,7 @@
 - **csv/tsv**: detectar automáticamente el separador (`,` `;` `\t`) y la codificación (UTF-8 con o sin BOM, o Windows-1252), y convertirlo en una tabla Markdown.
 - **Normalización**: saltos de línea a LF, eliminar los caracteres de anchura cero y reducir las líneas en blanco consecutivas.
 - **Límites contra zip bombs**: máximo 2000 entradas, 60 MB por entrada y 150 MB descomprimidos en total.
+- **Límite de celdas**: una tabla Markdown (csv/tsv, xlsx, tablas de docx y odt) puede tener como máximo 50 millones de celdas, contando filas × la fila más ancha, porque las filas cortas se rellenan hasta esa anchura y la salida crece con ese producto, no con el tamaño del fichero. Si lo supera, el fichero falla con el error de tamaño excedido y se sigue con el siguiente. En xlsx el rango usado de cada hoja se mide antes de que `calamine` construya su rejilla densa (recorriendo las celdas, no la etiqueta `<dimension>`, que un fichero manipulado puede falsear), así que una hoja con celdas solo en `A1` y `XFD1048576` se rechaza sin reservar memoria.
 - Si un fichero falla (formato no soportado, corrupto o bloqueado), **no se detiene la ejecución**: se registra en el informe y se sigue con el siguiente.
 
 ## Decisiones de implementación
