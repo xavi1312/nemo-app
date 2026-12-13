@@ -15,7 +15,8 @@ pub(super) static SPECS: &[RuleSpec] = &[
         id: "dni",
         category: Identity,
         confidence: High,
-        pattern: r"\b\d{8}[ -]?[A-Za-z]\b",
+        // Plain or with thousands dots: 12345678Z, 12.345.678-Z.
+        pattern: r"\b(?:\d{8}|\d{2}\.\d{3}\.\d{3})[ -]?[A-Za-z]\b",
         validate: Some(validate::is_valid_dni),
         trim_on_failure: false,
         uncertain_shape: Some(has_uppercase_control_letter),
@@ -33,7 +34,8 @@ pub(super) static SPECS: &[RuleSpec] = &[
         id: "cif",
         category: Identity,
         confidence: High,
-        pattern: r"\b[ABCDEFGHJNPQRSUVWabcdefghjnpqrsuvw]-?\d{7}-?[0-9A-Ja-j]\b",
+        // Digits plain or with thousands dots: B12345674, B-12.345.674.
+        pattern: r"\b[ABCDEFGHJNPQRSUVWabcdefghjnpqrsuvw]-?(?:\d{7}-?|\d{2}\.\d{3}\.\d{2})[0-9A-Ja-j]\b",
         validate: Some(validate::is_valid_cif),
         trim_on_failure: false,
         uncertain_shape: Some(has_cif_letter_control),
@@ -120,7 +122,11 @@ pub(super) static SPECS: &[RuleSpec] = &[
         id: "iban",
         category: Financial,
         confidence: High,
-        pattern: r"\b[A-Za-z]{2}\d{2}(?:[ ]?[A-Za-z0-9]{4}){2,7}(?:[ ]?[A-Za-z0-9]{1,4})?\b",
+        // Groups of four, or the Spanish account layout (4-4-2-10), with
+        // spaces or dashes. The account layout goes first: the regex takes
+        // the first alternative that matches, and groups of four would stop
+        // at its 2-digit group.
+        pattern: r"\b[A-Za-z]{2}\d{2}(?:[ -]?\d{4}[ -]?\d{4}[ -]?\d{2}[ -]?\d{10}|(?:[ -]?[A-Za-z0-9]{4}){2,7}(?:[ -]?[A-Za-z0-9]{1,4})?)\b",
         validate: Some(validate::is_valid_iban),
         trim_on_failure: true,
         uncertain_shape: Some(has_iban_shape),
@@ -265,8 +271,10 @@ pub(super) static SPECS: &[RuleSpec] = &[
         id: "credential_assignment",
         category: Secret,
         confidence: Medium,
-        // The key may be quoted, as in JSON: "password": "value".
-        pattern: r#"(?i:\b(?:password|passwd|pwd|contraseña|contrasenya|token|secret|api[_-]?key|access[_-]?key)["']?\s*[=:]\s*)["']?(?P<v>[^\s;,&"']+)"#,
+        // The key may be quoted, as in JSON: "password": "value", and may
+        // have a prefix or suffix: DB_PASSWORD, client_secret, SECRET_KEY.
+        // After an auth scheme (`Bearer abc`), the value is what follows it.
+        pattern: r#"(?i:\b(?:[a-z0-9]+[_-])*(?:password|passwd|pwd|contraseña|contrasenya|token|secret|api[_-]?key|access[_-]?key)(?:[_-][a-z0-9]+)*["']?\s*[=:]\s*)["']?(?i:(?:bearer|basic)[ \t]+)?(?P<v>[^\s;,&"']+)"#,
         validate: None,
         trim_on_failure: false,
         uncertain_shape: None,
@@ -315,7 +323,7 @@ fn has_cif_letter_control(value: &str) -> bool {
 /// alphanumeric body and a plausible length: the registry length for known
 /// countries, 15 to 34 characters otherwise.
 fn has_iban_shape(value: &str) -> bool {
-    let compact: String = value.chars().filter(|c| *c != ' ').collect();
+    let compact: String = value.chars().filter(|c| !matches!(c, ' ' | '-')).collect();
     let bytes = compact.as_bytes();
     let length_ok = match compact.get(..2).and_then(validate::iban_length) {
         Some(len) => compact.len() == len,

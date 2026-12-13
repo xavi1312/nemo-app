@@ -82,6 +82,10 @@ fn hits_are_sorted_by_position() {
 fn dni() {
     assert_detects("con DNI 12345678Z y domicilio", "dni", "12345678Z");
     assert_detects("DNI: 87654321-X", "dni", "87654321-X");
+    // Thousands dots are a common way to write it.
+    assert_detects("con D.N.I. n.º 12.345.678-Z y", "dni", "12.345.678-Z");
+    assert_detects("DNI 12.345.678Z", "dni", "12.345.678Z");
+    assert_uncertain("DNI 12.345.678-A", "dni", "12.345.678-A");
     // Wrong control letter with an unmistakable shape: uncertain, not dropped.
     assert_uncertain("con DNI 12345678A", "dni", "12345678A");
     // A lowercase letter after a space is too ambiguous to flag.
@@ -101,6 +105,9 @@ fn nie() {
 fn cif() {
     assert_detects("CIF B12345674", "cif", "B12345674");
     assert_detects("NIF Q1234567D", "cif", "Q1234567D");
+    // Thousands dots, with or without the hyphen after the letter.
+    assert_detects("CIF B-12.345.674 de", "cif", "B-12.345.674");
+    assert_detects("CIF B12.345.674", "cif", "B12.345.674");
     // A letter control is the unmistakable part of a CIF: B never uses one.
     assert_uncertain("CIF B1234567D", "cif", "B1234567D");
     // Letter plus 8 digits is also the shape of invoices and references.
@@ -209,6 +216,23 @@ fn iban() {
         "ES8200000000000000000000",
     );
     assert_detects("GB82WEST12345698765432", "iban", "GB82WEST12345698765432");
+    // Grouped like the old account number (4-4-2-10).
+    assert_detects(
+        "IBAN ES82 0000 0000 00 0000000000 a nombre de",
+        "iban",
+        "ES82 0000 0000 00 0000000000",
+    );
+    // Dashes instead of spaces.
+    assert_detects(
+        "IBAN ES82-0000-0000-0000-0000-0000.",
+        "iban",
+        "ES82-0000-0000-0000-0000-0000",
+    );
+    assert_uncertain(
+        "IBAN ES83-0000-0000-0000-0000-0000",
+        "iban",
+        "ES83-0000-0000-0000-0000-0000",
+    );
     // A trailing word swallowed by the pattern does not hide a valid IBAN.
     assert_detects(
         "ES82 0000 0000 0000 0000 0000 BANK",
@@ -237,6 +261,8 @@ fn iban() {
     // Wrong lengths are not IBAN-shaped: too short, or a Spanish code that is not 24 long.
     assert_not_detected("ref AB12 CDEF GHIJ", "iban");
     assert_not_detected("pedido ES12 3456 7890 1234", "iban");
+    // Uppercase prose after a country-code-like word is not an IBAN.
+    assert_not_detected("XX12 CALLE MAYOR 12 BARCELONA", "iban");
 }
 
 #[test]
@@ -394,6 +420,40 @@ fn credential_assignment() {
     );
     assert_detects("token: \"abc123\"", "credential_assignment", "abc123");
     assert_not_detected("the password policy", "credential_assignment");
+}
+
+#[test]
+fn credential_keys_with_a_prefix_or_suffix_are_detected() {
+    assert_detects("DB_PASSWORD=s3cr3t", "credential_assignment", "s3cr3t");
+    assert_detects(
+        "AWS_SECRET_ACCESS_KEY=abc123def",
+        "credential_assignment",
+        "abc123def",
+    );
+    assert_detects(
+        r#"{"client_secret": "Inventada123"}"#,
+        "credential_assignment",
+        "Inventada123",
+    );
+    assert_detects("access_token=abc123", "credential_assignment", "abc123");
+    assert_detects(
+        "SECRET_KEY = abc123def",
+        "credential_assignment",
+        "abc123def",
+    );
+    assert_not_detected("the db_password policy", "credential_assignment");
+}
+
+#[test]
+fn credential_values_after_an_auth_scheme_are_the_secret() {
+    assert_detects("token: Bearer abc123", "credential_assignment", "abc123");
+    assert_detects(
+        "api_key: Basic dXNlcjpwYXNz",
+        "credential_assignment",
+        "dXNlcjpwYXNz",
+    );
+    // A lone scheme word is still taken, so nothing after it leaks.
+    assert_detects("token: Bearer\nnext", "credential_assignment", "Bearer");
 }
 
 // --- technical ---------------------------------------------------------

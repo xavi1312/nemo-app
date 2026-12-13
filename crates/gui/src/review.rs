@@ -425,6 +425,16 @@ struct Focus {
     start: usize,
 }
 
+/// What the last value added by hand changed, so its undo can take it back.
+struct LastAdd {
+    /// The value added, as listed after the add.
+    id: ValueId,
+    /// Hits of each analysis before the add, which only appended to them.
+    hit_counts: Vec<usize>,
+    /// The value was already listed as added by hand.
+    was_manual: bool,
+}
+
 /// A value found in the text window, in the order of the text.
 #[derive(Clone, Copy)]
 struct Span {
@@ -443,6 +453,8 @@ pub struct ReviewState {
     map: TokenMap,
     /// Values the user added by hand, listed in the sidebar.
     manual: Vec<ValueId>,
+    /// The last value added by hand, until another change is made.
+    last_add: Option<LastAdd>,
     /// The file on screen (a position among the analyses).
     active: usize,
     /// The doubt the guide is on: always a pending doubt of the active file.
@@ -468,6 +480,7 @@ impl ReviewState {
             tokens: BTreeMap::new(),
             map,
             manual: Vec::new(),
+            last_add: None,
             active: 0,
             current: None,
             focus: None,
@@ -604,6 +617,7 @@ impl ReviewState {
         };
         let id = value.id.clone();
         let uncertain = value.confidence == Confidence::Low;
+        self.last_add = None;
         match (action, uncertain) {
             (Action::Replace, _) => {
                 self.decisions.insert(id, Decision::Replace);
@@ -1153,25 +1167,47 @@ impl ReviewState {
     /// added by hand. Returns the index of that value.
     pub fn add(&mut self, occurrences: Occurrences) -> Result<Option<usize>, ManualHitError> {
         let first = first_hit(&occurrences);
+        let hit_counts = self.analyses.iter().map(|a| a.hits.len()).collect();
         occurrences.add_to(&mut self.analyses)?;
         self.refresh();
         let index = first.and_then(|first| locate(&self.values, first));
+        self.last_add = None;
         if let Some(i) = index {
             let id = self.values[i].id.clone();
-            if !self.manual.contains(&id) {
-                self.manual.push(id);
+            let was_manual = self.manual.contains(&id);
+            if !was_manual {
+                self.manual.push(id.clone());
             }
+            self.last_add = Some(LastAdd {
+                id,
+                hit_counts,
+                was_manual,
+            });
         }
         Ok(index)
     }
 
-    /// Takes back a value added by hand: it stays in the text and leaves the
-    /// sidebar.
+    /// Takes back the last value added by hand, at `index`: its occurrences
+    /// added by hand are removed, so the value is as it was before the add,
+    /// detected or not and with its earlier decision. Any other change made
+    /// since the add makes this do nothing.
     pub fn undo_manual(&mut self, index: usize) {
-        if let Some(id) = self.values.get(index).map(|v| v.id.clone()) {
-            self.manual.retain(|m| m != &id);
-            self.act(index, Action::Undo);
+        let Some(last) = self.last_add.take() else {
+            return;
+        };
+        if self.values.get(index).map(|v| &v.id) != Some(&last.id) {
+            return;
         }
+        for (analysis, &count) in self.analyses.iter_mut().zip(&last.hit_counts) {
+            analysis.hits.truncate(count);
+        }
+        if !last.was_manual {
+            self.manual.retain(|m| m != &last.id);
+        }
+        if self.focus.as_ref().is_some_and(|f| f.value == last.id) {
+            self.focus = None;
+        }
+        self.refresh();
     }
 
     /// The code `value` would get if added by hand as the category at
@@ -1734,6 +1770,73 @@ mod tests {
         let found = state.find("Meet", Category::Person).unwrap();
         state.add(found).unwrap();
         assert_eq!(state.hidden_automatically(), 2);
+    }
+
+    /// Two files with the same name: detected (certain) in the first, missed
+    /// in the second.
+    fn missed_in_one_file() -> ReviewState {
+        let a = "Signed by Laura Gomez today.".to_owned();
+        let b = "Witness: Laura Gomez.".to_owned();
+        let hits_a = vec![hit(
+            &a,
+            "Laura Gomez",
+            "person_name",
+            Category::Person,
+            Confidence::Medium,
+        )];
+        ReviewState::new(
+            vec![
+                Analysis {
+                    text: a,
+                    hits: hits_a,
+                },
+                Analysis {
+                    text: b,
+                    hits: Vec::new(),
+                },
+            ],
+            TokenMap::new(),
+        )
+    }
+
+    #[test]
+    fn undoing_a_value_added_by_hand_keeps_it_hidden_where_it_was_detected() {
+        let mut state = missed_in_one_file();
+        assert!(state.is_replaced(index_of(&state, "Laura Gomez")));
+        let found = state.find("Laura Gomez", Category::Person).unwrap();
+        let index = state.add(found).unwrap().unwrap();
+        state.undo_manual(index);
+        let laura = index_of(&state, "Laura Gomez");
+        assert!(
+            state.is_replaced(laura),
+            "still hidden where it was detected"
+        );
+        assert!(
+            state
+                .files()
+                .iter()
+                .all(|f| f.rows.iter().all(|r| !r.manual))
+        );
+        // Only the detection of the first file is left.
+        let files: Vec<usize> = state.values()[laura]
+            .occurrences
+            .iter()
+            .map(|o| o.analysis)
+            .collect();
+        assert_eq!(files, vec![0]);
+    }
+
+    #[test]
+    fn undoing_a_value_added_by_hand_brings_back_the_earlier_decision() {
+        let mut state = big();
+        let sol = index_of(&state, "Sol");
+        state.decide(sol, Action::Replace);
+        let found = state.find("Sol", Category::Person).unwrap();
+        let index = state.add(found).unwrap().unwrap();
+        state.undo_manual(index);
+        let sol = index_of(&state, "Sol");
+        assert_eq!(state.decision(sol), Some(Decision::Replace));
+        assert!(state.is_replaced(sol));
     }
 
     #[test]
