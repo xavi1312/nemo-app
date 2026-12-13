@@ -127,7 +127,7 @@ Es el logo de la cabecera (cuadrado oscuro con una «N» blanca). Se dibuja con 
 
 ## Instalador
 
-- **Qué se publica**: cada release de GitHub incluye, junto a los archivos de la CLI, `nemo-gui-aarch64-apple-darwin.dmg`, solo para macOS Apple Silicon. Al abrirlo muestra `Nemo.app` y un acceso directo a `Applications` para arrastrarla. Windows queda pendiente y se especificará aparte; de momento la interfaz solo se publica para macOS.
+- **Qué se publica**: cada release de GitHub incluye, junto a los archivos de la CLI, `nemo-gui-aarch64-apple-darwin.dmg` para macOS Apple Silicon y `nemo-gui-x86_64-pc-windows-msvc-setup.exe` para Windows x86_64 (ver «Instalador de Windows»). Al abrir el `.dmg` muestra `Nemo.app` y un acceso directo a `Applications` para arrastrarla.
 - **El paquete `Nemo.app`** contiene:
   - `Contents/MacOS/nemo-gui`: el ejecutable de `nemo-gui`, compilado en modo release para `aarch64-apple-darwin`;
   - `Contents/Resources/nemo.icns`;
@@ -140,6 +140,18 @@ Es el logo de la cabecera (cuadrado oscuro con una «N» blanca). Se dibuja con 
 - **Paquete de actualización**: el mismo script crea también `nemo-gui-aarch64-apple-darwin.app.tar.xz`, el mismo `Nemo.app` empaquetado con `tar` (sin metadatos de macOS: `COPYFILE_DISABLE=1`), con su `.sha256`. `sign-release.yml` lo firma igual que el `.dmg`. Es lo que descarga la propia interfaz para actualizarse (ver «Actualizar desde la interfaz»).
 - **Actualizaciones**: la interfaz se actualiza sola (ver «Actualizar desde la interfaz»). También se puede descargar el `.dmg` nuevo y arrastrar `Nemo.app` encima de la anterior. Los modelos de NER y OCR no se tocan.
 - **Firma de los archivos de la interfaz**: el comentario de confianza de su firma minisign es `nemo-gui <tag> <archivo>` (el de la CLI sigue siendo `nemo-cli <tag> <archivo>`).
+
+## Instalador de Windows
+
+- **Formato**: un instalador de [Inno Setup](https://jrsoftware.org/isinfo.php) 6, `nemo-gui-x86_64-pc-windows-msvc-setup.exe`, con su `.sha256` y su `.minisig` como los demás archivos. El comentario de confianza de la firma es `nemo-gui <tag> nemo-gui-x86_64-pc-windows-msvc-setup.exe`.
+- **Instalación por usuario, sin permisos de administrador** (`PrivilegesRequired=lowest`): se instala en `%LOCALAPPDATA%\Programs\Nemo` y crea el acceso «Nemo» en el menú Inicio. El acceso en el escritorio es opcional y viene desmarcado. Al terminar ofrece abrir Nemo. Solo para Windows 10 o posterior en x64.
+- **Qué instala**: `nemo-gui.exe` (compilado en modo release para `x86_64-pc-windows-msvc`, con las features por defecto, que ya lleva `nemo.ico` incrustado) y las DLL del runtime de Visual C++ (`Microsoft.VC143.CRT`) junto a él. El ejecutable usa el runtime dinámico de MSVC por `ort` (ver «Plataformas» del NER); llevar las DLL en la carpeta de la aplicación, como permite Microsoft, evita que el usuario tenga que instalar nada más. Los procesos hijos vuelven a lanzar `nemo-gui.exe` con `current_exe`, así que no hace falta nada más.
+- **Idiomas del asistente**: inglés, castellano y catalán, los que trae Inno Setup. Se elige según el idioma del sistema.
+- **Identidad**: un `AppId` fijo, para que una versión nueva se instale encima de la anterior y para que haya una sola entrada en «Aplicaciones instaladas», con el nombre `Nemo`, la versión de `[workspace.package]` y el editor `Nemo`. Si Nemo está abierto al instalar, el instalador pide cerrarlo.
+- **Desinstalación**: desde «Aplicaciones instaladas» o el menú Inicio. Borra solo lo que instaló. Nunca toca las preferencias (`%APPDATA%\nemo\`), la lista de términos ni los modelos (`%LOCALAPPDATA%\nemo\models\`).
+- **Sin firma de código** (como en macOS, de momento): Windows SmartScreen avisa la primera vez («Windows protegió su PC») y hay que pulsar «Más información» → «Ejecutar de todas formas». El README lo explica.
+- **Construcción**: el script `tools/nemo-gui.iss` describe el instalador y `tools/package-windows-gui.ps1` compila `nemo-gui`, copia las DLL del runtime desde la instalación de Visual Studio (con `vswhere`), ejecuta `ISCC` y escribe el `.sha256`. El workflow `package-gui-windows.yml` lo ejecuta en `windows-2022` desde `release.yml`, antes de `sign-release.yml`, y también en los pull requests que cambian estos ficheros, porque CI no compila la interfaz para Windows. Si el runner no tiene Inno Setup, lo instala con Chocolatey.
+- **Actualizaciones**: la interfaz no se actualiza sola en Windows (ver «Actualizar desde la interfaz»): se descarga el instalador nuevo y se ejecuta encima. `winget` sigue publicando solo la CLI (el `installers-regex` solo acepta el `.zip`).
 
 ## Actualizar desde la interfaz
 

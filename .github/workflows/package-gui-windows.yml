@@ -1,0 +1,63 @@
+name: Package GUI (Windows)
+
+# Called by release.yml (dist `global-artifacts-jobs`). Builds nemo-gui and
+# packages it as nemo-gui-x86_64-pc-windows-msvc-setup.exe with Inno Setup
+# (tools/package-windows-gui.ps1 and tools/nemo-gui.iss). sign-release.yml
+# waits for this job and signs the installer with minisign, so `host` never
+# publishes it without a signature.
+# cargo-dist cannot build this installer, so nemo-gui keeps `dist = false`.
+#
+# It also runs on pull requests that change the packaging, because ci.yml never
+# builds nemo-gui for Windows: a broken installer would otherwise only show up
+# in a release.
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/package-gui-windows.yml
+      - tools/package-windows-gui.ps1
+      - tools/nemo-gui.iss
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    steps:
+      - name: enable windows longpaths
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Install Inno Setup
+        # The windows-2022 image ships Inno Setup 6; install it only if missing.
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (Test-Path $iscc) {
+            Write-Host "Inno Setup found at $iscc"
+          } else {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Build and package
+        shell: pwsh
+        run: tools/package-windows-gui.ps1 dist-gui
+      - name: Upload the installer
+        # `host` uploads every `artifacts-*` artifact to the release.
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artifacts-gui-windows
+          path: |
+            dist-gui/nemo-gui-x86_64-pc-windows-msvc-setup.exe
+            dist-gui/nemo-gui-x86_64-pc-windows-msvc-setup.exe.sha256
+          if-no-files-found: error
