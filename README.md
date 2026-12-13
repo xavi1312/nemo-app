@@ -85,7 +85,8 @@ Copies installed with a package manager are left to that manager. Versions
 
 ### Desktop app (macOS)
 
-The graphical interface is released for macOS (Apple Silicon) only. Download
+The graphical interface is released for macOS (Apple Silicon) and Windows
+(x86_64, see «Desktop app (Windows)»). Download
 `nemo-gui-aarch64-apple-darwin.dmg` from the
 [latest release](https://github.com/xavi1312/nemo-app/releases/latest), open
 it and drag **Nemo** onto **Applications**. The `.dmg` comes with its SHA-256
@@ -107,6 +108,28 @@ your documents. If there is one, an orange button appears in the header, and
 you can download and install it from the app. You can turn the check off in
 Preferences. Downloading the new `.dmg` and dragging Nemo onto Applications
 again still works. Updating never touches the NER and OCR models.
+
+### Desktop app (Windows)
+
+Download `nemo-gui-x86_64-pc-windows-msvc-setup.exe` from the
+[latest release](https://github.com/xavi1312/nemo-app/releases/latest) and run
+it. It installs Nemo for your user only, without administrator rights, into
+`%LOCALAPPDATA%\Programs\Nemo`, adds it to the Start menu and includes
+everything it needs (no Visual C++ redistributable to install). It needs
+Windows 10 or later. The installer comes with its SHA-256 checksum and its
+minisign signature:
+
+```sh
+minisign -Vm nemo-gui-x86_64-pc-windows-msvc-setup.exe -p minisign.pub
+```
+
+The installer has no code-signing certificate, so Windows SmartScreen may warn
+the first time ("Windows protected your PC"): click **More info**, then
+**Run anyway**.
+
+On Windows the app does not update itself: to update, download and run the
+new installer, which replaces the previous version. Uninstalling (from
+Installed apps) leaves your preferences, terms list and models in place.
 
 To build from source (Rust stable):
 
@@ -283,8 +306,8 @@ map lock, the revert rules, and the download code behind `updater`),
 the `nemo` command-line interface and the `nemo-gui` graphical interface.
 All test data is invented.
 
-`nemo-gui` (released for macOS Apple Silicon only, see «Desktop app
-(macOS)») has two tabs. «Protect
+`nemo-gui` (released for macOS Apple Silicon and Windows x86_64, see
+«Desktop app (macOS)» and «Desktop app (Windows)») has two tabs. «Protect
 documents» is a three-step wizard: prepare the inputs and options, review
 the detections value by value (accept uncertain ones, discard false
 positives, add missed values by hand), and apply. «Recover original data»
@@ -310,8 +333,10 @@ version picking and no AI involved:
 3. [cargo-dist](https://github.com/axodotdev/cargo-dist) builds the binaries
    for macOS (Apple Silicon) and Windows (x86_64),
    `tools/package-macos-gui.sh` packages the graphical interface as
-   `nemo-gui-aarch64-apple-darwin.dmg`, a job signs every archive and the
-   `.dmg` with [minisign](https://jedisct1.github.io/minisign/), and the
+   `nemo-gui-aarch64-apple-darwin.dmg`, `tools/package-windows-gui.ps1`
+   packages it as `nemo-gui-x86_64-pc-windows-msvc-setup.exe` with
+   [Inno Setup](https://jrsoftware.org/isinfo.php), a job signs every archive
+   and both installers with [minisign](https://jedisct1.github.io/minisign/), and the
    files and signatures are attached and the release is published.
 
 ## License
