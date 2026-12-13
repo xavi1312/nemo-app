@@ -18,6 +18,8 @@ enum Cell<'a> {
     /// An Excel serial date shown with the built-in date format.
     Date(&'a str),
     Empty,
+    /// A text cell at an explicit reference, whatever its position in the row.
+    At(&'a str, &'a str),
 }
 
 /// Builds a minimal .xlsx with one worksheet per `(name, rows)`.
@@ -49,6 +51,9 @@ fn xlsx(sheets: &[(&str, Vec<Vec<Cell<'_>>>)]) -> Vec<u8> {
                     Cell::Number(v) => format!(r#"<c r="{reference}"><v>{v}</v></c>"#),
                     Cell::Date(v) => format!(r#"<c r="{reference}" s="1"><v>{v}</v></c>"#),
                     Cell::Empty => String::new(),
+                    Cell::At(reference, t) => {
+                        format!(r#"<c r="{reference}" t="inlineStr"><is><t>{t}</t></is></c>"#)
+                    }
                 });
             }
             data.push_str("</row>");
@@ -208,4 +213,32 @@ fn an_unreadable_sheet_is_skipped_and_counted() {
         .expect("the good sheet survives");
     assert_eq!(out.text, "## Buena\n\n| ok |\n|---|\n");
     assert_eq!(out.skipped_parts, 1);
+}
+
+fn sparse(far: &str) -> Vec<u8> {
+    xlsx(&[(
+        "Hoja1",
+        vec![vec![Cell::At("A1", "a")], vec![Cell::At(far, "z")]],
+    )])
+}
+
+#[test]
+fn a_sheet_whose_used_range_is_too_large_is_rejected_before_it_is_built() {
+    // XFD3200 spans 16,384 x 3,200 = 52.4 million cells, over the cap.
+    let err = extract(&sparse("XFD3200")).expect_err("too large");
+    assert!(matches!(err, ExtractError::TooLarge { .. }));
+}
+
+#[test]
+fn the_largest_possible_sheet_is_rejected_without_allocating_it() {
+    // About 17 billion cells from a few KB.
+    let err = extract(&sparse("XFD1048576")).expect_err("too large");
+    assert!(matches!(err, ExtractError::TooLarge { .. }));
+}
+
+#[test]
+fn a_wide_sheet_under_the_cap_still_extracts() {
+    // XFD1 is 16,384 x 1 cells.
+    let out = extract(&sparse("XFD1")).expect("extracts");
+    assert!(out.starts_with("## Hoja1\n\n| a |"));
 }
