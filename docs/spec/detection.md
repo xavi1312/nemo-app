@@ -19,7 +19,7 @@ Solo se usa para desempatar solapamientos de igual longitud y para marcar las du
 | `person` | nombres de persona; NER (`ner_person`) | Diccionario de nombres y apellidos + contexto (ver abajo); probabilidad del modelo (ver «NER») |
 | `organization` | empresas con forma jurídica (S.L., S.A., S.C.P., etc.); NER (`ner_org`, incluidos los lugares que empiezan por una palabra clave de organización) | Probabilidad del modelo, solo en el NER |
 | `location` | lugares, solo con NER (`ner_location`) | — (siempre `Low`) |
-| `health` | historia clínica / NHC / CIP, códigos CIE-10, texto tras «diagnóstico:», «tratamiento:», etc. | — |
+| `health` | historia clínica / NHC / CIP, códigos CIE-10, texto tras «diagnóstico:», «tratamiento:», etc. (también las formas catalanas «diagnòstic», «al·lèrgia», «anamnesi») | — |
 | `legal` | n.º de expediente, NIG, autos, fecha de nacimiento | — |
 | `secret` | claves de API conocidas, JWT, claves privadas PEM, cadenas de conexión, `password=`/`token=` | — |
 | `technical` | IPv4, rutas de usuario (`C:\Users\…`, `/home/…`) | — |

@@ -195,7 +195,7 @@ pub(super) static SPECS: &[RuleSpec] = &[
         id: "health_label",
         category: Health,
         confidence: Medium,
-        pattern: r"(?im)\b(?:diagn[oó]stic[oa]?|tratamiento|tractament|antecedentes|antecedents|anamnesis|alergias?|al·lèrgies?|medicaci[oó]n?|juicio\s+cl[ií]nico|judici\s+cl[ií]nic)\s*:[ \t]*(?P<v>[^\s].*)$",
+        pattern: r"(?im)\b(?:diagn[oóò]stic[oa]?|tratamiento|tractament|antecedentes|antecedents|anamnesis|anamnesi|alergias?|al·lèrgi(?:a|es)|medicaci[oó]n?|juicio\s+cl[ií]nico|judici\s+cl[ií]nic)\s*:[ \t]*(?P<v>[^\s].*)$",
         validate: None,
         trim_on_failure: false,
         uncertain_shape: None,

@@ -339,6 +339,13 @@ fn health_label() {
     assert_not_detected("Diagnóstico:\n", "health_label");
 }
 
+#[test]
+fn health_label_catalan_forms() {
+    assert_detects("Diagnòstic: asma", "health_label", "asma");
+    assert_detects("Al·lèrgia: penicil·lina", "health_label", "penicil·lina");
+    assert_detects("Anamnesi: tos seca", "health_label", "tos seca");
+}
+
 // --- legal -------------------------------------------------------------
 
 #[test]
