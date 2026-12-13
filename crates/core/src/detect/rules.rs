@@ -122,7 +122,11 @@ pub(super) static SPECS: &[RuleSpec] = &[
         id: "iban",
         category: Financial,
         confidence: High,
-        pattern: r"\b[A-Za-z]{2}\d{2}(?:[ ]?[A-Za-z0-9]{4}){2,7}(?:[ ]?[A-Za-z0-9]{1,4})?\b",
+        // Groups of four, or the Spanish account layout (4-4-2-10), with
+        // spaces or dashes. The account layout goes first: the regex takes
+        // the first alternative that matches, and groups of four would stop
+        // at its 2-digit group.
+        pattern: r"\b[A-Za-z]{2}\d{2}(?:[ -]?\d{4}[ -]?\d{4}[ -]?\d{2}[ -]?\d{10}|(?:[ -]?[A-Za-z0-9]{4}){2,7}(?:[ -]?[A-Za-z0-9]{1,4})?)\b",
         validate: Some(validate::is_valid_iban),
         trim_on_failure: true,
         uncertain_shape: Some(has_iban_shape),
@@ -317,7 +321,7 @@ fn has_cif_letter_control(value: &str) -> bool {
 /// alphanumeric body and a plausible length: the registry length for known
 /// countries, 15 to 34 characters otherwise.
 fn has_iban_shape(value: &str) -> bool {
-    let compact: String = value.chars().filter(|c| *c != ' ').collect();
+    let compact: String = value.chars().filter(|c| !matches!(c, ' ' | '-')).collect();
     let bytes = compact.as_bytes();
     let length_ok = match compact.get(..2).and_then(validate::iban_length) {
         Some(len) => compact.len() == len,

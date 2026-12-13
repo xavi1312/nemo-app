@@ -216,6 +216,23 @@ fn iban() {
         "ES8200000000000000000000",
     );
     assert_detects("GB82WEST12345698765432", "iban", "GB82WEST12345698765432");
+    // Grouped like the old account number (4-4-2-10).
+    assert_detects(
+        "IBAN ES82 0000 0000 00 0000000000 a nombre de",
+        "iban",
+        "ES82 0000 0000 00 0000000000",
+    );
+    // Dashes instead of spaces.
+    assert_detects(
+        "IBAN ES82-0000-0000-0000-0000-0000.",
+        "iban",
+        "ES82-0000-0000-0000-0000-0000",
+    );
+    assert_uncertain(
+        "IBAN ES83-0000-0000-0000-0000-0000",
+        "iban",
+        "ES83-0000-0000-0000-0000-0000",
+    );
     // A trailing word swallowed by the pattern does not hide a valid IBAN.
     assert_detects(
         "ES82 0000 0000 0000 0000 0000 BANK",
@@ -244,6 +261,8 @@ fn iban() {
     // Wrong lengths are not IBAN-shaped: too short, or a Spanish code that is not 24 long.
     assert_not_detected("ref AB12 CDEF GHIJ", "iban");
     assert_not_detected("pedido ES12 3456 7890 1234", "iban");
+    // Uppercase prose after a country-code-like word is not an IBAN.
+    assert_not_detected("XX12 CALLE MAYOR 12 BARCELONA", "iban");
 }
 
 #[test]
