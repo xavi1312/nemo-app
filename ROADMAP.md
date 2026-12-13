@@ -1,6 +1,6 @@
 # Nemo roadmap
 
-Features we want to add over time. This file is not a specification: each item is **specified with the maintainer first** (scope, decisions) and only then implemented. Once an item is specified, its behaviour goes into `SPEC.md`.
+Features we want to add over time. This file is not a specification: each item is **specified with the maintainer first** (scope, decisions) and only then implemented. Once an item is specified, its behaviour goes into the specification (`SPEC.md` and the area files in `docs/spec/`).
 
 Source: gap analysis against Ocultia and Anonimizar.app (2026-12-11).
 
