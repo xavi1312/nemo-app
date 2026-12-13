@@ -422,6 +422,40 @@ fn credential_assignment() {
     assert_not_detected("the password policy", "credential_assignment");
 }
 
+#[test]
+fn credential_keys_with_a_prefix_or_suffix_are_detected() {
+    assert_detects("DB_PASSWORD=s3cr3t", "credential_assignment", "s3cr3t");
+    assert_detects(
+        "AWS_SECRET_ACCESS_KEY=abc123def",
+        "credential_assignment",
+        "abc123def",
+    );
+    assert_detects(
+        r#"{"client_secret": "Inventada123"}"#,
+        "credential_assignment",
+        "Inventada123",
+    );
+    assert_detects("access_token=abc123", "credential_assignment", "abc123");
+    assert_detects(
+        "SECRET_KEY = abc123def",
+        "credential_assignment",
+        "abc123def",
+    );
+    assert_not_detected("the db_password policy", "credential_assignment");
+}
+
+#[test]
+fn credential_values_after_an_auth_scheme_are_the_secret() {
+    assert_detects("token: Bearer abc123", "credential_assignment", "abc123");
+    assert_detects(
+        "api_key: Basic dXNlcjpwYXNz",
+        "credential_assignment",
+        "dXNlcjpwYXNz",
+    );
+    // A lone scheme word is still taken, so nothing after it leaks.
+    assert_detects("token: Bearer\nnext", "credential_assignment", "Bearer");
+}
+
 // --- technical ---------------------------------------------------------
 
 #[test]
