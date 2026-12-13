@@ -45,6 +45,7 @@ El flujo es secuencial y tiene un punto de no retorno (guardar escribe en disco)
    - El pie ofrece «Back» y **«Analyse N files»**. Al analizar se muestra el progreso con los eventos de `ProgressSink` y se puede cancelar con el `CancellationToken`. Una contraseña incorrecta o un archivo de recuperación inválido se muestran aquí.
 3. **Review**: ver «Revisión». El pie ofrece «Back» y «Continue», con el aviso de cuántas dudas quedan sin decidir («N doubts undecided · they'll stay as they are»).
 4. **Save**: aquí se elige la **carpeta de salida**, o un fichero `.md` si solo hay una entrada, con las mismas reglas que `process` (carpeta vacía o nueva). La pantalla resume qué se va a escribir (copias, valores sustituidos, archivo de recuperación creado o actualizado y, si hay altas, cuántos términos se añadirán a la lista) y una lista **«Worth a look first»** con lo que conviene revisar antes (dudosas sin decidir, datos de salud, ficheros que no se escribirán). Ofrece «Back to review» y **«Save»**.
+   Mientras se guarda, cerrar la ventana no hace nada: el guardado termina (copias, archivo de recuperación e informe) y solo después se puede cerrar, para no dejar salidas con códigos sin su archivo de recuperación.
    - Encima de la carpeta, un selector con los dos modos de salida (ver «Salida en el formato original»):
      - **«For an AI»**, seleccionado por defecto, con el subtítulo «Markdown text, the format AI tools read best.»
      - **«Same as the original»**, con el subtítulo «Word, OpenDocument and PDF keep their layout. Images are removed, and values in PDFs are blacked out.»
@@ -106,6 +107,7 @@ Diseño de referencia: tablero **6C** (revisión) y **7A** (alta a mano) del lie
 - **Lista de términos** (solo si se ha elegido una en el paso 2):
   - Las detecciones de la lista se ocultan de entrada y su popover dice «from your terms list»; las conservadas por la lista se dejan como están y dicen «in your keep list». Las dos se pueden cambiar como cualquier otra, solo para esta ejecución, y las conservadas no cuentan como dudas.
   - El popover de la duda ofrece **«Always leave as is»**, que añade el valor a conservar, y el de añadir a mano, la casilla **«Always hide it (add to my terms list)»**.
+  - Si después el usuario oculta o deshace ese mismo valor, la alta pendiente en «Always leave as is» se retira y Guardar no la escribe. Añadir a mano un valor que antes se dejó tal cual anula esa decisión: queda oculto en todas partes, el aviso es cierto y la barra lateral lo lista como añadido a mano; deshacer la alta devuelve la decisión anterior.
   - Estas altas no se escriben al momento: se escriben en el paso 4, al guardar, añadiendo líneas al final del fichero (o creándolo), de forma atómica. Si una línea ya existe, no se repite. Si un valor va a proteger y ya está en conservar, o al revés, se cambia de sección en vez de duplicarlo.
   - Deshacer una detección de la lista no la quita del fichero. Para quitarla, se edita el fichero.
 
