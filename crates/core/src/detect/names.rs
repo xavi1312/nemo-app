@@ -138,9 +138,7 @@ impl NameDetector {
             let pieces = sequence.pieces(|position| {
                 let word = &tokens[sequence.words[position]].folded;
                 let is_last = position + 1 == sequence.words.len();
-                too_long
-                    || (self.given_names.contains(word)
-                        && !(is_last && self.surnames.contains(word)))
+                too_long || (self.given_names.contains(word) && !(is_last && self.is_surname(word)))
             });
             for (n, piece) in pieces.into_iter().enumerate() {
                 let (piece, trimmed) = self.trim_leading(text, &tokens, piece);
@@ -259,7 +257,7 @@ impl NameDetector {
         let surnames: Vec<usize> = words
             .iter()
             .copied()
-            .filter(|&w| self.surnames.contains(&tokens[w].folded))
+            .filter(|&w| self.is_surname(&tokens[w].folded))
             .collect();
         // A single word can count as a given name or a surname, never both.
         let both = given.iter().any(|g| surnames.iter().any(|s| s != g));
@@ -313,6 +311,16 @@ impl NameDetector {
             reason,
         };
         Some((hit, has_label))
+    }
+
+    /// A known surname, or a hyphenated word whose parts all are:
+    /// `Pérez-Gómez`. `folded` is the [`fold`]ed word.
+    fn is_surname(&self, folded: &str) -> bool {
+        self.surnames.contains(folded)
+            || (folded.contains('-')
+                && folded
+                    .split('-')
+                    .all(|part| !part.is_empty() && self.surnames.contains(part)))
     }
 
     /// Capitalized, at least two letters, and neither a common word nor a title.

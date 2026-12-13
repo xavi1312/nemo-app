@@ -324,3 +324,21 @@ fn uncertain_names_explain_their_score() {
 fn replaced_names_have_no_reason() {
     assert_eq!(reason_of("Lo firmó Juan Pérez ayer.", "Juan Pérez"), None);
 }
+
+// --- hyphens and Unicode spaces ----------------------------------------
+
+#[test]
+fn hyphenated_surname_scores_as_a_surname() {
+    // Ana (given) + Pérez-Gómez (two surnames) = 4, no title or label.
+    assert_person(
+        "Firmó Ana Pérez-Gómez",
+        "Ana Pérez-Gómez",
+        Confidence::Medium,
+    );
+}
+
+#[test]
+fn hyphenated_word_of_unknown_parts_is_not_a_surname() {
+    assert_no_person("Firmó Xyzzy-Qwerty");
+}
+
