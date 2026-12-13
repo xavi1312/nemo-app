@@ -15,7 +15,8 @@ pub(super) static SPECS: &[RuleSpec] = &[
         id: "dni",
         category: Identity,
         confidence: High,
-        pattern: r"\b\d{8}[ -]?[A-Za-z]\b",
+        // Plain or with thousands dots: 12345678Z, 12.345.678-Z.
+        pattern: r"\b(?:\d{8}|\d{2}\.\d{3}\.\d{3})[ -]?[A-Za-z]\b",
         validate: Some(validate::is_valid_dni),
         trim_on_failure: false,
         uncertain_shape: Some(has_uppercase_control_letter),
@@ -33,7 +34,8 @@ pub(super) static SPECS: &[RuleSpec] = &[
         id: "cif",
         category: Identity,
         confidence: High,
-        pattern: r"\b[ABCDEFGHJNPQRSUVWabcdefghjnpqrsuvw]-?\d{7}-?[0-9A-Ja-j]\b",
+        // Digits plain or with thousands dots: B12345674, B-12.345.674.
+        pattern: r"\b[ABCDEFGHJNPQRSUVWabcdefghjnpqrsuvw]-?(?:\d{7}-?|\d{2}\.\d{3}\.\d{2})[0-9A-Ja-j]\b",
         validate: Some(validate::is_valid_cif),
         trim_on_failure: false,
         uncertain_shape: Some(has_cif_letter_control),
