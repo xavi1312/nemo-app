@@ -116,7 +116,11 @@ export component DoneScreen inherits Rectangle {
                     tint-bg: Theme.cat-person-bg;
                     clicked => {
                         // The recovery file just used is the one to open.
-                        if AppState.pseudonymize && AppState.map-path != "" { AppState.revert-map-path = AppState.map-path; }
+                        if AppState.pseudonymize && AppState.map-path != "" {
+                            AppState.revert-map-path = AppState.map-path;
+                            // Updates the name shown in the summary of step 2.
+                            AppState.revert-changed();
+                        }
                         AppState.screen = 1;
                     }
                 }

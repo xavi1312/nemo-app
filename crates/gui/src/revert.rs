@@ -18,6 +18,54 @@ use crate::{AppState, AppWindow, RevertInput, RevertRow};
 /// How many unknown codes a row names.
 const UNKNOWN_SHOWN: usize = 3;
 
+/// The step of the guided column that holds the recovery file and password.
+const STEP_RECOVERY_FILE: i32 = 1;
+
+/// How many text names the summary of step 1 shows.
+const NAMES_SHOWN: usize = 3;
+
+/// The step to reopen after a run fails with `problem`: the recovery file
+/// step when the recovery file is the cause.
+fn step_after_problem(problem: i32) -> Option<i32> {
+    matches!(
+        problem,
+        code::RECOVERY_IN_USE
+            | code::RECOVERY_WRONG_PASSWORD
+            | code::RECOVERY_NOT_FOUND
+            | code::RECOVERY_DAMAGED
+            | code::RECOVERY_NEWER
+            | code::RECOVERY_ACCESS
+    )
+    .then_some(STEP_RECOVERY_FILE)
+}
+
+/// The last part of a path, or the path itself when it has none.
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.to_string_lossy().into_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// The names of the inputs that can be recovered, for the summary of step 1:
+/// the first ones, then "…" when there are more. Paths only, never values.
+fn names_summary(inputs: &[PathBuf]) -> String {
+    let texts: Vec<&PathBuf> = inputs
+        .iter()
+        .filter(|path| path.is_dir() || is_text(path))
+        .collect();
+    let mut shown = texts
+        .iter()
+        .take(NAMES_SHOWN)
+        .map(|path| file_name(path))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if texts.len() > NAMES_SHOWN {
+        shown.push_str(", …");
+    }
+    shown
+}
+
 #[derive(Default)]
 pub struct RevertSession {
     inputs: Vec<PathBuf>,
@@ -75,8 +123,9 @@ pub fn install(window: &AppWindow, session: SharedRevert) {
     });
     on!(on_revert_choose_map, |ui, s| {
         if let Some(path) = rfd::FileDialog::new().pick_file() {
-            ui.global::<AppState>()
-                .set_revert_map_path(path.to_string_lossy().into_owned().into());
+            let state = ui.global::<AppState>();
+            state.set_revert_map_path(path.to_string_lossy().into_owned().into());
+            state.set_revert_map_name(file_name(&path).into());
             refresh(&ui, s);
         }
     });
@@ -88,7 +137,10 @@ pub fn install(window: &AppWindow, session: SharedRevert) {
         }
     });
     on!(on_revert_changed, |ui, _s| {
-        clear_problem(&ui.global::<AppState>());
+        let state = ui.global::<AppState>();
+        let map = state.get_revert_map_path();
+        state.set_revert_map_name(file_name(Path::new(map.trim())).into());
+        clear_problem(&state);
     });
     on!(on_revert_run, |ui, s| {
         start(&ui, s);
@@ -104,6 +156,7 @@ pub fn install(window: &AppWindow, session: SharedRevert) {
         state.set_revert_results(ModelRc::new(VecModel::from(Vec::<RevertRow>::new())));
         state.set_revert_restored(0);
         state.set_revert_done(false);
+        state.set_revert_step(0);
         refresh(&ui, s);
     });
     on!(on_revert_open, |ui, s, row| {
@@ -149,7 +202,9 @@ fn refresh(ui: &AppWindow, session: &SharedRevert) {
         })
         .collect();
     let ready = rows.iter().filter(|row| row.text).count();
+    let names = names_summary(&lock(session).inputs);
     let state = ui.global::<AppState>();
+    state.set_revert_names(names.into());
     state.set_revert_inputs(ModelRc::new(VecModel::from(rows)));
     state.set_revert_ready(i32::try_from(ready).unwrap_or(i32::MAX));
     clear_problem(&state);
@@ -207,7 +262,12 @@ fn start(ui: &AppWindow, session: &SharedRevert) {
                     state.set_revert_password(SharedString::new());
                     show_outcomes(&state, &session, outcomes);
                 }
-                Err(problem) => show_problem(&state, &problem),
+                Err(problem) => {
+                    if let Some(step) = step_after_problem(problem.code) {
+                        state.set_revert_step(step);
+                    }
+                    show_problem(&state, &problem);
+                }
             }
         });
     });
@@ -378,6 +438,38 @@ mod tests {
         assert_eq!(kept, "kept");
         assert_eq!(outcomes[0].status, 3);
         assert_eq!(outcomes[0].written, None);
+    }
+
+    #[test]
+    fn a_recovery_file_problem_reopens_its_step_and_others_do_not() {
+        for problem in [
+            code::RECOVERY_IN_USE,
+            code::RECOVERY_WRONG_PASSWORD,
+            code::RECOVERY_NOT_FOUND,
+            code::RECOVERY_DAMAGED,
+            code::RECOVERY_NEWER,
+            code::RECOVERY_ACCESS,
+        ] {
+            assert_eq!(step_after_problem(problem), Some(STEP_RECOVERY_FILE));
+        }
+        for problem in [code::OTHER, code::INPUTS_CHANGED] {
+            assert_eq!(step_after_problem(problem), None);
+        }
+    }
+
+    #[test]
+    fn the_summary_names_the_first_texts_and_leaves_out_other_files() {
+        let names =
+            |list: &[&str]| names_summary(&list.iter().map(PathBuf::from).collect::<Vec<_>>());
+        assert_eq!(
+            names(&["/a/answer.md", "/a/photo.png", "/b/notes.txt"]),
+            "answer.md, notes.txt"
+        );
+        assert_eq!(
+            names(&["1.md", "2.md", "3.md", "4.md"]),
+            "1.md, 2.md, 3.md, …"
+        );
+        assert_eq!(names(&[]), "");
     }
 
     #[test]

@@ -210,18 +210,20 @@ export component ErrorBanner inherits Rectangle {
     }
 }
 
-// One of the header's text buttons.
-component HeaderButton inherits Rectangle {
+// One side of the header's mode switch: white and in the accent colour
+// when it is the current mode.
+component ModeSegment inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     in property <bool> enabled: true;
     callback clicked();
-    height: 36px;
+    height: 30px;
     width: label.preferred-width + 24px;
-    border-radius: 9px;
-    border-width: 1px;
-    border-color: root.active ? Theme.accent : Theme.border-strong;
-    background: root.active ? Theme.accent-soft : (touch.has-hover && root.enabled ? Theme.background : Theme.surface);
+    border-radius: 7px;
+    background: root.active ? Theme.surface : (touch.has-hover && root.enabled ? Theme.track : transparent);
+    drop-shadow-blur: root.active ? 3px : 0px;
+    drop-shadow-offset-y: root.active ? 1px : 0px;
+    drop-shadow-color: root.active ? #17191C24 : transparent;
     accessible-role: button;
     accessible-label: root.text;
     accessible-checked: root.active;
@@ -230,8 +232,8 @@ component HeaderButton inherits Rectangle {
     label := Text {
         text: root.text;
         font-size: 13px;
-        font-weight: 500;
-        color: !root.enabled && !root.active ? Theme.faint : root.active ? Theme.accent-dark : Theme.text;
+        font-weight: root.active ? 600 : 500;
+        color: !root.enabled && !root.active ? Theme.faint : root.active ? Theme.accent : Theme.text-soft;
         vertical-alignment: center;
         horizontal-alignment: center;
     }
@@ -239,6 +241,32 @@ component HeaderButton inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
+    }
+}
+
+// The mode switch next to the logo: «Protect documents | Recover data», the
+// two jobs of Nemo. Preferences marks neither; switching keeps everything.
+component ModeSwitch inherits Rectangle {
+    in property <bool> locked;
+    height: 36px;
+    width: row.preferred-width;
+    border-radius: 10px;
+    background: Theme.chip;
+    row := HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        ModeSegment {
+            text: @tr("Protect documents");
+            active: AppState.screen == 0;
+            enabled: !root.locked;
+            clicked => { AppState.screen = 0; }
+        }
+        ModeSegment {
+            text: @tr("Recover data");
+            active: AppState.screen == 1;
+            enabled: !root.locked;
+            clicked => { AppState.screen = 1; }
+        }
     }
 }
 
@@ -286,10 +314,10 @@ component PreferencesButton inherits Rectangle {
     }
 }
 
-// The header: the logo, the progress of the wizard as text (or the way back
-// to it from Recover and Preferences) and, on the right, the children (the
-// update badge), «Recover data», the interface language and the icon-only
-// Preferences button, which opens Preferences. Reads and sets `AppState.screen` and `AppState.step`; nothing
+// The header: the logo and the mode switch, the progress of the wizard or of
+// Recover data as text (none in Preferences) and, on the right, the children
+// (the update badge), the interface language and the icon-only Preferences
+// button, which opens Preferences. Reads and sets `AppState.screen`; nothing
 // switches while a task runs.
 export component TopBar inherits Rectangle {
     background: Theme.surface;
@@ -301,7 +329,8 @@ export component TopBar inherits Rectangle {
         padding-right: 24px;
         spacing: 20px;
 
-        // Logo.
+        // Logo and mode switch (the name is in the window title: next to the
+        // switch there is no room for it at the minimum width).
         HorizontalLayout {
             horizontal-stretch: 1;
             alignment: start;
@@ -315,10 +344,11 @@ export component TopBar inherits Rectangle {
                     Text { text: "N"; color: Theme.accent-text; font-weight: 700; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
                 }
             }
-            Text { text: "Nemo"; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+            Rectangle { width: 4px; }
+            VCenter { ModeSwitch { locked: root.locked; } }
         }
 
-        // Progress, or the way back.
+        // The progress of the wizard, or of Recover data.
         if AppState.screen == 0: HorizontalLayout {
             spacing: 18px;
             alignment: center;
@@ -329,52 +359,24 @@ export component TopBar inherits Rectangle {
                 state: index < AppState.step ? 1 : index == AppState.step ? 2 : 0;
             }
         }
-        if AppState.screen != 0: Rectangle {
-            width: back-label.preferred-width + 30px;
-            accessible-role: button;
-            accessible-label: @tr("Back to protecting documents");
-            accessible-enabled: !root.locked;
-            accessible-action-default => { if !root.locked { AppState.screen = 0; } }
-            HorizontalLayout {
-                alignment: center;
-                spacing: 6px;
-                VCenter {
-                    Icon {
-                        shape: "M19 12H5M12 19l-7-7 7-7";
-                        tint: root.locked ? Theme.faint : Theme.accent;
-                        size: 14px;
-                    }
-                }
-                back-label := Text {
-                    text: @tr("Back to protecting documents");
-                    font-size: 13px;
-                    font-weight: 600;
-                    color: root.locked ? Theme.faint : Theme.accent;
-                    vertical-alignment: center;
-                }
-            }
-            TouchArea {
-                enabled: !root.locked;
-                mouse-cursor: root.locked ? default : pointer;
-                clicked => { AppState.screen = 0; }
+        if AppState.screen == 1: HorizontalLayout {
+            spacing: 18px;
+            alignment: center;
+            for name[index] in [@tr("Texts"), @tr("Recovery file"), @tr("Where to save")]: ProgressStep {
+                name: name;
+                number: index + 1;
+                // With the results on screen every step is done.
+                state: AppState.revert-done || index < AppState.revert-step ? 1 : index == AppState.revert-step ? 2 : 0;
             }
         }
 
-        // Recover data, the language and Preferences.
+        // The update badge, the language and Preferences.
         HorizontalLayout {
             horizontal-stretch: 1;
             alignment: end;
             spacing: 6px;
             // The update badge, when there is an update.
             @children
-            VCenter {
-                HeaderButton {
-                    text: @tr("Recover data");
-                    active: AppState.screen == 1;
-                    enabled: !root.locked;
-                    clicked => { AppState.screen = 1; }
-                }
-            }
             // The interface language: its native name, and a menu to change
             // it (SPEC «Idioma de la interfaz»).
             VCenter { language-button := Rectangle {

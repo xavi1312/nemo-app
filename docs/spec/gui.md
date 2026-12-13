@@ -12,6 +12,7 @@ Es un crate `gui` (Slint) que usa la misma API de `core` que la CLI y nunca depe
 - **v4**: la lista de términos (ver «Lista de términos»): elegirla al proteger y ampliarla desde la revisión.
 - **v5**: la revisión del tablero 6C con la alta a mano del 7A (ver «Revisión»): un documento cada vez con sus dudas, el texto original y el que verá la IA en paralelo, y un icono de preferencias en la cabecera.
 - **v6**: actualizar la propia interfaz en macOS (ver «Actualizar desde la interfaz»): un aviso naranja en la cabecera cuando hay una versión nueva, y la descarga y la instalación desde la propia aplicación.
+- **v7**: Recover data como segundo modo (tablero *1 · Dos modos* del lienzo de Recuperar, ver «Recover data»): un interruptor «Protect documents | Recover data» en la cabecera y la pantalla como una columna guiada de tres pasos.
 - La instalación de modelos sigue la regla de siempre: el código de red vive solo en el módulo de red (`nemo_host::net`), detrás de la feature `updater`, que la interfaz activa por defecto. Sin ella, la interfaz no contiene código de red y solo instala desde un paquete descargado a mano.
 
 ## Diseño de referencia
@@ -24,10 +25,10 @@ Es un crate `gui` (Slint) que usa la misma API de `core` que la CLI y nunca depe
 ## Marco
 
 - No hay barra lateral. Una **cabecera** fija con:
-  - a la izquierda, el logo;
+  - a la izquierda, el logo y, junto a él, el **interruptor de modo** «**Protect documents** | **Recover data**», con el modo actual marcado. Proteger y recuperar son las dos tareas de Nemo y están al mismo nivel. Cambiar de modo no pierde nada: el asistente vuelve al paso en el que estaba y Recover data conserva lo que se había rellenado;
   - en el centro, el progreso del asistente como **texto**, sin círculos: los pasos hechos como **«✓ Documents»**, el actual como **«3 · Review»** en el color de acento y en negrita, y los siguientes («4 · Save») en gris. En la pantalla final todos están hechos;
-  - a la derecha, el **aviso de actualización** (un botón redondo naranja, solo cuando hay una versión nueva; ver «Actualizar desde la interfaz»), **«Recover data»**, el **menú de idioma** (globo y el nombre del idioma actual) y, en el extremo, un **botón de preferencias solo con icono** (controles deslizantes), con la etiqueta accesible «Preferences». Abre la pantalla **Preferences** (el apartado «Updates» y, debajo, los modelos, que siguen igual), y se muestra activo mientras está abierta.
-- En **Models** y **Recover data**, el progreso se sustituye por el enlace **«← Back to protecting documents»**, que vuelve al paso en el que estaba el asistente sin perder nada, y el botón de la pantalla actual se muestra activo.
+  - a la derecha, el **aviso de actualización** (un botón redondo naranja, solo cuando hay una versión nueva; ver «Actualizar desde la interfaz»), el **menú de idioma** (globo y el nombre del idioma actual) y, en el extremo, un **botón de preferencias solo con icono** (controles deslizantes), con la etiqueta accesible «Preferences». Abre la pantalla **Preferences** (el apartado «Updates» y, debajo, los modelos, que siguen igual), y se muestra activo mientras está abierta.
+- En **Recover data**, el progreso es el de sus tres pasos («✓ Texts · 2 · Recovery file · 3 · Where to save»), con las mismas reglas; con los resultados en pantalla, todos están hechos. En **Preferences** no hay progreso y ningún modo del interruptor está marcado: se vuelve con el interruptor, sin perder nada.
 - No se puede cambiar de pantalla desde la cabecera mientras se analiza, se escribe, se recupera o se instala un modelo.
 - Cada paso tiene una sola tarea, un título que es una pregunta, y un pie con «Back» a la izquierda y la acción principal a la derecha.
 
@@ -65,11 +66,16 @@ El flujo es secuencial y tiene un punto de no retorno (guardar escribe en disco)
 
 ## Recover data
 
-- Es una sola pantalla con las mismas reglas que `revert` (la lógica es compartida, en `nemo_host::revert`), en tres partes numeradas:
+**Diseño de referencia**: tablero *1 · Dos modos* del lienzo de Recuperar: <https://claude.ai/artifact/XRk4NV3tr6t3t2Pny3ZfWa>. Los demás tableros quedan solo como comparación.
+
+- Es una sola pantalla con las mismas reglas que `revert` (la lógica es compartida, en `nemo_host::revert`): una **columna guiada** de tres pasos, en tarjetas numeradas:
   1. **Texts with codes**: textos `.md`, `.markdown` o `.txt` (ficheros o carpetas, también arrastrándolos). Lo que no se puede recuperar se marca antes de empezar.
   2. **Recovery file**: el archivo de recuperación y su contraseña.
   3. **Where to save**: junto a cada texto como `<name>.reverted.md`, o en una carpeta vacía o nueva. Nunca se sobrescribe un fichero.
-- Al terminar, la misma pantalla muestra el resumen («2 of 4 texts recovered») y una fila por texto: recuperado; recuperado con códigos que no están en el archivo de recuperación (con los primeros, que son códigos y no valores); u omitido, con el motivo y qué hacer. «Recover more texts» vuelve al formulario.
+- Solo el paso actual está abierto. «Continue» pasa al siguiente cuando el paso está completo (al menos un texto que se pueda recuperar; un archivo y una contraseña). Un paso hecho se resume en una línea («2 texts · answer.md, summary.txt»; el nombre del archivo de recuperación; dónde se guarda) con «Change», que lo vuelve a abrir. Los pasos siguientes se ven atenuados con su resumen. Arrastrar textos a la ventana los añade aunque el paso 1 esté cerrado.
+- El pie tiene siempre la acción principal, «Recover N texts», activa en cuanto hay textos, archivo y contraseña, esté abierto el paso que esté.
+- Si al recuperar falla el archivo de recuperación (contraseña incorrecta, no encontrado, dañado, de una versión más nueva, en uso o sin acceso), se vuelve a abrir el paso 2 con el error.
+- Al terminar, la misma pantalla muestra el resumen («2 of 4 texts recovered») y una fila por texto: recuperado; recuperado con códigos que no están en el archivo de recuperación (con los primeros, que son códigos y no valores); u omitido, con el motivo y qué hacer. «Recover more texts» vuelve al formulario, en el paso 1.
 - La contraseña se borra del formulario después de usarla.
 
 ## Revisión

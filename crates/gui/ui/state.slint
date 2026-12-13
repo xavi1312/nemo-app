@@ -460,7 +460,15 @@ export global AppState {
     callback new-run();
 
     // Recover original data (revert).
+    // The open step of its guided column: 0 Texts, 1 Recovery file, 2 Where
+    // to save. Rust reopens 1 when the recovery file fails and 0 for «Recover
+    // more texts».
+    in-out property <int> revert-step;
     in property <[RevertInput]> revert-inputs;
+    // The names of the texts, for the summary of step 1 (the first ones,
+    // then «…»), and the name of the recovery file, for step 2.
+    in property <string> revert-names;
+    in property <string> revert-map-name;
     // Inputs that are texts (or folders): the ones a run will look at.
     in property <int> revert-ready;
     in-out property <string> revert-map-path;

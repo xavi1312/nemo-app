@@ -1,16 +1,11 @@
 // Recover data: puts the original values back into texts that use the codes
 // of a recovery file (`nemo revert`), for example the answer of the AI. One
-// screen with three numbered parts, and a results state.
+// screen: a guided column of three steps (only the open one is shown whole;
+// the others are a line each), and a results state.
 
 import { LineEdit } from "std-widgets.slint";
 import { Theme, NemoButton, Card, Pill, Icon, RadioDot, VCenter, Page, Footer, ErrorBanner } from "theme.slint";
 import { AppState } from "state.slint";
-
-component PartTitle inherits Text {
-    font-size: 13px;
-    font-weight: 600;
-    color: Theme.text-soft;
-}
 
 component FieldLabel inherits Text {
     font-size: 13px;
@@ -47,6 +42,83 @@ component Choice inherits Rectangle {
         }
     }
     TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// One step of the guided column. Open (2): accent border and its content,
+// passed as children. Done (1): a check, its summary and «Change», which
+// reopens it. Ahead (0): dimmed, with its summary.
+component StepCard inherits Rectangle {
+    in property <int> number;
+    in property <string> title;
+    in property <string> summary;
+    in property <int> state;
+    in property <bool> enabled: true;
+    callback change();
+    background: Theme.surface;
+    border-radius: 14px;
+    border-width: root.state == 2 ? 2px : 1px;
+    border-color: root.state == 2 ? Theme.accent : Theme.border;
+    opacity: root.state == 0 ? 0.6 : 1;
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: root.state == 2 ? 18px : 14px;
+        padding-bottom: root.state == 2 ? 20px : 14px;
+        spacing: 16px;
+        HorizontalLayout {
+            spacing: 12px;
+            VCenter {
+                Rectangle {
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 14px;
+                    background: root.state == 1 ? Theme.ok-bg : root.state == 2 ? Theme.accent : Theme.chip;
+                    if root.state == 1: Icon { shape: "M5 12l5 5 9-10"; tint: Theme.ok; size: 15px; line: 2.5px; }
+                    if root.state != 1: Text {
+                        text: root.number;
+                        font-size: 13px;
+                        font-weight: 700;
+                        color: root.state == 2 ? Theme.accent-text : Theme.muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text { text: root.title; font-size: root.state == 2 ? 16px : 14px; font-weight: 600; }
+                if root.state != 2 && root.summary != "": Text {
+                    text: root.summary;
+                    font-size: 13px;
+                    color: Theme.muted;
+                    overflow: elide;
+                }
+            }
+            if root.state == 1: Rectangle {
+                width: change-label.preferred-width + 16px;
+                accessible-role: button;
+                accessible-label: @tr("Change") + ": " + root.title;
+                accessible-enabled: root.enabled;
+                accessible-action-default => { if root.enabled { root.change(); } }
+                change-label := Text {
+                    text: @tr("Change");
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: root.enabled ? Theme.accent : Theme.faint;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    enabled: root.enabled;
+                    mouse-cursor: root.enabled ? pointer : default;
+                    clicked => { root.change(); }
+                }
+            }
+        }
+        @children
+    }
 }
 
 component HeadCell inherits Text {
@@ -205,16 +277,17 @@ export component RevertScreen inherits Rectangle {
         }
     }
 
-    // The form: texts, recovery file and where to save.
+    // The form: a guided column of three steps.
     if !AppState.revert-done: VerticalLayout {
         Page {
             vertical-stretch: 1;
-            column: 1000px;
+            column: 720px;
             top: 36px;
-            spacing: 22px;
+            spacing: 14px;
 
             VerticalLayout {
                 spacing: 6px;
+                padding-bottom: 8px;
                 alignment: center;
                 Text { text: @tr("Put the original data back"); font-size: 30px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
                 Text {
@@ -226,22 +299,24 @@ export component RevertScreen inherits Rectangle {
                 }
             }
 
-            HorizontalLayout {
-                spacing: 20px;
+            // 1 · Texts with codes.
+            StepCard {
+                number: 1;
+                title: @tr("Texts with codes");
+                state: AppState.revert-step == 0 ? 2 : 1;
+                summary: @tr("{n} text" | "{n} texts" % root.ready) + (AppState.revert-names == "" ? "" : " · " + AppState.revert-names);
+                enabled: !AppState.revert-busy;
+                change => { AppState.revert-step = 0; }
 
-                // 1 · Texts with codes.
-                VerticalLayout {
-                    horizontal-stretch: 1;
+                if AppState.revert-step == 0: VerticalLayout {
                     spacing: 14px;
-                    alignment: start;
-                    PartTitle { text: @tr("1 · Texts with codes"); }
                     Rectangle {
                         background: Theme.surface;
-                        border-radius: 14px;
+                        border-radius: 12px;
                         border-width: 2px;
                         border-color: #B7C9C6;
                         HorizontalLayout {
-                            padding: 18px;
+                            padding: 16px;
                             spacing: 14px;
                             VCenter {
                                 Rectangle {
@@ -264,8 +339,11 @@ export component RevertScreen inherits Rectangle {
                         }
                     }
 
-                    if AppState.revert-inputs.length > 0: Card {
-                        border-radius: 14px;
+                    if AppState.revert-inputs.length > 0: Rectangle {
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        clip: true;
                         VerticalLayout {
                             for input[index] in AppState.revert-inputs: Rectangle {
                                 background: input.text ? transparent : #FAFAF7;
@@ -310,95 +388,114 @@ export component RevertScreen inherits Rectangle {
                             }
                         }
                     }
-                }
 
-                // 2 · Recovery file, 3 · Where to save.
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 14px;
-                    alignment: start;
-                    PartTitle { text: @tr("2 · Recovery file"); }
-                    Card {
-                        border-radius: 14px;
-                        VerticalLayout {
-                            padding-left: 20px;
-                            padding-right: 20px;
-                            padding-top: 18px;
-                            padding-bottom: 18px;
-                            spacing: 12px;
-                            VerticalLayout {
-                                spacing: 6px;
-                                FieldLabel { text: @tr("File"); }
-                                HorizontalLayout {
-                                    height: 40px;
-                                    spacing: 8px;
-                                    LineEdit {
-                                        text <=> AppState.revert-map-path;
-                                        enabled: !AppState.revert-busy;
-                                        placeholder-text: @tr("Choose the recovery file");
-                                        edited => { AppState.revert-changed(); }
-                                    }
-                                    NemoButton { text: @tr("Choose…"); control-height: 40px; enabled: !AppState.revert-busy; clicked => { AppState.revert-choose-map(); } }
-                                }
+                    HorizontalLayout {
+                        alignment: end;
+                        NemoButton {
+                            text: @tr("Continue");
+                            primary: true;
+                            enabled: !AppState.revert-busy && root.ready > 0;
+                            clicked => { AppState.revert-step = 1; }
+                        }
+                    }
+                }
+            }
+
+            // 2 · Recovery file.
+            StepCard {
+                number: 2;
+                title: @tr("Recovery file");
+                state: AppState.revert-step == 1 ? 2 : AppState.revert-step > 1 ? 1 : 0;
+                summary: AppState.revert-step > 1 ? AppState.revert-map-name : @tr("The same file and password you used to protect the documents.");
+                enabled: !AppState.revert-busy;
+                change => { AppState.revert-step = 1; }
+
+                if AppState.revert-step == 1: VerticalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        spacing: 6px;
+                        FieldLabel { text: @tr("File"); }
+                        HorizontalLayout {
+                            height: 40px;
+                            spacing: 8px;
+                            LineEdit {
+                                text <=> AppState.revert-map-path;
+                                enabled: !AppState.revert-busy;
+                                placeholder-text: @tr("Choose the recovery file");
+                                edited => { AppState.revert-changed(); }
                             }
-                            VerticalLayout {
-                                spacing: 6px;
-                                FieldLabel { text: @tr("Password"); }
-                                LineEdit {
-                                    input-type: password;
-                                    text <=> AppState.revert-password;
-                                    enabled: !AppState.revert-busy;
-                                    edited => { AppState.revert-changed(); }
-                                }
-                            }
-                            Text {
-                                text: @tr("The same file and password you used to protect the documents.");
-                                font-size: 12px;
-                                color: Theme.muted;
-                                wrap: word-wrap;
+                            NemoButton { text: @tr("Choose…"); control-height: 40px; enabled: !AppState.revert-busy; clicked => { AppState.revert-choose-map(); } }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 6px;
+                        FieldLabel { text: @tr("Password"); }
+                        LineEdit {
+                            input-type: password;
+                            text <=> AppState.revert-password;
+                            enabled: !AppState.revert-busy;
+                            edited => { AppState.revert-changed(); }
+                        }
+                    }
+                    Text {
+                        text: @tr("The same file and password you used to protect the documents.");
+                        font-size: 12px;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        NemoButton {
+                            text: @tr("Continue");
+                            primary: true;
+                            enabled: !AppState.revert-busy && AppState.revert-map-path != "" && AppState.revert-password != "";
+                            clicked => { AppState.revert-step = 2; }
+                        }
+                    }
+                }
+            }
+
+            // 3 · Where to save: the last step, so it is never shown as done.
+            StepCard {
+                number: 3;
+                title: @tr("Where to save");
+                state: AppState.revert-step == 2 ? 2 : 0;
+                summary: !root.in-folder ? @tr("Next to each text, as name.reverted.md")
+                    : AppState.revert-output == "" ? @tr("In a folder…") : AppState.revert-output;
+
+                if AppState.revert-step == 2: VerticalLayout {
+                    Choice {
+                        title: @tr("Next to each text");
+                        hint: @tr("As name.reverted.md. Existing files are never overwritten.");
+                        selected: !root.in-folder;
+                        clicked => {
+                            if !AppState.revert-busy {
+                                root.picked = false;
+                                AppState.revert-output = "";
+                                AppState.revert-changed();
                             }
                         }
                     }
-
-                    PartTitle { text: @tr("3 · Where to save"); }
-                    Card {
-                        border-radius: 14px;
-                        VerticalLayout {
-                            padding: 6px;
-                            Choice {
-                                title: @tr("Next to each text");
-                                hint: @tr("As name.reverted.md. Existing files are never overwritten.");
-                                selected: !root.in-folder;
-                                clicked => {
-                                    if !AppState.revert-busy {
-                                        root.picked = false;
-                                        AppState.revert-output = "";
-                                        AppState.revert-changed();
-                                    }
-                                }
-                            }
-                            Choice {
-                                title: @tr("In a folder…");
-                                hint: @tr("The results are saved in this folder, which must be empty or new.");
-                                selected: root.in-folder;
-                                clicked => {
-                                    if !AppState.revert-busy { root.picked = true; }
-                                }
-                            }
-                            if root.in-folder: HorizontalLayout {
-                                height: 52px;
-                                padding: 8px;
-                                padding-left: 42px;
-                                spacing: 8px;
-                                LineEdit {
-                                    text <=> AppState.revert-output;
-                                    enabled: !AppState.revert-busy;
-                                    placeholder-text: @tr("Choose a folder");
-                                    edited => { AppState.revert-changed(); }
-                                }
-                                NemoButton { text: @tr("Choose…"); control-height: 36px; enabled: !AppState.revert-busy; clicked => { AppState.revert-choose-output(); } }
-                            }
+                    Choice {
+                        title: @tr("In a folder…");
+                        hint: @tr("The results are saved in this folder, which must be empty or new.");
+                        selected: root.in-folder;
+                        clicked => {
+                            if !AppState.revert-busy { root.picked = true; }
                         }
+                    }
+                    if root.in-folder: HorizontalLayout {
+                        height: 52px;
+                        padding: 8px;
+                        padding-left: 42px;
+                        spacing: 8px;
+                        LineEdit {
+                            text <=> AppState.revert-output;
+                            enabled: !AppState.revert-busy;
+                            placeholder-text: @tr("Choose a folder");
+                            edited => { AppState.revert-changed(); }
+                        }
+                        NemoButton { text: @tr("Choose…"); control-height: 36px; enabled: !AppState.revert-busy; clicked => { AppState.revert-choose-output(); } }
                     }
                 }
             }
@@ -407,7 +504,7 @@ export component RevertScreen inherits Rectangle {
         }
 
         Footer {
-            column: 1000px;
+            column: 720px;
             HorizontalLayout {
                 padding-top: 16px;
                 padding-bottom: 16px;
