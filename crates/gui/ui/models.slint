@@ -1,9 +1,9 @@
-// Models: the optional local models that find more personal data, and
-// whether each one is used when analysing.
+// Preferences: the updates of Nemo and, below them, the optional local models
+// that find more personal data and whether each one is used when analysing.
 
-import { ProgressIndicator } from "std-widgets.slint";
-import { Theme, NemoButton, Card, Pill, Icon, VCenter, Page } from "theme.slint";
+import { Theme, NemoButton, Card, Pill, Icon, VCenter, Page, ProgressBar } from "theme.slint";
 import { AppState } from "state.slint";
+import { UpdatesCard } from "update.slint";
 
 // An on/off switch.
 component Toggle inherits Rectangle {
@@ -125,8 +125,7 @@ component ModelCard inherits Card {
                     }
                     NemoButton { text: @tr("Cancel"); quiet: true; control-height: 20px; font-size: 12px; clicked => { AppState.model-cancel(); } }
                 }
-                ProgressIndicator {
-                    height: 6px;
+                ProgressBar {
                     indeterminate: AppState.model-total-mb == 0;
                     progress: AppState.model-total-mb == 0 ? 0 : AppState.model-downloaded-mb / AppState.model-total-mb;
                 }
@@ -181,9 +180,13 @@ export component ModelsScreen inherits Rectangle {
         top: 36px;
         spacing: 20px;
 
+        Text { text: @tr("Preferences"); font-size: 28px; font-weight: 700; }
+
+        UpdatesCard { }
+
         VerticalLayout {
             spacing: 6px;
-            Text { text: @tr("Detection models"); font-size: 28px; font-weight: 700; }
+            Text { text: @tr("Detection models"); font-size: 20px; font-weight: 700; }
             Text {
                 text: @tr("Optional extras that find more personal data. They run on this computer: installing downloads the model once and checks its signature. Your documents are never sent.");
                 font-size: 15px;

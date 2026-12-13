@@ -215,10 +215,20 @@ jobs:
             ${{ steps.cargo-dist.outputs.paths }}
             ${{ env.BUILD_MANIFEST_NAME }}
 
+  custom-package-gui-macos:
+    needs:
+      - plan
+    # Fixed by hand: dist 0.34.0 renders this path as `$/.github/...`.
+    uses: ./.github/workflows/package-gui-macos.yml
+    with:
+      plan: ${{ needs.plan.outputs.val }}
+    secrets: inherit
   custom-sign-release:
     needs:
       - plan
       - build-local-artifacts
+      # Added by hand: the GUI .dmg must exist before it can be signed.
+      - custom-package-gui-macos
     # Fixed by hand: dist 0.34.0 renders this path as `$/.github/...`.
     uses: ./.github/workflows/sign-release.yml
     with:
@@ -230,9 +240,10 @@ jobs:
       - plan
       - build-local-artifacts
       - build-global-artifacts
+      - custom-package-gui-macos
       - custom-sign-release
     # Only run if we're "publishing", and only if plan, local and global didn't fail (skipped is fine)
-    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.custom-sign-release.result == 'skipped' || needs.custom-sign-release.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.custom-package-gui-macos.result == 'skipped' || needs.custom-package-gui-macos.result == 'success') && (needs.custom-sign-release.result == 'skipped' || needs.custom-sign-release.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     runs-on: "ubuntu-22.04"

@@ -9,6 +9,21 @@ use std::io::{Read, Write};
 /// Largest signature file accepted.
 pub const MAX_SIGNATURE_BYTES: u64 = 8 * 1024;
 
+/// Public key that signs release packages (models and the GUI update): the
+/// release key built into nemo. `None` when the build embedded none.
+///
+/// Debug builds (the test suite) accept another key from
+/// `NEMO_TEST_RELEASE_PUBLIC_KEY`, so the tests can sign fake packages.
+/// Release builds compile this out and always use the built-in key.
+pub(crate) fn release_public_key() -> Option<String> {
+    #[cfg(debug_assertions)]
+    if let Some(key) = std::env::var_os("NEMO_TEST_RELEASE_PUBLIC_KEY") {
+        return Some(key.to_string_lossy().into_owned());
+    }
+    let key = env!("NEMO_RELEASE_PUBLIC_KEY");
+    (!key.is_empty()).then(|| key.to_owned())
+}
+
 /// Why a signature was refused. Callers turn it into their own message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignatureError {

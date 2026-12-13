@@ -26,15 +26,20 @@ install-updater = false
 # to the draft and publishes it.
 dispatch-releases = true
 create-release = false
-# Signs every archive with minisign before `host` attaches the files to the
-# release, so `nemo update` never sees a published release without signatures.
-global-artifacts-jobs = ["./sign-release"]
+# package-gui-macos builds Nemo.app into nemo-gui-aarch64-apple-darwin.dmg
+# (dist cannot build .app bundles, so nemo-gui keeps `dist = false`).
+# sign-release signs every archive and the .dmg with minisign before `host`
+# attaches the files to the release, so `nemo update` never sees a published
+# release without signatures. dist does not order custom jobs, so release.yml
+# makes custom-sign-release wait for custom-package-gui-macos by hand.
+global-artifacts-jobs = ["./package-gui-macos", "./sign-release"]
 # Submits each new version to winget once the release is published.
 post-announce-jobs = ["./publish-winget"]
 # dist 0.34.0 renders custom jobs as `uses: $/.github/workflows/...`, which
 # GitHub rejects; release.yml is fixed by hand to `./`, so dist must accept a
 # release.yml that differs from its output. To regenerate release.yml, remove
-# this line, run `dist generate`, restore it and fix every custom job path again.
+# this line, run `dist generate`, restore it, fix every custom job path again
+# and make custom-sign-release need custom-package-gui-macos again.
 allow-dirty = ["ci"]
 # The prebuilt ONNX Runtime that `ort` links for NER uses the dynamic MSVC
 # runtime, so nemo.exe does too: with a static CRT the link fails with
@@ -42,8 +47,8 @@ allow-dirty = ["ci"]
 # SPEC.md (NER platforms) already says.
 msvc-crt-static = false
 # Builds only the packages dist publishes (`cargo build -p nemo-cli`) instead
-# of the whole workspace. nemo-gui is not released yet, and its Slint font
-# stack needs fontconfig's development files on Linux.
+# of the whole workspace. nemo-gui is packaged by package-gui-macos instead,
+# and its Slint font stack needs fontconfig's development files on Linux.
 precise-builds = true
 
 # Pin the actions of the generated release workflow to commit SHAs, as in

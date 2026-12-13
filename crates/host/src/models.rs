@@ -502,15 +502,7 @@ fn latest_package(
 /// `NEMO_TEST_RELEASE_PUBLIC_KEY`, so the tests can sign fake packages.
 /// Release builds compile this out and always use the built-in key.
 fn public_key() -> Result<String, ModelError> {
-    #[cfg(debug_assertions)]
-    if let Some(key) = std::env::var_os("NEMO_TEST_RELEASE_PUBLIC_KEY") {
-        return Ok(key.to_string_lossy().into_owned());
-    }
-    let key = env!("NEMO_RELEASE_PUBLIC_KEY");
-    if key.is_empty() {
-        return Err(ModelError::NoKey);
-    }
-    Ok(key.to_owned())
+    crate::package::release_public_key().ok_or(ModelError::NoKey)
 }
 
 /// Held while the model directory changes, so two changes never run at once.
@@ -1368,11 +1360,14 @@ mod tests {
                 tag_name: tag.to_owned(),
                 draft,
                 prerelease,
+                body: None,
+                html_url: String::new(),
                 assets: assets
                     .iter()
                     .map(|name| Asset {
                         name: (*name).to_owned(),
                         browser_download_url: format!("https://example.com/{name}"),
+                        size: 0,
                     })
                     .collect(),
             }

@@ -1,6 +1,6 @@
 // Main window (SPEC «Interfaz gráfica», design C): a header and one screen.
 // The wizard protects documents in five steps (Documents, How to protect,
-// Review, Save, Done); Recover data and Models are screens of their own that
+// Review, Save, Done); Recover data and Preferences are screens of their own that
 // leave the wizard where it was.
 
 import { Theme, TopBar } from "theme.slint";
@@ -12,6 +12,7 @@ import { SaveScreen } from "save.slint";
 import { DoneScreen } from "done.slint";
 import { ModelsScreen } from "models.slint";
 import { RevertScreen } from "revert.slint";
+import { UpdateBadge } from "update.slint";
 import { LanguageChoice } from "language.slint";
 
 export { LanguageChoice }
@@ -30,7 +31,7 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
 
     VerticalLayout {
-        TopBar { }
+        TopBar { UpdateBadge { } }
         Rectangle {
             vertical-stretch: 1;
             if AppState.screen == 0 && AppState.step == 0: DocumentsScreen { }

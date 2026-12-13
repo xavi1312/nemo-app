@@ -10,7 +10,7 @@ use crate::ui::{AppWindow, LanguageChoice};
 /// time, and saves the language the user picks in the header menu.
 pub fn install(window: &AppWindow) {
     let path = prefs::preferences_path();
-    let saved = path.as_deref().and_then(prefs::load);
+    let saved = path.as_deref().and_then(|path| prefs::load(path).language);
     show(window, prefs::initial(saved, &prefs::system_locales()));
 
     let weak = window.as_weak();
@@ -25,7 +25,7 @@ pub fn install(window: &AppWindow) {
         // Without a config folder, or if it cannot be written, the language
         // still changes for this session.
         if let Some(path) = &path
-            && let Err(err) = prefs::save(path, language)
+            && let Err(err) = prefs::save_language(path, language)
         {
             eprintln!("nemo-gui: cannot save the interface language: {err}");
         }

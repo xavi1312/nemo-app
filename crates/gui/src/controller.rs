@@ -110,6 +110,7 @@ fn install_with(window: &AppWindow, session: Shared) {
     let state = window.global::<AppState>();
     crate::models::refresh_status(&state);
     crate::models::install(window);
+    crate::update::install(window);
 
     let weak = window.as_weak();
     let revert = crate::revert::SharedRevert::default();

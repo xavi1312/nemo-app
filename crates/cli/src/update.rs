@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, anyhow, bail};
+use nemo_host::app_update::{Version, compare_versions};
 use nemo_host::net::{Agent, REPOSITORY, asset_url, download, latest_release};
 use nemo_host::package::{LimitedWriter, MAX_SIGNATURE_BYTES, SignatureError, verify_signature};
 
@@ -135,11 +136,9 @@ fn managed_by(exe: &Path) -> Option<Manager> {
 }
 
 /// The latest version if it is newer than `current`; `None` when up to date.
-fn newer_version(current: &str, latest_tag: &str) -> anyhow::Result<Option<semver::Version>> {
-    let current = semver::Version::parse(current).context("invalid current version")?;
-    let latest = semver::Version::parse(latest_tag.trim_start_matches('v'))
-        .with_context(|| format!("the latest release tag {latest_tag:?} is not a version"))?;
-    Ok((latest > current).then_some(latest))
+/// The comparison is shared with the GUI (`nemo_host::app_update`).
+fn newer_version(current: &str, latest_tag: &str) -> anyhow::Result<Option<Version>> {
+    Ok(compare_versions(current, latest_tag)?)
 }
 
 /// The release archive for `target`, as named by cargo-dist.

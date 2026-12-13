@@ -3,7 +3,7 @@
 // only for data categories. The font is the system sans-serif; codes use the
 // monospace one.
 
-import { ProgressIndicator, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { AppState } from "state.slint";
 import { LanguageChoice } from "language.slint";
 
@@ -36,6 +36,9 @@ export global Theme {
     out property <color> warn-border: #F1DFC2;
     out property <color> warn-pill: #FFF1DC;
     out property <color> warn-pill-text: #7A4200;
+    // The update badge: orange, and its soft ring.
+    out property <color> update: #C2610C;
+    out property <color> update-ring: #FCE7D2;
     // Success, information and errors.
     out property <color> ok: #0A5C40;
     out property <color> ok-bg: #E2F4EC;
@@ -284,9 +287,9 @@ component PreferencesButton inherits Rectangle {
 }
 
 // The header: the logo, the progress of the wizard as text (or the way back
-// to it from Recover and Models) and, on the right, «Recover data», the
-// interface language and the icon-only Preferences button, which opens
-// Models. Reads and sets `AppState.screen` and `AppState.step`; nothing
+// to it from Recover and Preferences) and, on the right, the children (the
+// update badge), «Recover data», the interface language and the icon-only
+// Preferences button, which opens Preferences. Reads and sets `AppState.screen` and `AppState.step`; nothing
 // switches while a task runs.
 export component TopBar inherits Rectangle {
     background: Theme.surface;
@@ -362,6 +365,8 @@ export component TopBar inherits Rectangle {
             horizontal-stretch: 1;
             alignment: end;
             spacing: 6px;
+            // The update badge, when there is an update.
+            @children
             VCenter {
                 HeaderButton {
                     text: @tr("Recover data");
@@ -465,7 +470,7 @@ export component TopBar inherits Rectangle {
                     }
                 }
             } }
-            // Preferences opens the Models screen.
+            // Preferences opens the Preferences screen (Updates and the models).
             VCenter {
                 PreferencesButton {
                     active: AppState.screen == 2;
@@ -546,14 +551,39 @@ export component Page inherits Rectangle {
     }
 }
 
+// A thin progress bar in the accent colour (the standard widget follows the
+// system accent, which is not Nemo's). `indeterminate` slides a segment
+// while the total is unknown.
+export component ProgressBar inherits Rectangle {
+    in property <float> progress;
+    in property <bool> indeterminate;
+    height: 6px;
+    border-radius: self.height / 2;
+    background: Theme.border;
+    clip: true;
+    if !root.indeterminate: Rectangle {
+        x: 0;
+        width: root.width * max(0, min(1, root.progress));
+        height: root.height;
+        border-radius: root.border-radius;
+        background: Theme.accent;
+    }
+    if root.indeterminate: Rectangle {
+        width: root.width * 0.3;
+        x: root.width * 1.3 * Math.mod(animation-tick() / 1400ms, 1) - self.width;
+        height: root.height;
+        border-radius: root.border-radius;
+        background: Theme.accent;
+    }
+}
+
 // The progress and cancel control shown in a footer while a task runs.
 export component TaskProgress inherits HorizontalLayout {
     in property <string> text;
     spacing: 14px;
     VCenter {
         width: 160px;
-        ProgressIndicator {
-            height: 6px;
+        ProgressBar {
             progress: AppState.progress-total == 0 ? 0 : AppState.progress-index / AppState.progress-total;
         }
     }
