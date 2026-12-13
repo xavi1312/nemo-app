@@ -106,7 +106,8 @@ pub fn install(window: &AppWindow) {
     install_with(window, Arc::default());
 }
 
-fn install_with(window: &AppWindow, session: Shared) {
+/// Wires every callback; returns the Recover data session (for tests).
+fn install_with(window: &AppWindow, session: Shared) -> crate::revert::SharedRevert {
     let state = window.global::<AppState>();
     crate::models::refresh_status(&state);
     crate::models::install(window);
@@ -116,6 +117,7 @@ fn install_with(window: &AppWindow, session: Shared) {
     let revert = crate::revert::SharedRevert::default();
     crate::revert::install(window, revert.clone());
     install_drop(window, &session, &revert);
+    let revert_session = revert.clone();
 
     macro_rules! on {
         ($setter:ident, |$ui:ident, $s:ident $(, $arg:ident)*| $body:block) => {{
@@ -359,6 +361,7 @@ fn install_with(window: &AppWindow, session: Shared) {
     if let Some(ui) = weak.upgrade() {
         refresh_inputs(&ui, &session);
     }
+    revert_session
 }
 
 fn index(value: i32) -> usize {
@@ -2715,6 +2718,7 @@ mod ui_tests {
         window: Rc<MinimalSoftwareWindow>,
         queue: Queue,
         app: AppWindow,
+        revert: crate::revert::SharedRevert,
     }
 
     impl Ui {
@@ -2729,8 +2733,13 @@ mod ui_tests {
             let app = AppWindow::new().unwrap();
             window.set_size(slint::PhysicalSize::new(1280, 800));
             app.show().unwrap();
-            install_with(&app, session.clone());
-            Self { window, queue, app }
+            let revert = install_with(&app, session.clone());
+            Self {
+                window,
+                queue,
+                app,
+                revert,
+            }
         }
 
         fn state(&self) -> AppState<'_> {
@@ -2918,5 +2927,29 @@ mod ui_tests {
         ui.state().invoke_new_run();
         assert!(!ui.state().get_keep_format());
         assert_eq!(ui.state().get_output_extension().as_str(), "md");
+
+        // Recover data: a recovery file that fails reopens its step, and
+        // «Recover more texts» goes back to the first one.
+        let texts = std::env::temp_dir().join(format!("nemo-gui-ui-revert-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&texts);
+        std::fs::create_dir_all(&texts).unwrap();
+        std::fs::write(texts.join("answer.md"), "Hello [PERSON_01].").unwrap();
+        ui.state().set_screen(1);
+        crate::revert::add_inputs(&ui.app, &ui.revert, vec![texts.join("answer.md")]);
+        ui.state()
+            .set_revert_map_path(display(&texts.join("missing.nemomap")).into());
+        ui.state().set_revert_password("invented-pass".into());
+        ui.state().set_revert_step(2);
+        ui.state().invoke_revert_run();
+        ui.pump("recovering", |ui| !ui.state().get_revert_busy());
+        let _ = std::fs::remove_dir_all(&texts);
+        assert_eq!(ui.state().get_revert_error_code(), code::RECOVERY_NOT_FOUND);
+        assert_eq!(
+            ui.state().get_revert_step(),
+            1,
+            "the recovery file step reopens"
+        );
+        ui.state().invoke_revert_more();
+        assert_eq!(ui.state().get_revert_step(), 0);
     }
 }

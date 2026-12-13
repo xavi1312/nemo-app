@@ -461,8 +461,8 @@ msgid "Add the AI's answer saved as .md or .txt. Nemo replaces codes such as [PE
 msgstr "Añade la respuesta de la IA guardada como .md o .txt. Nemo sustituye los códigos como [PERSON_01] en una copia; tus textos no se modifican."
 
 #: revert.slint
-msgid "1 · Texts with codes"
-msgstr "1 · Textos con códigos"
+msgid "Texts with codes"
+msgstr "Textos con códigos"
 
 #: revert.slint
 msgid "Drop texts or folders"
@@ -481,10 +481,6 @@ msgid "only .md and .txt"
 msgstr "solo .md y .txt"
 
 #: revert.slint
-msgid "2 · Recovery file"
-msgstr "2 · Archivo de recuperación"
-
-#: revert.slint
 msgid "File"
 msgstr "Archivo"
 
@@ -495,10 +491,6 @@ msgstr "Elige el archivo de recuperación"
 #: revert.slint
 msgid "The same file and password you used to protect the documents."
 msgstr "El mismo archivo y la misma contraseña que usaste para proteger los documentos."
-
-#: revert.slint
-msgid "3 · Where to save"
-msgstr "3 · Dónde guardar"
 
 #: revert.slint
 msgid "Next to each text"
@@ -553,6 +545,20 @@ msgstr[1] "Recuperar {n} textos"
 #: revert.slint
 msgid "Recover original data"
 msgstr "Recuperar datos originales"
+
+#: revert.slint
+msgid "Change"
+msgstr "Cambiar"
+
+#: revert.slint
+msgid "Next to each text, as name.reverted.md"
+msgstr "Junto a cada texto, como name.reverted.md"
+
+#: revert.slint
+msgid "{n} text"
+msgid_plural "{n} texts"
+msgstr[0] "{n} texto"
+msgstr[1] "{n} textos"
 
 #: review.slint
 msgid "Clear search"
@@ -1121,12 +1127,21 @@ msgid "No model of this kind has been published yet."
 msgstr "Todavía no se ha publicado ningún modelo de este tipo."
 
 #: theme.slint
-msgid "Back to protecting documents"
-msgstr "Volver a proteger documentos"
+msgid "Protect documents"
+msgstr "Proteger documentos"
 
 #: theme.slint
 msgid "Recover data"
 msgstr "Recuperar datos"
+
+#: theme.slint
+msgid "Texts"
+msgstr "Textos"
+
+#: theme.slint
+#: revert.slint
+msgid "Where to save"
+msgstr "Dónde guardar"
 
 #: theme.slint
 msgid "Interface language: {}"
