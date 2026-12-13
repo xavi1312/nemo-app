@@ -363,14 +363,26 @@ pub(super) fn load_list(data: &str) -> HashSet<String> {
 /// True when only spaces or tabs separate the two tokens.
 fn is_space_gap(text: &str, a: &Token<'_>, b: &Token<'_>) -> bool {
     let gap = &text[a.end..b.start];
-    !gap.is_empty() && gap.chars().all(|c| c == ' ' || c == '\t')
+    !gap.is_empty() && gap.chars().all(is_horizontal_space)
+}
+
+/// A space, a tab or another horizontal Unicode space (non-breaking, narrow
+/// non-breaking, en/em spaces…). The text itself is never normalized, so
+/// offsets stay byte-correct.
+fn is_horizontal_space(c: char) -> bool {
+    c == '\t'
+        || (c.is_whitespace()
+            && !matches!(
+                c,
+                '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+            ))
 }
 
 /// True for `Sr. Pérez`, `Sr.Pérez` and `Don Juan`.
 fn is_title_gap(text: &str, title: &Token<'_>, name: &Token<'_>) -> bool {
     let gap = &text[title.end..name.start];
     let rest = gap.strip_prefix('.').unwrap_or(gap);
-    (gap.starts_with('.') || !rest.is_empty()) && rest.chars().all(|c| c == ' ' || c == '\t')
+    (gap.starts_with('.') || !rest.is_empty()) && rest.chars().all(is_horizontal_space)
 }
 
 /// The last [`LABEL_WINDOW_CHARS`] characters before `end`.
