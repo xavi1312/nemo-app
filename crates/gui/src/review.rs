@@ -433,6 +433,8 @@ struct LastAdd {
     hit_counts: Vec<usize>,
     /// The value was already listed as added by hand.
     was_manual: bool,
+    /// The decision the value had, which the add overrode.
+    decision: Option<Decision>,
 }
 
 /// A value found in the text window, in the order of the text.
@@ -1175,6 +1177,8 @@ impl ReviewState {
         if let Some(i) = index {
             let id = self.values[i].id.clone();
             let was_manual = self.manual.contains(&id);
+            // Adding by hand overrides an earlier leave or discard.
+            let decision = self.decisions.insert(id.clone(), Decision::Replace);
             if !was_manual {
                 self.manual.push(id.clone());
             }
@@ -1182,6 +1186,7 @@ impl ReviewState {
                 id,
                 hit_counts,
                 was_manual,
+                decision,
             });
         }
         Ok(index)
@@ -1201,6 +1206,10 @@ impl ReviewState {
         for (analysis, &count) in self.analyses.iter_mut().zip(&last.hit_counts) {
             analysis.hits.truncate(count);
         }
+        match last.decision {
+            Some(decision) => self.decisions.insert(last.id.clone(), decision),
+            None => self.decisions.remove(&last.id),
+        };
         if !last.was_manual {
             self.manual.retain(|m| m != &last.id);
         }
@@ -1222,9 +1231,15 @@ impl ReviewState {
         found.add_to(&mut analyses).ok()?;
         let values = review_values(&analyses);
         let target = &values[locate(&values, first)?];
+        let target_id = target.id.clone();
         let decisions = &self.decisions;
+        // The add overrides an earlier decision on this value.
         let tokens = preview_tokens(&analyses, &self.map, &|id| {
-            decision_of(decisions, &values, id)
+            if id == &target_id {
+                Some(Decision::Replace)
+            } else {
+                decision_of(decisions, &values, id)
+            }
         });
         tokens.get(&target.id).cloned()
     }
@@ -1837,6 +1852,50 @@ mod tests {
         let sol = index_of(&state, "Sol");
         assert_eq!(state.decision(sol), Some(Decision::Replace));
         assert!(state.is_replaced(sol));
+    }
+
+    #[test]
+    fn adding_by_hand_overrides_an_earlier_leave() {
+        let mut state = big();
+        let sol = index_of(&state, "Sol");
+        state.decide(sol, Action::Leave);
+        assert!(!state.is_replaced(sol));
+        // The code announced before the add is a real one.
+        let person = category_index(Category::Person);
+        assert!(state.manual_code("Sol", person).is_some());
+        let found = state.find("Sol", Category::Person).unwrap();
+        let index = state.add(found).unwrap().unwrap();
+        assert!(state.is_replaced(index), "hidden everywhere");
+        let listed = state.files()[0]
+            .rows
+            .iter()
+            .any(|r| r.manual && r.text == "Sol");
+        assert!(listed, "listed as added by hand");
+    }
+
+    #[test]
+    fn adding_by_hand_overrides_an_earlier_discard_of_a_sure_value() {
+        let mut state = big();
+        let laura = index_of(&state, "Laura Gomez");
+        state.decide(laura, Action::Leave);
+        assert_eq!(state.decision(laura), Some(Decision::Discard));
+        let found = state.find("Laura Gomez", Category::Person).unwrap();
+        let index = state.add(found).unwrap().unwrap();
+        assert!(state.is_replaced(index));
+    }
+
+    #[test]
+    fn undoing_an_add_that_overrode_a_leave_brings_the_leave_back() {
+        let mut state = big();
+        let sol = index_of(&state, "Sol");
+        state.decide(sol, Action::Leave);
+        let found = state.find("Sol", Category::Person).unwrap();
+        let index = state.add(found).unwrap().unwrap();
+        state.undo_manual(index);
+        let sol = index_of(&state, "Sol");
+        assert_eq!(state.decision(sol), Some(Decision::Leave));
+        assert!(!state.is_replaced(sol));
+        assert!(state.files()[0].rows.iter().all(|r| !r.manual));
     }
 
     #[test]

@@ -2484,6 +2484,32 @@ mod tests {
     }
 
     #[test]
+    fn a_value_added_by_hand_after_leaving_it_is_hidden_and_the_toast_is_true() {
+        let session = terms_session("manual-after-leave");
+        let index = {
+            let guard = lock(&session);
+            let review = guard.review.as_ref().unwrap();
+            review
+                .values()
+                .iter()
+                .position(|v| v.value == "Ana Zorbaldo")
+                .unwrap()
+        };
+        decide_value(&session, index, Action::Leave);
+        assert!(!lock(&session).review.as_ref().unwrap().is_replaced(index));
+        found(&session, "Ana Zorbaldo");
+        assert_eq!(add_manual(&session, false), Added::Done);
+        let guard = lock(&session);
+        let toast = guard.toast.as_ref().unwrap();
+        assert!(guard.review.as_ref().unwrap().is_replaced(toast.index));
+        assert!(
+            toast.code.chars().any(|c| c.is_ascii_digit()),
+            "a real code, not a prefix: {}",
+            toast.code
+        );
+    }
+
+    #[test]
     fn the_window_cannot_be_closed_while_saving() {
         assert_eq!(close_response(true), CloseRequestResponse::KeepWindowShown);
         assert_eq!(close_response(false), CloseRequestResponse::HideWindow);
