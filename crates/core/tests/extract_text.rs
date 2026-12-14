@@ -197,3 +197,28 @@ fn soft_hyphens_are_removed() {
     let text = "P\u{AD}érez 1234\u{AD}5678Z";
     assert_eq!(extract(Format::Txt, text.as_bytes()), "Pérez 12345678Z\n");
 }
+
+#[test]
+fn a_ragged_table_is_padded_to_its_widest_row() {
+    assert_eq!(
+        extract(Format::Csv, b"a,b,c\nd\ne,f\n"),
+        "| a | b | c |\n|---|---|---|\n| d |  |  |\n| e | f |  |\n"
+    );
+}
+
+#[test]
+fn a_csv_that_would_render_too_many_cells_is_rejected() {
+    // 1000 rows padded to the 50,001 fields of the first one: just over 50
+    // million cells, from a ~50 KB file.
+    let mut csv = ",".repeat(50_000);
+    csv.push('\n');
+    csv.push_str(&"x\n".repeat(999));
+    let err = extract_bytes(
+        Format::Csv,
+        csv.as_bytes(),
+        &CancellationToken::new(),
+        &NoProgress,
+    )
+    .expect_err("too large");
+    assert!(matches!(err, ExtractError::TooLarge { .. }));
+}

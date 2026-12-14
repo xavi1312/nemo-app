@@ -281,7 +281,7 @@ fn extract_inner(
     let mut textless_pages = 0;
     let raw = match format {
         Format::Txt | Format::Markdown => Raw::text(text::decode(bytes)),
-        Format::Csv | Format::Tsv => Raw::text(text::delimited(bytes, format)),
+        Format::Csv | Format::Tsv => Raw::text(text::delimited(bytes, format)?),
         Format::Json => Raw::text(text::json(bytes)?),
         Format::Docx => Raw::text(docx::extract(bytes)?),
         Format::Odt => Raw::text(odt::extract(bytes)?),

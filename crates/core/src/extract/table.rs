@@ -1,22 +1,41 @@
 //! Markdown table rendering.
 
+use super::ExtractError;
 use crate::rewrite::source::{Sink, push_char, trim};
+
+/// Most cells (rows x widest row) a table may render. Padding makes the output
+/// grow with that product, not with the size of the input.
+pub(super) const MAX_CELLS: u64 = 50_000_000;
+
+/// The `limit` label of the error raised when a table exceeds [`MAX_CELLS`].
+const LIMIT: &str = "maximum number of table cells";
+
+/// Fails with [`ExtractError::TooLarge`] when `rows` x `columns` exceeds
+/// [`MAX_CELLS`].
+pub(super) fn check_size(rows: u64, columns: u64) -> Result<(), ExtractError> {
+    if rows.saturating_mul(columns) > MAX_CELLS {
+        return Err(ExtractError::TooLarge { limit: LIMIT });
+    }
+    Ok(())
+}
 
 /// Renders rows as a Markdown table; the first row is the header. Short rows
 /// are padded, `|` is escaped and line breaks inside cells become spaces.
-/// Returns an empty string when there are no rows.
-pub(super) fn render(rows: &[Vec<String>]) -> String {
+/// Returns an empty string when there are no rows, and an error when the
+/// padded table would exceed [`MAX_CELLS`].
+pub(super) fn render(rows: &[Vec<String>]) -> Result<String, ExtractError> {
     render_with(rows)
 }
 
 /// [`render`] for any sink: cell text keeps its origin, the table syntax has
 /// none.
-pub(super) fn render_with<T: Sink>(rows: &[Vec<T>]) -> T {
+pub(super) fn render_with<T: Sink>(rows: &[Vec<T>]) -> Result<T, ExtractError> {
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
     let mut out = T::default();
     if columns == 0 {
-        return out;
+        return Ok(out);
     }
+    check_size(rows.len() as u64, columns as u64)?;
     let empty = T::default();
     for (i, row) in rows.iter().enumerate() {
         out.push_plain("|");
@@ -32,7 +51,7 @@ pub(super) fn render_with<T: Sink>(rows: &[Vec<T>]) -> T {
             out.push_plain("\n");
         }
     }
-    out
+    Ok(out)
 }
 
 /// Appends a trimmed cell: `\r\n`, `\n` and `\r` become a space and `|` is
@@ -66,13 +85,16 @@ mod tests {
 
     #[test]
     fn empty_rows_render_nothing() {
-        assert_eq!(render(&[]), "");
-        assert_eq!(render(&[vec![]]), "");
+        assert_eq!(render(&[]).ok().as_deref(), Some(""));
+        assert_eq!(render(&[vec![]]).ok().as_deref(), Some(""));
     }
 
     #[test]
     fn single_row_is_a_header_only_table() {
-        assert_eq!(render(&[vec!["a".into()]]), "| a |\n|---|\n");
+        assert_eq!(
+            render(&[vec!["a".into()]]).ok().as_deref(),
+            Some("| a |\n|---|\n")
+        );
     }
 
     #[test]
@@ -82,8 +104,15 @@ mod tests {
             vec!["\r\r\n|".to_owned()],
         ];
         assert_eq!(
-            render(&rows),
-            "| a\\|b | x y z w |\n|---|---|\n| \\| |  |\n"
+            render(&rows).ok().as_deref(),
+            Some("| a\\|b | x y z w |\n|---|---|\n| \\| |  |\n")
         );
+    }
+
+    #[test]
+    fn the_cell_limit_is_inclusive() {
+        assert!(super::check_size(5_000, 10_000).is_ok());
+        assert!(super::check_size(5_000, 10_001).is_err());
+        assert!(super::check_size(u64::MAX, u64::MAX).is_err());
     }
 }

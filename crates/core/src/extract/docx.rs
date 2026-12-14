@@ -386,7 +386,7 @@ fn parse_part<T: Sink>(
                 }
                 "tbl" => {
                     if let Some(t) = tables.pop() {
-                        finish_table(t, &mut tables, &mut blocks);
+                        finish_table(t, &mut tables, &mut blocks)?;
                     }
                 }
                 _ => {}
@@ -429,7 +429,7 @@ pub(super) fn finish_table<T: Sink>(
     t: TableState<T>,
     tables: &mut [TableState<T>],
     blocks: &mut Vec<Block<T>>,
-) {
+) -> Result<(), ExtractError> {
     if let Some(parent) = tables.last_mut() {
         let text: Vec<T> = t
             .rows
@@ -440,12 +440,13 @@ pub(super) fn finish_table<T: Sink>(
         if !text.is_empty() {
             parent.cell.push(join(&text, " "));
         }
-        return;
+        return Ok(());
     }
-    let markdown = table::render_with(&t.rows);
+    let markdown = table::render_with(&t.rows)?;
     if !markdown.is_empty() {
         blocks.push(Block::Table(markdown));
     }
+    Ok(())
 }
 
 pub(crate) fn local(e: &BytesStart<'_>) -> String {

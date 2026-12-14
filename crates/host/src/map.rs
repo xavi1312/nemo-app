@@ -142,19 +142,46 @@ pub fn prepare_map(map_path: &Path, cwd: &Path, plan: &Plan) -> Result<PendingMa
 }
 
 /// The map must stay out of the output (which may be shared with an LLM) and
-/// must not be one of the files being processed or written.
+/// must not be one of the files being processed or written, a PDF's Markdown
+/// fallback included.
 pub fn check_map_location(map: &Path, plan: &Plan) -> Result<(), MapError> {
     if let Some(dir) = &plan.output_dir
-        && map.starts_with(dir)
+        && map.ancestors().any(|ancestor| same_path(ancestor, dir))
     {
         return Err(MapError::InsideOutput);
     }
-    let clashes =
-        map == plan.report_path || plan.files.iter().any(|f| f.output == map || f.input == map);
-    if clashes {
+    let mut run_paths =
+        std::iter::once(plan.report_path.as_path()).chain(plan.files.iter().flat_map(|f| {
+            [f.input.as_path(), f.output.as_path()]
+                .into_iter()
+                .chain(f.fallback.as_ref().map(|o| o.output.as_path()))
+        }));
+    if run_paths.any(|path| same_path(map, path)) {
         return Err(MapError::ClashesWithRun);
     }
     Ok(())
+}
+
+/// True when both paths name the same entry: equal without regard to case,
+/// or, when both exist, the same file by identity (links included).
+///
+/// Case is ignored because the default file systems of macOS and Windows
+/// ignore it and the output may not exist yet to ask. On a case-sensitive
+/// file system this only refuses a name that differs in case, and the user
+/// picks another.
+fn same_path(a: &Path, b: &Path) -> bool {
+    let folded = |path: &Path| -> Vec<String> {
+        path.components()
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
+    };
+    if folded(a) == folded(b) {
+        return true;
+    }
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
 }
 
 /// An input as the report header shows it: relative, never absolute (which
@@ -230,6 +257,67 @@ mod tests {
         std::fs::remove_file(&map).expect("remove");
         let result = pending.open(SecretString::from("invented-pass".to_owned()));
         assert!(matches!(result, Err(MapError::Changed)));
+    }
+
+    /// A plan with one file: `input` written to `output`, with an optional
+    /// Markdown fallback, into `output_dir` (or a single output).
+    fn plan_of(dir: &Path, output: &str, fallback: Option<&str>, output_dir: Option<&str>) -> Plan {
+        let output = dir.join(output);
+        Plan {
+            files: vec![nemo_core::plan::PlannedFile {
+                input: dir.join("c.pdf"),
+                relative_input: PathBuf::from("c.pdf"),
+                relative_output: PathBuf::from(output.file_name().expect("name")),
+                output,
+                renamed_from: None,
+                keep_format: fallback.is_some(),
+                fallback: fallback.map(|f| nemo_core::plan::PlannedOutput {
+                    output: dir.join(f),
+                    relative_output: PathBuf::from(f),
+                    renamed_from: None,
+                }),
+            }],
+            report_path: dir.join("report.md"),
+            output_dir: output_dir.map(|d| dir.join(d)),
+        }
+    }
+
+    #[test]
+    fn a_map_in_the_output_folder_written_with_other_case_is_refused() {
+        let dir = Scratch::new("case-dir");
+        let plan = plan_of(&dir.0, "Out/c.md", None, Some("Out"));
+        let map = dir.0.join("out").join("run.map");
+        assert!(matches!(
+            check_map_location(&map, &plan),
+            Err(MapError::InsideOutput)
+        ));
+    }
+
+    #[test]
+    fn a_map_that_is_an_output_with_other_case_is_refused() {
+        let dir = Scratch::new("case-file");
+        let plan = plan_of(&dir.0, "Result.md", None, None);
+        assert!(matches!(
+            check_map_location(&dir.0.join("result.md"), &plan),
+            Err(MapError::ClashesWithRun)
+        ));
+    }
+
+    #[test]
+    fn a_map_that_is_the_markdown_fallback_of_a_pdf_is_refused() {
+        let dir = Scratch::new("fallback");
+        let plan = plan_of(&dir.0, "c.anon.pdf", Some("c.anon.md"), None);
+        assert!(matches!(
+            check_map_location(&dir.0.join("c.anon.md"), &plan),
+            Err(MapError::ClashesWithRun)
+        ));
+    }
+
+    #[test]
+    fn a_map_beside_the_run_is_accepted() {
+        let dir = Scratch::new("beside");
+        let plan = plan_of(&dir.0, "Out/c.md", None, Some("Out"));
+        assert!(check_map_location(&dir.0.join("run.map"), &plan).is_ok());
     }
 
     #[test]

@@ -589,7 +589,7 @@ fn parse_part<T: Sink>(
                     (Ns::Table, "table") => {
                         let scope = current(&mut scopes);
                         if let Some(t) = scope.tables.pop() {
-                            finish_table(t, &mut scope.tables, out.blocks(scope.section));
+                            finish_table(t, &mut scope.tables, out.blocks(scope.section))?;
                         }
                     }
                     _ => {}

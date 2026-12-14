@@ -211,3 +211,14 @@ fn alternate_content_is_extracted_once() {
     let out = extract(&docx(&[("word/document.xml", &document(&body))])).expect("extracts");
     assert_eq!(out, "Caja\n");
 }
+
+#[test]
+fn a_table_that_would_render_too_many_cells_is_rejected() {
+    // 1000 rows padded to the 50,001 cells of the first one: just over 50
+    // million cells, from a couple of MB of XML.
+    let wide: String = "<w:tc></w:tc>".repeat(50_001);
+    let short = "<w:tr><w:tc></w:tc></w:tr>".repeat(999);
+    let body = format!("<w:tbl><w:tr>{wide}</w:tr>{short}</w:tbl>");
+    let err = extract(&docx(&[("word/document.xml", &document(&body))])).expect_err("too large");
+    assert!(matches!(err, ExtractError::TooLarge { .. }));
+}

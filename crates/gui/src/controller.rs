@@ -20,7 +20,7 @@ use nemo_host::{
     Header, MapTarget, NerState, OcrAttachError, OcrState, TermsError, check_terms_location,
     exclude_from_plan, load_terms, save_entries,
 };
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use slint::{CloseRequestResponse, ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use crate::platform;
 use crate::problem::{Problem, code};
@@ -77,6 +77,8 @@ struct Session {
     written: Option<Written>,
     /// The last value added by hand, for the toast and its «Undo».
     toast: Option<Toast>,
+    /// The save worker is running: the window cannot be closed meanwhile.
+    saving: bool,
 }
 
 /// What the toast tells about the last value added by hand, and what undoing
@@ -117,6 +119,10 @@ fn install_with(window: &AppWindow, session: Shared) -> crate::revert::SharedRev
     let revert = crate::revert::SharedRevert::default();
     crate::revert::install(window, revert.clone());
     install_drop(window, &session, &revert);
+    let closing = session.clone();
+    window
+        .window()
+        .on_close_requested(move || close_response(lock(&closing).saving));
     let revert_session = revert.clone();
 
     macro_rules! on {
@@ -224,7 +230,7 @@ fn install_with(window: &AppWindow, session: Shared) -> crate::revert::SharedRev
         // The popover that follows is on «What the AI will see».
         ui.global::<AppState>().set_datum_pane(1);
         if let Some(action) = Action::from_index(index(action)) {
-            with_review(s, |review| review.decide(index(id), action));
+            decide_value(s, index(id), action);
         }
         lock(s).toast = None;
         refresh_review(&ui, s);
@@ -858,16 +864,28 @@ fn review_of(analyzed: &Analyzed) -> ReviewState {
 /// (same words, whatever the case or spaces): the last choice wins, as when
 /// the list is written.
 fn remember(additions: &mut Vec<TermEntry>, entry: TermEntry) {
-    let key = |value: &str| {
-        value
-            .split_whitespace()
-            .map(str::to_lowercase)
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    let wanted = key(&entry.value);
-    additions.retain(|e| key(&e.value) != wanted);
+    let wanted = term_key(&entry.value);
+    additions.retain(|e| term_key(&e.value) != wanted);
     additions.push(entry);
+}
+
+/// Same words, whatever the case or spaces.
+fn term_key(value: &str) -> String {
+    value
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// What closing the window does: nothing while saving, so the outputs, the
+/// recovery file and the report are all written before the process can end.
+fn close_response(saving: bool) -> CloseRequestResponse {
+    if saving {
+        CloseRequestResponse::KeepWindowShown
+    } else {
+        CloseRequestResponse::HideWindow
+    }
 }
 
 /// Counter that keeps provisional output names unique within the process.
@@ -1278,9 +1296,34 @@ fn undo_manual(session: &Shared) {
     guard.additions = toast.additions;
 }
 
+/// Hides, leaves or undoes the value at `id`.
+/// Hiding or undoing a value takes back its pending «Always leave as is»
+/// entry, so saving does not write what the user no longer wants.
+fn decide_value(session: &Shared, id: usize, action: Action) {
+    let mut guard = lock(session);
+    let Some(review) = guard.review.as_mut() else {
+        return;
+    };
+    let Some(value) = review.values().get(id).map(|v| v.value.clone()) else {
+        return;
+    };
+    review.decide(id, action);
+    if action != Action::Leave {
+        let wanted = term_key(&value);
+        guard
+            .additions
+            .retain(|e| e.category.is_some() || term_key(&e.value) != wanted);
+    }
+}
+
 /// «Always leave as is»: the value is left as it is, in this run and in the
 /// terms list, where it is written when saving.
 fn keep_always(ui: &AppWindow, session: &Shared, id: usize) {
+    keep_value(session, id);
+    refresh_review(ui, session);
+}
+
+fn keep_value(session: &Shared, id: usize) {
     {
         let mut guard = lock(session);
         if guard.analyzed.as_ref().is_none_or(|a| a.terms.is_none()) {
@@ -1306,7 +1349,6 @@ fn keep_always(ui: &AppWindow, session: &Shared, id: usize) {
             },
         );
     }
-    refresh_review(ui, session);
 }
 
 /// Fills the Save screen from the review: how many copies and values, and
@@ -1466,7 +1508,11 @@ fn start_apply(ui: &AppWindow, session: &Shared) {
     // The review leaves memory here: only the analyses with the decisions
     // applied go on, and they are dropped once written.
     let analyses = review.commit();
-    let additions = std::mem::take(&mut lock(session).additions);
+    let additions = {
+        let mut guard = lock(session);
+        guard.saving = true;
+        std::mem::take(&mut guard.additions)
+    };
     let weak = ui.as_weak();
     let session = session.clone();
     std::thread::spawn(move || {
@@ -1474,6 +1520,7 @@ fn start_apply(ui: &AppWindow, session: &Shared) {
         let _ = weak.upgrade_in_event_loop(move |ui| {
             let state = ui.global::<AppState>();
             state.set_busy(false);
+            lock(&session).saving = false;
             match result {
                 Ok((report, written)) => {
                     show_result(&ui, &report, &written);
@@ -2389,6 +2436,83 @@ mod tests {
         let guard = lock(&session);
         assert_eq!(guard.additions.len(), 1);
         assert_eq!(guard.additions[0].value, "Earlier");
+    }
+
+    #[test]
+    fn hiding_a_value_takes_back_its_pending_keep_entry() {
+        let session = terms_session("keep-then-hide");
+        let keep = |value: &str| TermEntry {
+            category: None,
+            value: value.to_owned(),
+        };
+        lock(&session).additions.push(keep("Other"));
+        let at = |session: &Shared, value: &str| {
+            let guard = lock(session);
+            let review = guard.review.as_ref().unwrap();
+            review
+                .values()
+                .iter()
+                .position(|v| v.value == value)
+                .unwrap()
+        };
+        keep_value(&session, at(&session, "Proyecto Zafiro"));
+        assert_eq!(lock(&session).additions.len(), 2);
+        // Leaving it again keeps the entry.
+        decide_value(&session, at(&session, "Proyecto Zafiro"), Action::Leave);
+        assert_eq!(lock(&session).additions.len(), 2);
+        decide_value(&session, at(&session, "Proyecto Zafiro"), Action::Replace);
+        let guard = lock(&session);
+        assert_eq!(guard.additions.len(), 1, "only the other entry is left");
+        assert_eq!(guard.additions[0].value, "Other");
+    }
+
+    #[test]
+    fn deciding_another_value_keeps_a_pending_keep_entry() {
+        let session = terms_session("keep-other");
+        let at = |session: &Shared, value: &str| {
+            let guard = lock(session);
+            let review = guard.review.as_ref().unwrap();
+            review
+                .values()
+                .iter()
+                .position(|v| v.value == value)
+                .unwrap()
+        };
+        keep_value(&session, at(&session, "Proyecto Zafiro"));
+        decide_value(&session, at(&session, "Ana Zorbaldo"), Action::Replace);
+        assert_eq!(lock(&session).additions.len(), 1);
+    }
+
+    #[test]
+    fn a_value_added_by_hand_after_leaving_it_is_hidden_and_the_toast_is_true() {
+        let session = terms_session("manual-after-leave");
+        let index = {
+            let guard = lock(&session);
+            let review = guard.review.as_ref().unwrap();
+            review
+                .values()
+                .iter()
+                .position(|v| v.value == "Ana Zorbaldo")
+                .unwrap()
+        };
+        decide_value(&session, index, Action::Leave);
+        assert!(!lock(&session).review.as_ref().unwrap().is_replaced(index));
+        found(&session, "Ana Zorbaldo");
+        assert_eq!(add_manual(&session, false), Added::Done);
+        let guard = lock(&session);
+        let toast = guard.toast.as_ref().unwrap();
+        assert!(guard.review.as_ref().unwrap().is_replaced(toast.index));
+        assert!(
+            toast.code.chars().any(|c| c.is_ascii_digit()),
+            "a real code, not a prefix: {}",
+            toast.code
+        );
+    }
+
+    #[test]
+    fn the_window_cannot_be_closed_while_saving() {
+        assert_eq!(close_response(true), CloseRequestResponse::KeepWindowShown);
+        assert_eq!(close_response(false), CloseRequestResponse::HideWindow);
     }
 
     #[test]

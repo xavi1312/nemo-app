@@ -102,7 +102,7 @@ pub(crate) fn normalize_mapped(text: &Mapped) -> Mapped {
 }
 
 /// CSV or TSV as a Markdown table. The separator (`,`, `;` or tab) is detected.
-pub(super) fn delimited(bytes: &[u8], format: Format) -> String {
+pub(super) fn delimited(bytes: &[u8], format: Format) -> Result<String, ExtractError> {
     let text = decode(bytes);
     let preferred = if format == Format::Tsv { b'\t' } else { b',' };
     let separator = detect_separator(&text, preferred);

@@ -19,7 +19,7 @@ Solo se usa para desempatar solapamientos de igual longitud y para marcar las du
 | `person` | nombres de persona; NER (`ner_person`) | Diccionario de nombres y apellidos + contexto (ver abajo); probabilidad del modelo (ver «NER») |
 | `organization` | empresas con forma jurídica (S.L., S.A., S.C.P., etc.); NER (`ner_org`, incluidos los lugares que empiezan por una palabra clave de organización) | Probabilidad del modelo, solo en el NER |
 | `location` | lugares, solo con NER (`ner_location`) | — (siempre `Low`) |
-| `health` | historia clínica / NHC / CIP, códigos CIE-10, texto tras «diagnóstico:», «tratamiento:», etc. | — |
+| `health` | historia clínica / NHC / CIP, códigos CIE-10, texto tras «diagnóstico:», «tratamiento:», etc. (también las formas catalanas «diagnòstic», «al·lèrgia», «anamnesi») | — |
 | `legal` | n.º de expediente, NIG, autos, fecha de nacimiento | — |
 | `secret` | claves de API conocidas, JWT, claves privadas PEM, cadenas de conexión, `password=`/`token=` | — |
 | `technical` | IPv4, rutas de usuario (`C:\Users\…`, `/home/…`) | — |
@@ -35,6 +35,7 @@ Reglas generales:
   - +3 si va precedida de una etiqueta (`paciente:`, `titular:`, `firmado por`…).
   
   Se descartan las palabras comunes (lista de exclusión). Una misma palabra no puede sumar como nombre y como apellido a la vez: «Martín» solo vale 2. Una secuencia con 0 puntos no es una detección. El umbral es **4**: por ejemplo, «Juan Pérez» (2 + 2) se sustituye, pero «Juan» solo (2) no. Si la puntuación queda por debajo del umbral, la detección va al informe como **dudosa** (`uncertain`) y no se sustituye. El diccionario es un fichero de datos dentro del crate, no está incrustado en el código.
+- **Apellidos con guion y espacios Unicode**: una palabra con guion cuyas partes son todas apellidos («Pérez-Gómez») puntúa como apellido (+2), sin añadir entradas con guion al diccionario. Los espacios horizontales Unicode (espacio de no separación U+00A0, U+202F, etc.) cuentan como espacios entre palabras y tras un tratamiento («Sr. Pérez»); el texto no se normaliza, así que las posiciones no cambian.
 - **Diccionario de nombres**: se construye a partir de las estadísticas públicas de nombres y apellidos del INE (licencia CC BY 4.0), citando la fuente en un `README` junto a los datos. No se usa Idescat: sus datos salen del mismo Padrón y solo añadirían nombres muy raros. Formato: ficheros de texto UTF-8, una entrada por línea, ya normalizada (minúsculas, sin acentos): `data/given_names.txt`, `data/surnames.txt` y `data/common_words.txt` (lista de exclusión, escrita a mano). Las dos primeras las genera la herramienta `tools/dictgen` a partir de los Excel del INE, que no se guardan en el repositorio: parte los nombres compuestos en palabras, quita las partículas y conserva las palabras que llevan al menos 1.000 personas (unos 2.000 nombres y 4.400 apellidos).
 - **Limitación conocida**: con el diccionario del INE, algunos topónimos suman nombre y apellido y se sustituyen como persona («Puerto Rico», «Camino Real»). Se acepta: sacar esas palabras del diccionario dejaría sin sustituir apellidos frecuentes como «Río» o «Sierra». Ante la duda, sustituir de más es preferible a filtrar un dato.
 - **Etiquetas de salud** (`diagnóstico:`, `tratamiento:`…): se sustituye el texto desde la etiqueta hasta el final de la línea.
