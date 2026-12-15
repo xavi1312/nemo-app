@@ -4,11 +4,11 @@
 // the others are a line each), and a results state.
 
 import { LineEdit } from "std-widgets.slint";
-import { Theme, NemoButton, Card, Pill, Icon, RadioDot, VCenter, Page, Footer, ErrorBanner } from "theme.slint";
+import { Theme, NemoButton, Card, Pill, Icon, RadioDot, VCenter, Page, PageHeading, Footer, ErrorBanner } from "theme.slint";
 import { AppState } from "state.slint";
 
 component FieldLabel inherits Text {
-    font-size: 13px;
+    font-size: Theme.text-body;
     font-weight: 500;
 }
 
@@ -18,7 +18,7 @@ component Choice inherits Rectangle {
     in property <string> hint;
     in property <bool> selected;
     callback clicked();
-    border-radius: 10px;
+    border-radius: Theme.radius-control;
     background: root.selected ? #EEF6F5 : Theme.surface;
     accessible-role: button;
     accessible-label: root.title;
@@ -37,8 +37,8 @@ component Choice inherits Rectangle {
         VerticalLayout {
             spacing: 2px;
             horizontal-stretch: 1;
-            Text { text: root.title; font-size: 14px; font-weight: root.selected ? 600 : 500; }
-            Text { text: root.hint; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+            Text { text: root.title; font-size: Theme.text-body; font-weight: root.selected ? 600 : 500; }
+            Text { text: root.hint; font-size: Theme.text-small; color: Theme.muted; wrap: word-wrap; }
         }
     }
     TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
@@ -55,7 +55,7 @@ component StepCard inherits Rectangle {
     in property <bool> enabled: true;
     callback change();
     background: Theme.surface;
-    border-radius: 14px;
+    border-radius: Theme.radius;
     border-width: root.state == 2 ? 2px : 1px;
     border-color: root.state == 2 ? Theme.accent : Theme.border;
     opacity: root.state == 0 ? 0.6 : 1;
@@ -76,7 +76,7 @@ component StepCard inherits Rectangle {
                     if root.state == 1: Icon { shape: "M5 12l5 5 9-10"; tint: Theme.ok; size: 15px; line: 2.5px; }
                     if root.state != 1: Text {
                         text: root.number;
-                        font-size: 13px;
+                        font-size: Theme.text-body;
                         font-weight: 700;
                         color: root.state == 2 ? Theme.accent-text : Theme.muted;
                         horizontal-alignment: center;
@@ -88,10 +88,10 @@ component StepCard inherits Rectangle {
                 horizontal-stretch: 1;
                 alignment: center;
                 spacing: 2px;
-                Text { text: root.title; font-size: root.state == 2 ? 16px : 14px; font-weight: 600; }
+                Text { text: root.title; font-size: root.state == 2 ? Theme.text-heading : Theme.text-body; font-weight: 600; }
                 if root.state != 2 && root.summary != "": Text {
                     text: root.summary;
-                    font-size: 13px;
+                    font-size: Theme.text-body;
                     color: Theme.muted;
                     overflow: elide;
                 }
@@ -104,7 +104,7 @@ component StepCard inherits Rectangle {
                 accessible-action-default => { if root.enabled { root.change(); } }
                 change-label := Text {
                     text: @tr("Change");
-                    font-size: 13px;
+                    font-size: Theme.text-body;
                     font-weight: 600;
                     color: root.enabled ? Theme.accent : Theme.faint;
                     horizontal-alignment: center;
@@ -122,7 +122,7 @@ component StepCard inherits Rectangle {
 }
 
 component HeadCell inherits Text {
-    font-size: 13px;
+    font-size: Theme.text-body;
     font-weight: 600;
     color: Theme.muted;
     vertical-alignment: center;
@@ -145,7 +145,7 @@ export component RevertScreen inherits Rectangle {
             spacing: 20px;
 
             Card {
-                border-radius: 16px;
+                border-radius: Theme.radius;
                 HorizontalLayout {
                     padding-left: 24px;
                     padding-right: 24px;
@@ -167,14 +167,14 @@ export component RevertScreen inherits Rectangle {
                         horizontal-stretch: 1;
                         Text {
                             text: @tr("{n} of {} text recovered" | "{n} of {} texts recovered" % AppState.revert-restored, AppState.revert-results.length);
-                            font-size: 24px;
+                            font-size: Theme.text-title;
                             font-weight: 700;
                             wrap: word-wrap;
                         }
                         Text {
                             text: AppState.revert-output == "" ? @tr("Saved next to each text as .reverted.md") + " · " + @tr("the password was cleared from the form")
                                 : @tr("Saved in the folder you chose") + " · " + @tr("the password was cleared from the form");
-                            font-size: 14px;
+                            font-size: Theme.text-body;
                             color: Theme.muted;
                             wrap: word-wrap;
                         }
@@ -186,7 +186,7 @@ export component RevertScreen inherits Rectangle {
             ErrorBanner { message: AppState.revert-error != "" ? AppState.problem-text(AppState.revert-error-code, AppState.revert-error) : ""; }
 
             Card {
-                border-radius: 14px;
+                border-radius: Theme.radius;
                 VerticalLayout {
                     HorizontalLayout {
                         padding: 10px;
@@ -216,7 +216,7 @@ export component RevertScreen inherits Rectangle {
                             Text {
                                 text: row.input;
                                 horizontal-stretch: 34;
-                                font-size: 13px;
+                                font-size: Theme.text-body;
                                 font-weight: 500;
                                 color: row.status <= 1 ? Theme.text : Theme.muted;
                                 wrap: word-wrap;
@@ -240,7 +240,7 @@ export component RevertScreen inherits Rectangle {
                                         : row.status == 3 ? @tr("Skipped: {} already exists and is never overwritten", row.output)
                                         : row.status == 4 ? @tr("It cannot be read")
                                         : @tr("The result cannot be saved");
-                                    font-size: 13px;
+                                    font-size: Theme.text-body;
                                     color: Theme.text-soft;
                                     wrap: word-wrap;
                                 }
@@ -252,7 +252,7 @@ export component RevertScreen inherits Rectangle {
                                     NemoButton {
                                         text: @tr("Open");
                                         control-height: 32px;
-                                        font-size: 13px;
+                                        font-size: Theme.text-body;
                                         clicked => { AppState.revert-open(index); }
                                     }
                                 }
@@ -269,7 +269,7 @@ export component RevertScreen inherits Rectangle {
                 alignment: center;
                 Text {
                     text: @tr("Recovered copies contain the real data again: keep them on this computer.");
-                    font-size: 12px;
+                    font-size: Theme.text-small;
                     color: Theme.muted;
                     vertical-alignment: center;
                 }
@@ -285,18 +285,10 @@ export component RevertScreen inherits Rectangle {
             top: 36px;
             spacing: 14px;
 
-            VerticalLayout {
-                spacing: 6px;
-                padding-bottom: 8px;
-                alignment: center;
-                Text { text: @tr("Put the original data back"); font-size: 30px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
-                Text {
-                    text: @tr("Add the AI's answer saved as .md or .txt. Nemo replaces codes such as [PERSON_01] in a copy; your texts are not changed.");
-                    font-size: 15px;
-                    color: Theme.muted;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
+            PageHeading {
+                padding-bottom: 6px;
+                title: @tr("Put the original data back");
+                hint: @tr("Add the AI's answer saved as .md or .txt. Nemo replaces codes such as [PERSON_01] in a copy; your texts are not changed.");
             }
 
             // 1 · Texts with codes.
@@ -312,7 +304,7 @@ export component RevertScreen inherits Rectangle {
                     spacing: 14px;
                     Rectangle {
                         background: Theme.surface;
-                        border-radius: 12px;
+                        border-radius: Theme.radius;
                         border-width: 2px;
                         border-color: #B7C9C6;
                         HorizontalLayout {
@@ -322,7 +314,7 @@ export component RevertScreen inherits Rectangle {
                                 Rectangle {
                                     width: 44px;
                                     height: 44px;
-                                    border-radius: 12px;
+                                    border-radius: Theme.radius;
                                     background: Theme.accent-soft;
                                     Icon { shape: "M12 16V4M7 9l5-5 5 5 M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"; tint: Theme.accent; size: 22px; }
                                 }
@@ -331,16 +323,16 @@ export component RevertScreen inherits Rectangle {
                                 spacing: 2px;
                                 alignment: center;
                                 horizontal-stretch: 1;
-                                Text { text: @tr("Drop texts or folders"); font-size: 14px; font-weight: 600; wrap: word-wrap; }
-                                Text { text: ".md, .markdown, .txt"; font-size: 12px; color: Theme.muted; }
+                                Text { text: @tr("Drop texts or folders"); font-size: Theme.text-body; font-weight: 600; wrap: word-wrap; }
+                                Text { text: ".md, .markdown, .txt"; font-size: Theme.text-small; color: Theme.muted; }
                             }
-                            VCenter { NemoButton { text: @tr("Add files…"); control-height: 36px; font-size: 13px; enabled: !AppState.revert-busy; clicked => { AppState.revert-add-files(); } } }
-                            VCenter { NemoButton { text: @tr("Add folder…"); control-height: 36px; font-size: 13px; enabled: !AppState.revert-busy; clicked => { AppState.revert-add-folder(); } } }
+                            VCenter { NemoButton { text: @tr("Add files…"); control-height: 36px; font-size: Theme.text-body; enabled: !AppState.revert-busy; clicked => { AppState.revert-add-files(); } } }
+                            VCenter { NemoButton { text: @tr("Add folder…"); control-height: 36px; font-size: Theme.text-body; enabled: !AppState.revert-busy; clicked => { AppState.revert-add-folder(); } } }
                         }
                     }
 
                     if AppState.revert-inputs.length > 0: Rectangle {
-                        border-radius: 12px;
+                        border-radius: Theme.radius;
                         border-width: 1px;
                         border-color: Theme.border;
                         clip: true;
@@ -357,7 +349,7 @@ export component RevertScreen inherits Rectangle {
                                         spacing: 12px;
                                         Text {
                                             text: input.path;
-                                            font-size: 14px;
+                                            font-size: Theme.text-body;
                                             font-weight: 500;
                                             color: input.text ? Theme.text : Theme.muted;
                                             overflow: elide;
@@ -367,7 +359,7 @@ export component RevertScreen inherits Rectangle {
                                         Text {
                                             text: input.is-dir ? @tr("folder") : input.text ? @tr("text") : @tr("only .md and .txt");
                                             color: Theme.muted;
-                                            font-size: 12px;
+                                            font-size: Theme.text-small;
                                             vertical-alignment: center;
                                         }
                                         Rectangle {
@@ -439,7 +431,7 @@ export component RevertScreen inherits Rectangle {
                     }
                     Text {
                         text: @tr("The same file and password you used to protect the documents.");
-                        font-size: 12px;
+                        font-size: Theme.text-small;
                         color: Theme.muted;
                         wrap: word-wrap;
                     }
@@ -515,7 +507,7 @@ export component RevertScreen inherits Rectangle {
                             : @tr("{n} ready" | "{n} ready" % root.ready)
                                 + (root.total > root.ready ? " · " + @tr("{n} skipped" | "{n} skipped" % (root.total - root.ready)) : "")
                                 + " · " + @tr("runs on this computer"));
-                    font-size: 13px;
+                    font-size: Theme.text-body;
                     color: Theme.muted;
                     vertical-alignment: center;
                     overflow: elide;
@@ -524,7 +516,7 @@ export component RevertScreen inherits Rectangle {
                 NemoButton {
                     text: root.ready > 0 ? @tr("Recover {n} text" | "Recover {n} texts" % root.ready) : @tr("Recover original data");
                     primary: true;
-                    font-size: 15px;
+                    font-size: Theme.text-body;
                     enabled: !AppState.revert-busy && root.ready > 0
                         && AppState.revert-map-path != "" && AppState.revert-password != "";
                     clicked => { AppState.revert-run(); }
