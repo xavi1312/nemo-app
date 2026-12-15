@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.8.0](https://github.com/xavi1312/nemo-app/compare/v0.7.0...v0.8.0) (2026-12-15)
+
+
+### Features
+
+* **gui:** give text four clear sizes and corners a role ([#87](https://github.com/xavi1312/nemo-app/issues/87)) ([0b6780f](https://github.com/xavi1312/nemo-app/commit/0b6780f7d74fe47be5115487c79e9ab367e74ee0))
+* **gui:** publish a Windows installer built with Inno Setup ([#62](https://github.com/xavi1312/nemo-app/issues/62)) ([6f2182a](https://github.com/xavi1312/nemo-app/commit/6f2182a9ed1b165dd06883b0ebd5da9385c4b004))
+* **gui:** switch between protect and recover modes and guide recovery step by step ([#85](https://github.com/xavi1312/nemo-app/issues/85)) ([2f65c43](https://github.com/xavi1312/nemo-app/commit/2f65c430c2cd0fe50b2e5d6d6db03ae3f91ac893))
+
+
+### Bug Fixes
+
+* close the high-severity audit findings ([#84](https://github.com/xavi1312/nemo-app/issues/84)) ([2dcb323](https://github.com/xavi1312/nemo-app/commit/2dcb32326d1ad0c1d6dc64c28cc60dc094f1eac4))
+* close the medium-severity audit findings ([#86](https://github.com/xavi1312/nemo-app/issues/86)) ([1e1053b](https://github.com/xavi1312/nemo-app/commit/1e1053b989212ec1dbe339bbfa7c76ec84e2af19))
+
 ## [0.7.0](https://github.com/xavi1312/nemo-app/compare/v0.6.0...v0.7.0) (2026-12-13)
 
 
