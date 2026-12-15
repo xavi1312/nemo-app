@@ -53,7 +53,7 @@ component ModelCard inherits Card {
     in-out property <bool> checked;
     property <bool> installing: AppState.model-busy == root.kind;
     property <bool> idle: AppState.model-busy < 0 && !AppState.busy;
-    border-radius: 16px;
+    border-radius: Theme.radius;
 
     VerticalLayout {
         padding-left: 24px;
@@ -67,7 +67,7 @@ component ModelCard inherits Card {
             Rectangle {
                 width: 44px;
                 height: 44px;
-                border-radius: 12px;
+                border-radius: Theme.radius;
                 background: root.tint-bg;
                 Icon { shape: root.shape; tint: root.tint; size: 22px; }
             }
@@ -77,7 +77,7 @@ component ModelCard inherits Card {
                 HorizontalLayout {
                     spacing: 10px;
                     alignment: start;
-                    Text { text: root.title; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+                    Text { text: root.title; font-size: Theme.text-body; font-weight: 600; vertical-alignment: center; }
                     VCenter {
                         Pill {
                             kind: root.state == 0 ? 0 : root.state == 3 ? 3 : 2;
@@ -88,14 +88,14 @@ component ModelCard inherits Card {
                         }
                     }
                 }
-                Text { text: root.description; font-size: 14px; color: Theme.muted; wrap: word-wrap; }
-                if root.caveat != "" && root.state != 0: Text { text: root.caveat; font-size: 13px; color: Theme.warn; wrap: word-wrap; }
+                Text { text: root.description; font-size: Theme.text-body; color: Theme.muted; wrap: word-wrap; }
+                if root.caveat != "" && root.state != 0: Text { text: root.caveat; font-size: Theme.text-body; color: Theme.warn; wrap: word-wrap; }
             }
             VCenter {
                 HorizontalLayout {
                     spacing: 10px;
                     alignment: end;
-                    Text { text: @tr("Use when analysing"); font-size: 14px; font-weight: 500; vertical-alignment: center; }
+                    Text { text: @tr("Use when analysing"); font-size: Theme.text-body; font-weight: 500; vertical-alignment: center; }
                     Toggle {
                         label: @tr("Use when analysing");
                         checked <=> root.checked;
@@ -108,7 +108,7 @@ component ModelCard inherits Card {
 
         if root.installing: Rectangle {
             background: Theme.background;
-            border-radius: 10px;
+            border-radius: Theme.radius-control;
             VerticalLayout {
                 padding: 12px;
                 spacing: 8px;
@@ -119,11 +119,11 @@ component ModelCard inherits Card {
                             ? @tr("Downloading and checking · {} of {} MB", AppState.model-downloaded-mb, AppState.model-total-mb)
                             : AppState.model-downloaded-mb > 0 ? @tr("Downloading and checking · {} MB", AppState.model-downloaded-mb)
                             : @tr("Installing…");
-                        font-size: 12px;
+                        font-size: Theme.text-small;
                         color: Theme.text-soft;
                         horizontal-stretch: 1;
                     }
-                    NemoButton { text: @tr("Cancel"); quiet: true; control-height: 20px; font-size: 12px; clicked => { AppState.model-cancel(); } }
+                    NemoButton { text: @tr("Cancel"); quiet: true; control-height: 20px; font-size: Theme.text-small; clicked => { AppState.model-cancel(); } }
                 }
                 ProgressBar {
                     indeterminate: AppState.model-total-mb == 0;
@@ -139,14 +139,14 @@ component ModelCard inherits Card {
                 text: @tr("Install");
                 primary: true;
                 control-height: 36px;
-                font-size: 13px;
+                font-size: Theme.text-body;
                 enabled: root.idle;
                 clicked => { AppState.model-install(root.kind); }
             }
             if AppState.can-download && root.state == 0: NemoButton {
                 text: @tr("Update");
                 control-height: 36px;
-                font-size: 13px;
+                font-size: Theme.text-body;
                 enabled: root.idle;
                 clicked => { AppState.model-install(root.kind); }
             }
@@ -154,7 +154,7 @@ component ModelCard inherits Card {
                 text: @tr("Install from file…");
                 quiet: true;
                 control-height: 36px;
-                font-size: 13px;
+                font-size: Theme.text-body;
                 enabled: root.idle;
                 clicked => { AppState.model-install-file(root.kind); }
             }
@@ -165,7 +165,7 @@ component ModelCard inherits Card {
                 : AppState.model-done == 2 ? @tr("You already have the newest model ({}).", AppState.model-done-version)
                 : AppState.model-done == 3 ? @tr("Cancelled. Nothing changed.")
                 : AppState.model-problem-text();
-            font-size: 13px;
+            font-size: Theme.text-body;
             wrap: word-wrap;
             color: AppState.model-done == 4 ? Theme.danger : AppState.model-done == 3 ? Theme.muted : Theme.ok;
         }
@@ -180,16 +180,16 @@ export component ModelsScreen inherits Rectangle {
         top: 36px;
         spacing: 20px;
 
-        Text { text: @tr("Preferences"); font-size: 28px; font-weight: 700; }
+        Text { text: @tr("Preferences"); font-size: Theme.text-title; font-weight: 700; }
 
         UpdatesCard { }
 
         VerticalLayout {
-            spacing: 6px;
-            Text { text: @tr("Detection models"); font-size: 20px; font-weight: 700; }
+            spacing: 4px;
+            Text { text: @tr("Detection models"); font-size: Theme.text-heading; font-weight: 600; }
             Text {
                 text: @tr("Optional extras that find more personal data. They run on this computer: installing downloads the model once and checks its signature. Your documents are never sent.");
-                font-size: 15px;
+                font-size: Theme.text-body;
                 color: Theme.muted;
                 wrap: word-wrap;
             }
@@ -224,7 +224,7 @@ export component ModelsScreen inherits Rectangle {
             text: AppState.can-download
                 ? @tr("Install downloads the model from the Nemo releases on GitHub and checks it is authentic. Your documents are never sent. Without internet, download the package and its .minisig file on another computer and use Install from file…")
                 : @tr("This version does not download: get the package and its .minisig file from the Nemo releases on GitHub and use Install from file…");
-            font-size: 13px;
+            font-size: Theme.text-body;
             color: Theme.muted;
             wrap: word-wrap;
         }

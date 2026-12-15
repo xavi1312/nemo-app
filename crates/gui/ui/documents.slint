@@ -1,6 +1,6 @@
 // Step 1 · Documents: what to protect.
 
-import { Theme, NemoButton, Card, Pill, Icon, Page, Footer, ErrorBanner, VCenter } from "theme.slint";
+import { Theme, NemoButton, Card, Pill, Icon, Page, PageHeading, Footer, ErrorBanner, VCenter } from "theme.slint";
 import { AppState } from "state.slint";
 
 export component DocumentsScreen inherits Rectangle {
@@ -16,24 +16,14 @@ export component DocumentsScreen inherits Rectangle {
             vertical-stretch: 1;
             column: 720px;
 
-            Text {
-                text: @tr("Which documents do you want to protect?");
-                font-size: 30px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                wrap: word-wrap;
-            }
-            Text {
-                text: @tr("Add files or whole folders. The same person gets the same code in all of them.");
-                font-size: 15px;
-                color: Theme.muted;
-                horizontal-alignment: center;
-                wrap: word-wrap;
+            PageHeading {
+                title: @tr("Which documents do you want to protect?");
+                hint: @tr("Add files or whole folders. The same person gets the same code in all of them.");
             }
 
             Rectangle {
                 background: Theme.surface;
-                border-radius: 16px;
+                border-radius: Theme.radius;
                 border-width: 2px;
                 border-color: #B7C9C6;
                 VerticalLayout {
@@ -45,12 +35,12 @@ export component DocumentsScreen inherits Rectangle {
                         Rectangle {
                             width: 52px;
                             height: 52px;
-                            border-radius: 14px;
+                            border-radius: Theme.radius;
                             background: Theme.accent-soft;
                             Icon { shape: "M12 16V4M7 9l5-5 5 5 M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"; tint: Theme.accent; size: 26px; }
                         }
                     }
-                    Text { text: @tr("Drop files or folders here"); font-size: 16px; font-weight: 600; horizontal-alignment: center; }
+                    Text { text: @tr("Drop files or folders here"); font-size: Theme.text-heading; font-weight: 600; horizontal-alignment: center; }
                     HorizontalLayout {
                         alignment: center;
                         spacing: 8px;
@@ -60,7 +50,7 @@ export component DocumentsScreen inherits Rectangle {
                     Text {
                         text: AppState.ocr-state == 2 ? @tr("Word, Excel, PDF, text, CSV and JSON")
                             : @tr("Word, Excel, PDF, images, text, CSV and JSON");
-                        font-size: 12px;
+                        font-size: Theme.text-small;
                         color: Theme.muted;
                         horizontal-alignment: center;
                     }
@@ -68,7 +58,7 @@ export component DocumentsScreen inherits Rectangle {
             }
 
             if AppState.inputs.length > 0: Card {
-                border-radius: 14px;
+                border-radius: Theme.radius;
                 VerticalLayout {
                     for input[index] in AppState.inputs: Rectangle {
                         background: !input.is-dir && (input.format == "" || root.needs-ocr-model(input.format)) ? Theme.warn-head : transparent;
@@ -82,7 +72,7 @@ export component DocumentsScreen inherits Rectangle {
                                 spacing: 12px;
                                 Text {
                                     text: input.path;
-                                    font-size: 14px;
+                                    font-size: Theme.text-body;
                                     font-weight: 500;
                                     overflow: elide;
                                     horizontal-stretch: 1;
@@ -91,13 +81,13 @@ export component DocumentsScreen inherits Rectangle {
                                 if input.is-dir: Text {
                                     text: input.files < 0 ? @tr("counting files…") : @tr("{n} file" | "{n} files" % input.files);
                                     color: Theme.muted;
-                                    font-size: 13px;
+                                    font-size: Theme.text-small;
                                     vertical-alignment: center;
                                 }
                                 if !input.is-dir && input.format != "" && !root.needs-ocr-model(input.format): Text {
                                     text: input.format;
                                     color: Theme.muted;
-                                    font-size: 13px;
+                                    font-size: Theme.text-small;
                                     vertical-alignment: center;
                                 }
                                 if !input.is-dir && input.format == "": VCenter { Pill { kind: 1; text: @tr("Unsupported"); } }
@@ -136,7 +126,7 @@ export component DocumentsScreen inherits Rectangle {
                         : @tr("{n} item" | "{n} items" % AppState.inputs.length) + " · "
                             + (AppState.file-count < 0 ? @tr("counting files…") : @tr("{n} file" | "{n} files" % AppState.file-count))
                             + " · " + @tr("nothing is written until step 4");
-                    font-size: 13px;
+                    font-size: Theme.text-body;
                     color: Theme.muted;
                     vertical-alignment: center;
                     overflow: elide;
@@ -145,7 +135,7 @@ export component DocumentsScreen inherits Rectangle {
                 NemoButton {
                     text: @tr("Continue");
                     primary: true;
-                    font-size: 15px;
+                    font-size: Theme.text-body;
                     enabled: AppState.inputs.length > 0 && AppState.file-count > 0;
                     clicked => { AppState.goto-step(1); }
                 }

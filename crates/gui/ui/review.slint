@@ -24,7 +24,7 @@ component SearchField inherits Rectangle {
     public function focus-field() { input.focus(); }
 
     height: 34px;
-    border-radius: 9px;
+    border-radius: Theme.radius-control;
     border-width: root.has-focus ? 2px : 1px;
     border-color: root.has-focus ? Theme.accent : Theme.border-strong;
     background: Theme.surface;
@@ -52,7 +52,7 @@ component SearchField inherits Rectangle {
                     width: parent.width;
                     height: parent.height;
                     text <=> root.text;
-                    font-size: 13px;
+                    font-size: Theme.text-body;
                     color: Theme.text;
                     vertical-alignment: center;
                     single-line: true;
@@ -63,7 +63,7 @@ component SearchField inherits Rectangle {
                     width: parent.width;
                     height: parent.height;
                     text: root.placeholder + (root.has-focus || root.hint == "" ? "" : "   " + root.hint);
-                    font-size: 13px;
+                    font-size: Theme.text-body;
                     color: Theme.faint;
                     vertical-alignment: center;
                     overflow: elide;
@@ -79,7 +79,7 @@ component SearchField inherits Rectangle {
                     accessible-role: button;
                     accessible-label: @tr("Clear search");
                     accessible-action-default => { root.text = ""; root.edited(); }
-                    Text { text: "×"; font-size: 14px; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: "×"; font-size: Theme.text-body; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
                     clear-touch := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { root.text = ""; root.edited(); input.focus(); }
@@ -113,21 +113,21 @@ component TickBox inherits Rectangle {
                 if root.checked: Text {
                     text: "✓";
                     color: Theme.surface;
-                    font-size: 13px;
+                    font-size: Theme.text-body;
                     font-weight: 700;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
             }
         }
-        Text { text: root.label; font-size: 13px; vertical-alignment: center; }
+        Text { text: root.label; font-size: Theme.text-body; vertical-alignment: center; }
     }
     TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; } }
 }
 
 component RowButton inherits NemoButton {
     control-height: 30px;
-    font-size: 12px;
+    font-size: Theme.text-small;
 }
 
 
@@ -142,7 +142,7 @@ component PickerBox inherits Rectangle {
     property <int> active;
     border-width: 2px;
     border-color: Theme.accent;
-    border-radius: 10px;
+    border-radius: Theme.radius;
     background: Theme.surface;
     clip: true;
     height: box.preferred-height;
@@ -193,7 +193,7 @@ component PickerBox inherits Rectangle {
             content-height: max(AppState.add-matches.length, 1) * 48px;
             if AppState.add-matches.length == 0: Text {
                 text: @tr("No category matches “{}”.", AppState.add-query);
-                font-size: 13px;
+                font-size: Theme.text-body;
                 color: Theme.muted;
                 height: 48px;
                 x: 12px;
@@ -229,7 +229,7 @@ component PickerBox inherits Rectangle {
                         HorizontalLayout {
                             spacing: 8px;
                             alignment: start;
-                            Text { text: AppState.category-name(id); font-size: 13px; font-weight: 600; }
+                            Text { text: AppState.category-name(id); font-size: Theme.text-body; font-weight: 600; }
                             if AppState.add-suggested[position]: Rectangle {
                                 width: tag.preferred-width + 14px;
                                 height: 16px;
@@ -237,7 +237,7 @@ component PickerBox inherits Rectangle {
                                 background: Theme.accent-soft;
                                 tag := Text {
                                     text: @tr("Suggested");
-                                    font-size: 11px;
+                                    font-size: Theme.text-small;
                                     color: Theme.accent-dark;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
@@ -246,7 +246,7 @@ component PickerBox inherits Rectangle {
                         }
                         Text {
                             text: AppState.category-hint(id);
-                            font-size: 12px;
+                            font-size: Theme.text-small;
                             color: Theme.muted;
                             overflow: elide;
                         }
@@ -254,7 +254,7 @@ component PickerBox inherits Rectangle {
                     Text {
                         text: AppState.add-codes[position];
                         font-family: "monospace";
-                        font-size: 11px;
+                        font-size: Theme.text-small;
                         color: Theme.muted;
                         vertical-alignment: center;
                     }
@@ -272,7 +272,7 @@ component PickerBox inherits Rectangle {
                     ? @tr("{} categories, suggested first", AppState.category-names.length)
                     : @tr("{} of {} categories", AppState.add-matches.length, AppState.category-names.length))
                     + " · " + @tr("↑ ↓ to move · Enter to choose · Esc to close");
-                font-size: 11px;
+                font-size: Theme.text-small;
                 color: Theme.muted;
                 vertical-alignment: center;
                 overflow: elide;
@@ -287,11 +287,11 @@ component CategoryPicker inherits VerticalLayout {
     in-out property <bool> open;
     spacing: 6px;
 
-    Text { text: @tr("Category"); font-size: 12px; font-weight: 600; color: Theme.text-soft; }
+    Text { text: @tr("Category"); font-size: Theme.text-small; font-weight: 600; color: Theme.text-soft; }
 
     if !root.open: Rectangle {
         height: 40px;
-        border-radius: 9px;
+        border-radius: Theme.radius-control;
         border-width: 1px;
         border-color: Theme.border-strong;
         background: Theme.surface;
@@ -316,12 +316,12 @@ component CategoryPicker inherits VerticalLayout {
             }
             Text {
                 text: AppState.category-name(AppState.add-category);
-                font-size: 14px;
+                font-size: Theme.text-body;
                 font-weight: 500;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            Text { text: "▾"; font-size: 11px; color: Theme.muted; vertical-alignment: center; }
+            Text { text: "▾"; font-size: Theme.text-small; color: Theme.muted; vertical-alignment: center; }
         }
         TouchArea { mouse-cursor: pointer; clicked => { root.open = true; } }
     }
@@ -401,7 +401,7 @@ component WordView inherits Rectangle {
             x: root.pad;
             height: parent.height;
             text: root.item.text;
-            font-size: root.item.code ? 13px : 15px;
+            font-size: root.item.code ? Theme.text-code : Theme.text-document;
             font-family: root.item.code ? "monospace" : "";
             color: root.item.code ? root.tint : root.item.kind == 3 ? Theme.text-soft : Theme.text;
             vertical-alignment: center;
@@ -419,7 +419,7 @@ component PopoverFrame inherits Rectangle {
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
-    border-radius: 14px;
+    border-radius: Theme.radius;
     drop-shadow-blur: 24px;
     drop-shadow-color: #14191E29;
     drop-shadow-offset-y: 10px;
@@ -441,43 +441,43 @@ component DatumPopover inherits PopoverFrame {
                 text: AppState.datum.state == 0 ? @tr("Hide “{}”?", AppState.datum.text)
                     : AppState.datum.state == 1 ? @tr("“{}” is hidden", AppState.datum.text)
                     : @tr("“{}” stays as it is", AppState.datum.text);
-                font-size: 14px;
+                font-size: Theme.text-body;
                 font-weight: 600;
                 wrap: word-wrap;
                 horizontal-stretch: 1;
             }
             if AppState.datum.state == 0: Text {
                 text: @tr("Doubt · {}", AppState.category-name(AppState.datum.category));
-                font-size: 12px;
+                font-size: Theme.text-small;
                 color: Theme.warn-pill-text;
             }
         }
         if AppState.datum.reason != "": Text {
             text: AppState.datum.reason;
-            font-size: 13px;
+            font-size: Theme.text-body;
             color: Theme.text-soft;
             wrap: word-wrap;
         }
         if AppState.datum.origin == 1: Text {
             text: @tr("from your terms list");
-            font-size: 13px;
+            font-size: Theme.text-body;
             color: Theme.text-soft;
         }
         if AppState.datum.origin == 2: Text {
             text: @tr("in your keep list");
-            font-size: 13px;
+            font-size: Theme.text-body;
             color: Theme.text-soft;
         }
         if AppState.datum.state == 1 && AppState.datum.token != "": HorizontalLayout {
             spacing: 6px;
             alignment: start;
-            Text { text: @tr("Becomes"); font-size: 13px; color: Theme.text-soft; vertical-alignment: center; }
-            Text { text: AppState.datum.token; font-family: "monospace"; font-size: 13px; color: Theme.category-colors[AppState.datum.category]; vertical-alignment: center; }
+            Text { text: @tr("Becomes"); font-size: Theme.text-body; color: Theme.text-soft; vertical-alignment: center; }
+            Text { text: AppState.datum.token; font-family: "monospace"; font-size: Theme.text-body; color: Theme.category-colors[AppState.datum.category]; vertical-alignment: center; }
         }
         Text {
             text: @tr("{n} occurrence" | "{n} occurrences" % AppState.datum.occurrences) + " "
                 + @tr("in {n} file" | "in {n} files" % AppState.datum.files);
-            font-size: 12px;
+            font-size: Theme.text-small;
             color: Theme.muted;
         }
         HorizontalLayout {
@@ -524,6 +524,8 @@ component DatumPopover inherits PopoverFrame {
 // What the user does with a selection in «Your document»: the scope of the
 // manual add, the category and the code it gets.
 component AddPopover inherits PopoverFrame {
+    // 14 px of padding on each side and 8 px between the buttons.
+    property <bool> stacked: cancel.min-width + add.min-width + 36px > root.width;
     height: body.preferred-height;
     accessible-role: groupbox;
     accessible-label: @tr("Add selected text");
@@ -535,7 +537,7 @@ component AddPopover inherits PopoverFrame {
             spacing: 2px;
             Text {
                 text: @tr("Replace “{}” everywhere", AppState.add-selection);
-                font-size: 14px;
+                font-size: Theme.text-body;
                 font-weight: 600;
                 wrap: word-wrap;
             }
@@ -545,7 +547,7 @@ component AddPopover inherits PopoverFrame {
                     : AppState.add-occurrences < 0 ? ""
                     : @tr("{n} occurrence" | "{n} occurrences" % AppState.add-occurrences) + " "
                         + @tr("in {n} file" | "in {n} files" % AppState.add-file-count);
-                font-size: 12px;
+                font-size: Theme.text-small;
                 color: Theme.muted;
             }
         }
@@ -557,19 +559,30 @@ component AddPopover inherits PopoverFrame {
         HorizontalLayout {
             spacing: 4px;
             alignment: start;
-            Text { text: @tr("Becomes"); font-size: 12px; color: Theme.muted; vertical-alignment: center; }
-            Text { text: AppState.add-code; font-family: "monospace"; font-size: 12px; color: Theme.text; vertical-alignment: center; }
-            Text { text: @tr("in every file"); font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+            Text { text: @tr("Becomes"); font-size: Theme.text-small; color: Theme.muted; vertical-alignment: center; }
+            Text { text: AppState.add-code; font-family: "monospace"; font-size: Theme.text-small; color: Theme.text; vertical-alignment: center; }
+            Text { text: @tr("in every file"); font-size: Theme.text-small; color: Theme.muted; vertical-alignment: center; }
         }
-        HorizontalLayout {
+        // Side by side, or one under the other when a long category or a
+        // narrow window leaves no room.
+        GridLayout {
             spacing: 8px;
-            NemoButton { text: @tr("Cancel"); control-height: 36px; font-size: 13px; clicked => { AppState.cancel-add(); } }
-            NemoButton {
+            cancel := NemoButton {
+                row: 0;
+                col: 0;
+                text: @tr("Cancel");
+                control-height: 36px;
+                font-size: Theme.text-body;
+                clicked => { AppState.cancel-add(); }
+            }
+            add := NemoButton {
+                row: root.stacked ? 1 : 0;
+                col: root.stacked ? 0 : 1;
                 horizontal-stretch: 1;
                 text: @tr("Add as {}", AppState.category-name(AppState.add-category));
                 primary: true;
                 control-height: 36px;
-                font-size: 13px;
+                font-size: Theme.text-body;
                 enabled: AppState.add-occurrences > 0;
                 clicked => { AppState.confirm-add(); }
             }
@@ -590,7 +603,7 @@ component DocPane inherits Rectangle {
     background: Theme.surface;
     border-width: 1px;
     border-color: root.pane == 1 ? #B9DAD6 : Theme.border;
-    border-radius: 12px;
+    border-radius: Theme.radius-sheet;
     clip: true;
 
     // Where the popover hangs, relative to this pane.
@@ -652,13 +665,13 @@ component DocPane inherits Rectangle {
         spacing: 12px;
         Text {
             text: root.caption;
-            font-size: 12px;
+            font-size: Theme.text-small;
             font-weight: 600;
             color: root.pane == 1 ? Theme.accent-dark : Theme.muted;
         }
         if root.pane == 0 && AppState.doc-extracted: Text {
             text: @tr("Word, Excel, PDF and images are not text: this is the text Nemo read from the file, without changes.");
-            font-size: 12px;
+            font-size: Theme.text-small;
             color: Theme.muted;
             wrap: word-wrap;
         }
@@ -709,7 +722,7 @@ component DocPane inherits Rectangle {
             background: Theme.ok-head;
             border-width: 1px;
             border-color: #CDE8D9;
-            border-radius: 12px;
+            border-radius: Theme.radius;
             card := HorizontalLayout {
                 padding: 12px;
                 spacing: 12px;
@@ -718,7 +731,7 @@ component DocPane inherits Rectangle {
                     alignment: center;
                     Text {
                         text: AppState.guide-total == 0 ? @tr("This document has no doubts.") : @tr("This document is ready.");
-                        font-size: 14px;
+                        font-size: Theme.text-body;
                         font-weight: 600;
                         color: Theme.ok;
                         wrap: word-wrap;
@@ -727,7 +740,7 @@ component DocPane inherits Rectangle {
                         text: AppState.next-file != ""
                             ? @tr("Next: {}", AppState.next-file) + ", " + @tr("with {n} doubt" | "with {n} doubts" % AppState.next-file-doubts) + "."
                             : AppState.uncertain-total > 0 ? @tr("Every document is reviewed.") : @tr("Nothing to decide here.");
-                        font-size: 13px;
+                        font-size: Theme.text-body;
                         color: Theme.text-soft;
                         wrap: word-wrap;
                     }
@@ -738,7 +751,7 @@ component DocPane inherits Rectangle {
                         text: @tr("Go to next →");
                         primary: true;
                         control-height: 32px;
-                        font-size: 13px;
+                        font-size: Theme.text-body;
                         clicked => { AppState.next-file-clicked(); }
                     }
                 }
@@ -803,41 +816,41 @@ component KeyHint inherits HorizontalLayout {
             keycap := Text {
                 text: root.key;
                 font-family: "monospace";
-                font-size: 11px;
+                font-size: Theme.text-small;
                 color: Theme.text-soft;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
         }
     }
-    Text { text: root.text; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+    Text { text: root.text; font-size: Theme.text-small; color: Theme.muted; vertical-alignment: center; }
 }
 
 // A doubt (or a value added by hand) under the file on screen.
 component DoubtLine inherits Rectangle {
     in property <DoubtRow> item;
     height: 30px;
-    border-radius: 6px;
+    border-radius: Theme.radius-control;
     background: root.item.current ? Theme.warn-bg : touch.has-hover ? Theme.background : transparent;
     accessible-role: button;
     accessible-label: root.item.text;
     accessible-action-default => { AppState.focus-doubt(root.item.value); }
 
     HorizontalLayout {
-        padding-left: 22px;
-        padding-right: 8px;
-        spacing: 8px;
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 6px;
         Text {
             width: 14px;
             text: root.item.manual ? "+" : root.item.state == 1 ? "✓" : root.item.state == 2 ? "–" : root.item.current ? "●" : "○";
-            font-size: 13px;
+            font-size: Theme.text-body;
             color: root.item.manual ? Theme.accent : root.item.current ? Theme.warn : Theme.text-soft;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
         Text {
             text: root.item.text;
-            font-size: 13px;
+            font-size: Theme.text-body;
             font-weight: root.item.current ? 600 : 400;
             color: root.item.manual ? Theme.accent : root.item.current ? Theme.warn : root.item.state == 0 ? Theme.text-soft : Theme.muted;
             overflow: elide;
@@ -847,7 +860,7 @@ component DoubtLine inherits Rectangle {
         Text {
             horizontal-stretch: 1;
             text: root.item.manual ? "· " + @tr("added by you") : "· " + AppState.category-name(root.item.category);
-            font-size: 12px;
+            font-size: Theme.text-small;
             color: Theme.muted;
             overflow: elide;
             vertical-alignment: center;
@@ -867,7 +880,7 @@ component FileEntry inherits VerticalLayout {
 
     Rectangle {
         height: 40px;
-        border-radius: 8px;
+        border-radius: Theme.radius-control;
         background: root.item.active ? Theme.row-selected : file-touch.has-hover ? Theme.background : transparent;
         accessible-role: button;
         accessible-label: root.item.name;
@@ -879,7 +892,7 @@ component FileEntry inherits VerticalLayout {
             spacing: 8px;
             Text {
                 text: root.item.name;
-                font-size: 14px;
+                font-size: Theme.text-body;
                 font-weight: root.item.active ? 600 : 400;
                 overflow: elide;
                 min-width: 30px;
@@ -962,10 +975,10 @@ export component ReviewScreen inherits Rectangle {
                             padding-bottom: 14px;
                             spacing: 6px;
                             alignment: start;
-                            Text { text: @tr("Your review"); font-size: 13px; color: Theme.muted; }
+                            Text { text: @tr("Your review"); font-size: Theme.text-body; color: Theme.muted; }
                             Text {
                                 text: @tr("{} of {} doubts", AppState.uncertain-decided, AppState.uncertain-total);
-                                font-size: 20px;
+                                font-size: Theme.text-heading;
                                 font-weight: 600;
                             }
                             Rectangle {
@@ -981,7 +994,7 @@ export component ReviewScreen inherits Rectangle {
                             }
                             Text {
                                 text: @tr("{n} value is already hidden without you doing anything." | "{n} values are already hidden without you doing anything." % AppState.hidden-automatically);
-                                font-size: 13px;
+                                font-size: Theme.text-small;
                                 color: Theme.text-soft;
                                 wrap: word-wrap;
                             }
@@ -1002,7 +1015,7 @@ export component ReviewScreen inherits Rectangle {
                         Rectangle { height: 6px; }
                         Text {
                             text: @tr("Doubts come to you one by one. If you see something Nemo missed, select it in “Your document” and choose what it is.");
-                            font-size: 12px;
+                            font-size: Theme.text-small;
                             color: Theme.text-soft;
                             wrap: word-wrap;
                         }
@@ -1025,7 +1038,7 @@ export component ReviewScreen inherits Rectangle {
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: Theme.border;
-                        border-radius: 12px;
+                        border-radius: Theme.radius;
                         HorizontalLayout {
                             padding-left: 16px;
                             padding-right: 16px;
@@ -1048,7 +1061,7 @@ export component ReviewScreen inherits Rectangle {
                                     text: AppState.guide-position > 0
                                         ? @tr("Doubt {} of {} in this document: “{}”", AppState.guide-position, AppState.guide-total, AppState.guide-value)
                                         : AppState.guide-total > 0 ? @tr("Document reviewed") : @tr("No doubts in this document");
-                                    font-size: 14px;
+                                    font-size: Theme.text-body;
                                     font-weight: 600;
                                     overflow: elide;
                                     min-width: 80px;
@@ -1059,7 +1072,7 @@ export component ReviewScreen inherits Rectangle {
                                             ? @tr("then, {n} more" | "then, {n} more" % AppState.guide-more)
                                             : @tr("{n} left" | "{n} left" % AppState.guide-more))
                                         + " " + @tr("in {n} other document" | "in {n} other documents" % AppState.guide-more-files);
-                                    font-size: 14px;
+                                    font-size: Theme.text-body;
                                     color: Theme.muted;
                                     overflow: elide;
                                     vertical-alignment: center;
@@ -1081,7 +1094,7 @@ export component ReviewScreen inherits Rectangle {
                         background: Theme.ok-head;
                         border-width: 1px;
                         border-color: #CDE8D9;
-                        border-radius: 10px;
+                        border-radius: Theme.radius;
                         accessible-role: text;
                         accessible-label: @tr("You hid “{}”", AppState.toast-value);
                         toast := HorizontalLayout {
@@ -1099,20 +1112,20 @@ export component ReviewScreen inherits Rectangle {
                                         + @tr("in {n} place" | "in {n} places" % AppState.toast-places) + " "
                                         + @tr("in {n} document" | "in {n} documents" % AppState.toast-files) + " "
                                         + @tr("as");
-                                    font-size: 14px;
+                                    font-size: Theme.text-body;
                                     overflow: elide;
                                     vertical-alignment: center;
                                 }
                                 Text {
                                     text: AppState.toast-code;
                                     font-family: "monospace";
-                                    font-size: 13px;
+                                    font-size: Theme.text-body;
                                     color: Theme.ok;
                                     vertical-alignment: center;
                                 }
                                 if AppState.toast-terms: Text {
                                     text: @tr("It will also be added to your terms list.");
-                                    font-size: 13px;
+                                    font-size: Theme.text-body;
                                     color: Theme.text-soft;
                                     overflow: elide;
                                     vertical-alignment: center;
@@ -1147,7 +1160,7 @@ export component ReviewScreen inherits Rectangle {
                     }
                     Text {
                         text: @tr("Click any value to see what it covers or to stop hiding it. Select text in “Your document” to hide something Nemo missed.");
-                        font-size: 13px;
+                        font-size: Theme.text-body;
                         color: Theme.muted;
                         wrap: word-wrap;
                     }
@@ -1165,7 +1178,7 @@ export component ReviewScreen inherits Rectangle {
                     Text {
                         text: AppState.error != "" ? AppState.problem-text(AppState.error-code, AppState.error) : "";
                         color: Theme.danger;
-                        font-size: 13px;
+                        font-size: Theme.text-body;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         overflow: elide;
@@ -1176,7 +1189,7 @@ export component ReviewScreen inherits Rectangle {
                                 : "")
                             + (AppState.uncertain-total - AppState.uncertain-decided > 0 && AppState.discarded > 0 ? " · " : "")
                             + (AppState.discarded > 0 ? @tr("{n} discarded" | "{n} discarded" % AppState.discarded) : "");
-                        font-size: 13px;
+                        font-size: Theme.text-body;
                         color: Theme.warn;
                         vertical-alignment: center;
                     }

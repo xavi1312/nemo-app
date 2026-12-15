@@ -1,15 +1,15 @@
 // Step 4 · Save: where the copies go, chosen right before writing.
 
 import { LineEdit } from "std-widgets.slint";
-import { Theme, NemoButton, Card, Icon, RadioDot, VCenter, Page, Footer, ErrorBanner, TaskProgress } from "theme.slint";
+import { Theme, NemoButton, Card, Icon, RadioDot, VCenter, Page, PageHeading, Footer, ErrorBanner, TaskProgress } from "theme.slint";
 import { AppState } from "state.slint";
 
 component Stat inherits HorizontalLayout {
     in property <int> number;
     in property <string> label;
     spacing: 5px;
-    Text { text: root.number; font-size: 14px; font-weight: 700; vertical-alignment: center; }
-    Text { text: root.label; font-size: 14px; color: Theme.text-soft; vertical-alignment: center; }
+    Text { text: root.number; font-size: Theme.text-body; font-weight: 700; vertical-alignment: center; }
+    Text { text: root.label; font-size: Theme.text-body; color: Theme.text-soft; vertical-alignment: center; }
 }
 
 // One of the two output formats: a compact choice card.
@@ -19,7 +19,7 @@ component FormatChoice inherits Rectangle {
     in property <bool> selected;
     callback clicked();
     background: Theme.surface;
-    border-radius: 14px;
+    border-radius: Theme.radius;
     border-width: root.selected ? 2px : 1px;
     border-color: root.selected ? Theme.accent : Theme.border;
     accessible-role: button;
@@ -39,8 +39,8 @@ component FormatChoice inherits Rectangle {
             spacing: 3px;
             alignment: start;
             horizontal-stretch: 1;
-            Text { text: root.title; font-size: 15px; font-weight: 600; }
-            Text { text: root.hint; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+            Text { text: root.title; font-size: Theme.text-heading; font-weight: 600; }
+            Text { text: root.hint; font-size: Theme.text-body; color: Theme.muted; wrap: word-wrap; }
         }
     }
     TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
@@ -55,19 +55,9 @@ export component SaveScreen inherits Rectangle {
             vertical-stretch: 1;
             column: 640px;
 
-            Text {
-                text: @tr("Where should Nemo save the copies?");
-                font-size: 30px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                wrap: word-wrap;
-            }
-            Text {
-                text: @tr("Your original documents are never changed.");
-                font-size: 15px;
-                color: Theme.muted;
-                horizontal-alignment: center;
-                wrap: word-wrap;
+            PageHeading {
+                title: @tr("Where should Nemo save the copies?");
+                hint: @tr("Your original documents are never changed.");
             }
 
             // The output format, chosen before the folder: with a single
@@ -98,7 +88,7 @@ export component SaveScreen inherits Rectangle {
             }
 
             Card {
-                border-radius: 14px;
+                border-radius: Theme.radius;
                 VerticalLayout {
                     padding-left: 22px;
                     padding-right: 22px;
@@ -107,7 +97,7 @@ export component SaveScreen inherits Rectangle {
                     spacing: 10px;
                     Text {
                         text: root.single-file ? @tr("Output folder or .{} file", AppState.output-extension) : @tr("Output folder");
-                        font-size: 13px;
+                        font-size: Theme.text-body;
                         font-weight: 600;
                     }
                     HorizontalLayout {
@@ -148,7 +138,7 @@ export component SaveScreen inherits Rectangle {
                                 : AppState.output-hint == 3 ? @tr("A new .{} file: the copy is written there, with its report next to it.", AppState.output-extension)
                                 : AppState.output-hint == 5 ? @tr("For this document and output format, the file must end in .{}.", AppState.output-extension)
                                 : @tr("Already in use: choose a new folder or an empty one.");
-                            font-size: 13px;
+                            font-size: Theme.text-body;
                             color: AppState.output-hint >= 4 ? Theme.danger : Theme.ok;
                             wrap: word-wrap;
                             horizontal-stretch: 1;
@@ -159,13 +149,13 @@ export component SaveScreen inherits Rectangle {
             }
 
             HorizontalLayout {
-                alignment: center;
+                alignment: start;
                 spacing: 28px;
                 Stat { number: AppState.save-copies; label: AppState.keep-format ? @tr("copies") : @tr("Markdown copies"); }
                 Stat { number: AppState.save-values; label: @tr("values replaced"); }
                 if AppState.pseudonymize: Text {
                     text: AppState.map-exists ? @tr("1 recovery file updated") : @tr("1 recovery file created");
-                    font-size: 14px;
+                    font-size: Theme.text-body;
                     color: Theme.text-soft;
                     vertical-alignment: center;
                 }
@@ -173,9 +163,8 @@ export component SaveScreen inherits Rectangle {
 
             if AppState.save-terms-added > 0: Text {
                 text: @tr("{n} term will be added to your terms list." | "{n} terms will be added to your terms list." % AppState.save-terms-added);
-                font-size: 14px;
+                font-size: Theme.text-body;
                 color: Theme.text-soft;
-                horizontal-alignment: center;
                 wrap: word-wrap;
             }
 
@@ -183,24 +172,24 @@ export component SaveScreen inherits Rectangle {
                 background: Theme.warn-head;
                 border-width: 1px;
                 border-color: Theme.warn-border;
-                border-radius: 14px;
+                border-radius: Theme.radius;
                 VerticalLayout {
                     padding-left: 20px;
                     padding-right: 20px;
                     padding-top: 16px;
                     padding-bottom: 16px;
                     spacing: 8px;
-                    Text { text: @tr("Worth a look first"); font-size: 14px; font-weight: 600; color: Theme.warn; }
+                    Text { text: @tr("Worth a look first"); font-size: Theme.text-body; font-weight: 600; color: Theme.warn; }
                     for notice in AppState.save-notices: HorizontalLayout {
                         spacing: 8px;
-                        Text { text: "•"; font-size: 13px; color: Theme.text-soft; }
+                        Text { text: "•"; font-size: Theme.text-body; color: Theme.text-soft; }
                         Text {
                             text: notice.kind == 0 ? @tr("{n} uncertain value stays as it is." | "{n} uncertain values stay as they are." % notice.count)
                                 : notice.kind == 1 ? @tr("Health data in {n} file: read the free text before sharing." | "Health data in {n} files: read the free text before sharing." % notice.count)
                                 : notice.kind == 2 ? @tr("{n} scanned PDF will not be written: it needs the OCR model." | "{n} scanned PDFs will not be written: they need the OCR model." % notice.count)
                                 : notice.kind == 4 ? @tr("{n} PDF file can't be undone: values are blacked out." | "{n} PDF files can't be undone: values are blacked out." % notice.count)
                                 : @tr("{n} file will not be written: skipped or failed." | "{n} files will not be written: skipped or failed." % notice.count);
-                            font-size: 13px;
+                            font-size: Theme.text-body;
                             color: Theme.text-soft;
                             wrap: word-wrap;
                             horizontal-stretch: 1;
@@ -209,7 +198,7 @@ export component SaveScreen inherits Rectangle {
                             text: @tr("Review them");
                             quiet: true;
                             control-height: 22px;
-                            font-size: 13px;
+                            font-size: Theme.text-body;
                             enabled: !AppState.busy;
                             clicked => { AppState.goto-step(2); }
                         }
@@ -237,7 +226,7 @@ export component SaveScreen inherits Rectangle {
                 NemoButton {
                     text: @tr("Save");
                     primary: true;
-                    font-size: 15px;
+                    font-size: Theme.text-body;
                     enabled: !AppState.busy && AppState.output-path != "";
                     clicked => { AppState.apply(); }
                 }

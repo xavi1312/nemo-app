@@ -82,7 +82,20 @@ export global Theme {
         cat-health-bg, cat-legal-bg, cat-secret-bg, cat-technical-bg, cat-location-bg
     ];
 
-    out property <length> radius: 14px;
+    // Text sizes: the title of a screen, the title of a block, what is read or
+    // clicked, and short facts beside it. The text of a document is larger.
+    out property <length> text-title: 28px;
+    out property <length> text-heading: 18px;
+    out property <length> text-body: 14px;
+    out property <length> text-small: 12px;
+    out property <length> text-document: 15px;
+    out property <length> text-code: 13px;
+
+    // Corners by role: controls match the text fields, panels and icon tiles
+    // group content, and sheets are pages of a document.
+    out property <length> radius-control: 4px;
+    out property <length> radius: 8px;
+    out property <length> radius-sheet: 2px;
     out property <length> control-height: 44px;
 }
 
@@ -116,12 +129,12 @@ export component NemoButton inherits Rectangle {
     in property <bool> quiet;
     in property <bool> enabled: true;
     in property <length> control-height: Theme.control-height;
-    in property <length> font-size: 14px;
+    in property <length> font-size: Theme.text-body;
     callback clicked();
 
     min-width: label.preferred-width + (root.quiet ? 16px : 32px);
     height: root.control-height;
-    border-radius: 10px;
+    border-radius: Theme.radius-control;
     background: root.quiet ? transparent
         : !root.enabled ? Theme.chip
         : root.primary ? (touch.has-hover ? Theme.accent-dark : Theme.accent)
@@ -170,7 +183,7 @@ export component Pill inherits Rectangle {
         : root.kind == 3 ? Theme.danger-bg : Theme.chip;
     label := Text {
         text: root.text;
-        font-size: 12px;
+        font-size: Theme.text-small;
         font-weight: 500;
         color: root.kind == 0 ? Theme.ok : root.kind == 1 ? Theme.warn-pill-text
             : root.kind == 3 ? Theme.danger : #4B5159;
@@ -196,7 +209,7 @@ export component ErrorBanner inherits Rectangle {
     visible: root.message != "";
     height: root.message == "" ? 0px : body.preferred-height + 24px;
     background: Theme.danger-bg;
-    border-radius: 10px;
+    border-radius: Theme.radius-control;
     accessible-role: text;
     accessible-label: root.message;
     body := Text {
@@ -205,7 +218,7 @@ export component ErrorBanner inherits Rectangle {
         width: parent.width - 28px;
         text: root.message;
         wrap: word-wrap;
-        font-size: 13px;
+        font-size: Theme.text-body;
         color: Theme.danger;
     }
 }
@@ -218,8 +231,8 @@ component ModeSegment inherits Rectangle {
     in property <bool> enabled: true;
     callback clicked();
     height: 30px;
-    width: label.preferred-width + 24px;
-    border-radius: 7px;
+    width: label.preferred-width + 16px;
+    border-radius: Theme.radius-control;
     background: root.active ? Theme.surface : (touch.has-hover && root.enabled ? Theme.track : transparent);
     drop-shadow-blur: root.active ? 3px : 0px;
     drop-shadow-offset-y: root.active ? 1px : 0px;
@@ -231,7 +244,7 @@ component ModeSegment inherits Rectangle {
     accessible-action-default => { if root.enabled { root.clicked(); } }
     label := Text {
         text: root.text;
-        font-size: 13px;
+        font-size: Theme.text-body;
         font-weight: root.active ? 600 : 500;
         color: !root.enabled && !root.active ? Theme.faint : root.active ? Theme.accent : Theme.text-soft;
         vertical-alignment: center;
@@ -250,7 +263,7 @@ component ModeSwitch inherits Rectangle {
     in property <bool> locked;
     height: 36px;
     width: row.preferred-width;
-    border-radius: 10px;
+    border-radius: Theme.radius;
     background: Theme.chip;
     row := HorizontalLayout {
         padding: 3px;
@@ -278,7 +291,7 @@ component ProgressStep inherits Text {
     // 0 ahead, 1 done, 2 current.
     in property <int> state;
     text: root.state == 1 ? "✓ " + root.name : root.number + " · " + root.name;
-    font-size: 13px;
+    font-size: Theme.text-body;
     font-weight: root.state == 2 ? 600 : 400;
     color: root.state == 2 ? Theme.accent : root.state == 1 ? Theme.text-soft : Theme.muted;
     vertical-alignment: center;
@@ -291,7 +304,7 @@ component PreferencesButton inherits Rectangle {
     callback clicked();
     width: 36px;
     height: 36px;
-    border-radius: 9px;
+    border-radius: Theme.radius-control;
     border-width: 1px;
     border-color: root.active ? Theme.accent : Theme.border-strong;
     background: root.active ? Theme.accent-soft : (touch.has-hover && root.enabled ? Theme.background : Theme.surface);
@@ -350,7 +363,7 @@ export component TopBar inherits Rectangle {
 
         // The progress of the wizard, or of Recover data.
         if AppState.screen == 0: HorizontalLayout {
-            spacing: 18px;
+            spacing: 14px;
             alignment: center;
             for name[index] in [@tr("Documents"), @tr("How to protect"), @tr("Review"), @tr("Save")]: ProgressStep {
                 name: name;
@@ -360,7 +373,7 @@ export component TopBar inherits Rectangle {
             }
         }
         if AppState.screen == 1: HorizontalLayout {
-            spacing: 18px;
+            spacing: 14px;
             alignment: center;
             for name[index] in [@tr("Texts"), @tr("Recovery file"), @tr("Where to save")]: ProgressStep {
                 name: name;
@@ -382,7 +395,7 @@ export component TopBar inherits Rectangle {
             VCenter { language-button := Rectangle {
                 height: 36px;
                 width: language.preferred-width + 62px;
-                border-radius: 9px;
+                border-radius: Theme.radius-control;
                 border-width: 1px;
                 border-color: Theme.border-strong;
                 background: language-touch.has-hover ? Theme.background : Theme.surface;
@@ -400,7 +413,7 @@ export component TopBar inherits Rectangle {
                     } }
                     language := Text {
                         text: LanguageChoice.names[LanguageChoice.current];
-                        font-size: 13px;
+                        font-size: Theme.text-body;
                         vertical-alignment: center;
                     }
                     VCenter { Icon {
@@ -419,7 +432,7 @@ export component TopBar inherits Rectangle {
                     width: 220px;
                     Rectangle {
                         background: Theme.surface;
-                        border-radius: 12px;
+                        border-radius: Theme.radius;
                         border-width: 1px;
                         border-color: Theme.border;
                         drop-shadow-blur: 24px;
@@ -434,7 +447,7 @@ export component TopBar inherits Rectangle {
                             height: 30px;
                             Text {
                                 text: @tr("Interface language");
-                                font-size: 12px;
+                                font-size: Theme.text-small;
                                 font-weight: 600;
                                 color: Theme.muted;
                                 vertical-alignment: center;
@@ -442,7 +455,7 @@ export component TopBar inherits Rectangle {
                         }
                         for name[index] in LanguageChoice.names: Rectangle {
                             height: 36px;
-                            border-radius: 8px;
+                            border-radius: Theme.radius-control;
                             background: item-touch.has-hover ? Theme.background : transparent;
                             accessible-role: button;
                             accessible-label: name;
@@ -453,7 +466,7 @@ export component TopBar inherits Rectangle {
                                 padding-right: 10px;
                                 Text {
                                     text: name;
-                                    font-size: 14px;
+                                    font-size: Theme.text-body;
                                     font-weight: index == LanguageChoice.current ? 600 : 400;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
@@ -499,7 +512,7 @@ export component StepHeader inherits Rectangle {
         padding-right: 28px;
         Text {
             text: root.note;
-            font-size: 12px;
+            font-size: Theme.text-small;
             color: Theme.muted;
             vertical-alignment: center;
             overflow: elide;
@@ -591,10 +604,19 @@ export component TaskProgress inherits HorizontalLayout {
     }
     Text {
         text: root.text;
-        font-size: 13px;
+        font-size: Theme.text-body;
         color: Theme.muted;
         vertical-alignment: center;
         overflow: elide;
         horizontal-stretch: 1;
     }
+}
+
+// The title of a screen and the line under it.
+export component PageHeading inherits VerticalLayout {
+    in property <string> title;
+    in property <string> hint;
+    spacing: 4px;
+    Text { text: root.title; font-size: Theme.text-title; font-weight: 700; wrap: word-wrap; }
+    Text { text: root.hint; font-size: Theme.text-body; color: Theme.muted; wrap: word-wrap; }
 }

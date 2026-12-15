@@ -14,7 +14,7 @@ component NextStep inherits Rectangle {
     background: touch.has-hover ? Theme.background : Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
-    border-radius: 14px;
+    border-radius: Theme.radius;
     accessible-role: button;
     accessible-label: root.title;
     accessible-description: root.hint;
@@ -29,7 +29,7 @@ component NextStep inherits Rectangle {
             Rectangle {
                 width: 36px;
                 height: 36px;
-                border-radius: 10px;
+                border-radius: Theme.radius;
                 background: root.tint-bg;
                 Icon { shape: root.shape; tint: root.tint; size: 18px; }
             }
@@ -38,15 +38,15 @@ component NextStep inherits Rectangle {
             spacing: 2px;
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: root.title; font-size: 14px; font-weight: 600; wrap: word-wrap; }
-            Text { text: root.hint; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+            Text { text: root.title; font-size: Theme.text-body; font-weight: 600; wrap: word-wrap; }
+            Text { text: root.hint; font-size: Theme.text-body; color: Theme.muted; wrap: word-wrap; }
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 component HeadCell inherits Text {
-    font-size: 13px;
+    font-size: Theme.text-body;
     font-weight: 600;
     color: Theme.muted;
     vertical-alignment: center;
@@ -66,15 +66,15 @@ export component DoneScreen inherits Rectangle {
             spacing: 20px;
 
             Card {
-                border-radius: 16px;
+                border-radius: Theme.radius;
                 HorizontalLayout {
-                    padding: 24px;
-                    spacing: 20px;
+                    padding: 20px;
+                    spacing: 12px;
                     VCenter {
                         Rectangle {
-                            width: 56px;
-                            height: 56px;
-                            border-radius: 28px;
+                            width: 48px;
+                            height: 48px;
+                            border-radius: 24px;
                             background: Theme.accent-soft;
                             Icon { shape: "M5 12l5 5 9-10"; tint: Theme.accent; size: 28px; line: 2.5px; }
                         }
@@ -86,13 +86,13 @@ export component DoneScreen inherits Rectangle {
                         Text {
                             text: AppState.cancelled ? @tr("Cancelled: the remaining files were not written.")
                                 : @tr("{n} protected copy saved" | "{n} protected copies saved" % AppState.processed);
-                            font-size: 24px;
+                            font-size: Theme.text-title;
                             font-weight: 700;
                             wrap: word-wrap;
                         }
                         Text {
                             text: AppState.output-shown + " · " + @tr("detected values cleared from memory");
-                            font-size: 14px;
+                            font-size: Theme.text-body;
                             color: Theme.muted;
                             wrap: word-wrap;
                         }
@@ -138,12 +138,12 @@ export component DoneScreen inherits Rectangle {
             VerticalLayout {
                 spacing: 10px;
                 HorizontalLayout {
-                    Text { text: @tr("Files"); font-size: 15px; font-weight: 600; horizontal-stretch: 1; }
+                    Text { text: @tr("Files"); font-size: Theme.text-heading; font-weight: 600; horizontal-stretch: 1; }
                     if AppState.files.length > 5: HorizontalLayout {
                         spacing: 4px;
                         Text {
                             text: root.show-all ? @tr("Showing all {}", AppState.files.length) : @tr("Showing {} of {}", root.shown, AppState.files.length);
-                            font-size: 13px;
+                            font-size: Theme.text-body;
                             color: Theme.muted;
                             vertical-alignment: center;
                         }
@@ -151,13 +151,13 @@ export component DoneScreen inherits Rectangle {
                             text: root.show-all ? @tr("Show fewer") : @tr("Show all");
                             quiet: true;
                             control-height: 24px;
-                            font-size: 13px;
+                            font-size: Theme.text-body;
                             clicked => { root.show-all = !root.show-all; }
                         }
                     }
                 }
                 Card {
-                    border-radius: 14px;
+                    border-radius: Theme.radius;
                     VerticalLayout {
                         HorizontalLayout {
                             padding: 10px;
@@ -177,8 +177,8 @@ export component DoneScreen inherits Rectangle {
                                     padding-left: 16px;
                                     padding-right: 16px;
                                     spacing: 12px;
-                                    Text { text: file.input; horizontal-stretch: 38; preferred-width: 0px; min-width: 0px; font-size: 13px; font-weight: 500; overflow: elide; vertical-alignment: center; }
-                                    Text { text: file.output != "" ? file.output : "—"; horizontal-stretch: 32; preferred-width: 0px; min-width: 0px; font-size: 13px; color: Theme.muted; overflow: elide; vertical-alignment: center; }
+                                    Text { text: file.input; horizontal-stretch: 38; preferred-width: 0px; min-width: 0px; font-size: Theme.text-body; font-weight: 500; overflow: elide; vertical-alignment: center; }
+                                    Text { text: file.output != "" ? file.output : "—"; horizontal-stretch: 32; preferred-width: 0px; min-width: 0px; font-size: Theme.text-body; color: Theme.muted; overflow: elide; vertical-alignment: center; }
                                     HorizontalLayout {
                                         horizontal-stretch: 16; preferred-width: 0px; min-width: 0px;
                                         alignment: start;
@@ -202,7 +202,7 @@ export component DoneScreen inherits Rectangle {
                                         text: file.status <= 1 ? file.replaced : "—";
                                         horizontal-stretch: 14; preferred-width: 0px; min-width: 0px;
                                         horizontal-alignment: right;
-                                        font-size: 13px;
+                                        font-size: Theme.text-body;
                                         vertical-alignment: center;
                                     }
                                 }
@@ -213,7 +213,7 @@ export component DoneScreen inherits Rectangle {
                                     padding-bottom: 10px;
                                     Text {
                                         text: @tr("Saved as Markdown because {}", AppState.markdown-reason(file.markdown));
-                                        font-size: 12px;
+                                        font-size: Theme.text-small;
                                         color: Theme.muted;
                                         wrap: word-wrap;
                                         horizontal-stretch: 1;
@@ -232,7 +232,7 @@ export component DoneScreen inherits Rectangle {
                 alignment: center;
                 Text {
                     text: @tr("Nemo reduces the risk but does not guarantee anonymization. Review the documents before sharing them.");
-                    font-size: 12px;
+                    font-size: Theme.text-small;
                     color: Theme.muted;
                     vertical-alignment: center;
                 }

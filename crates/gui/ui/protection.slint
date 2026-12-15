@@ -2,7 +2,7 @@
 // be undone with a recovery file. Analysing starts here.
 
 import { LineEdit } from "std-widgets.slint";
-import { Theme, NemoButton, RadioDot, Page, Footer, ErrorBanner, TaskProgress } from "theme.slint";
+import { Theme, NemoButton, RadioDot, Page, PageHeading, Footer, ErrorBanner, TaskProgress } from "theme.slint";
 import { AppState } from "state.slint";
 
 // The title row of a choice card.
@@ -28,15 +28,15 @@ component ChoiceRow inherits Rectangle {
             spacing: 4px;
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: root.title; font-size: 16px; font-weight: 600; }
-            Text { text: root.hint; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
+            Text { text: root.title; font-size: Theme.text-heading; font-weight: 600; }
+            Text { text: root.hint; font-size: Theme.text-body; color: Theme.muted; wrap: word-wrap; }
         }
     }
     TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 component Label inherits Text {
-    font-size: 13px;
+    font-size: Theme.text-body;
     font-weight: 500;
 }
 
@@ -52,26 +52,16 @@ export component ProtectionScreen inherits Rectangle {
             vertical-stretch: 1;
             column: 640px;
 
-            Text {
-                text: @tr("How do you want to protect them?");
-                font-size: 30px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                wrap: word-wrap;
-            }
-            Text {
-                text: (AppState.file-count < 0 ? "" : @tr("{n} file" | "{n} files" % AppState.file-count) + " · ")
+            PageHeading {
+                title: @tr("How do you want to protect them?");
+                hint: (AppState.file-count < 0 ? "" : @tr("{n} file" | "{n} files" % AppState.file-count) + " · ")
                     + @tr("names, IDs and contact details become codes such as [PERSON_01]");
-                font-size: 15px;
-                color: Theme.muted;
-                horizontal-alignment: center;
-                wrap: word-wrap;
             }
 
             // Remove for good.
             Rectangle {
                 background: Theme.surface;
-                border-radius: 14px;
+                border-radius: Theme.radius;
                 border-width: !AppState.pseudonymize ? 2px : 1px;
                 border-color: !AppState.pseudonymize ? Theme.accent : Theme.border;
                 VerticalLayout {
@@ -89,7 +79,7 @@ export component ProtectionScreen inherits Rectangle {
             // Replace with codes that can be undone.
             Rectangle {
                 background: Theme.surface;
-                border-radius: 14px;
+                border-radius: Theme.radius;
                 border-width: AppState.pseudonymize ? 2px : 1px;
                 border-color: AppState.pseudonymize ? Theme.accent : Theme.border;
                 VerticalLayout {
@@ -148,14 +138,14 @@ export component ProtectionScreen inherits Rectangle {
                         }
                         if root.passwords-differ: Text {
                             text: @tr("The passwords do not match.");
-                            font-size: 12px;
+                            font-size: Theme.text-body;
                             color: Theme.danger;
                         }
                         Text {
                             text: AppState.map-path == "" ? @tr("Keep it outside the output folder. You will need it, with its password, to recover the original data. If you lose either, the data cannot be recovered.")
                                 : AppState.map-exists ? @tr("This recovery file already exists: Nemo opens it with its password and adds the new data, so the same person keeps the same code.")
                                 : @tr("A new recovery file is created with this password. Write the password down: without it the original data cannot be recovered.");
-                            font-size: 12px;
+                            font-size: Theme.text-body;
                             color: Theme.warn;
                             wrap: word-wrap;
                         }
@@ -166,7 +156,7 @@ export component ProtectionScreen inherits Rectangle {
             // The optional terms list: values to always protect or leave.
             Rectangle {
                 background: Theme.surface;
-                border-radius: 14px;
+                border-radius: Theme.radius;
                 border-width: 1px;
                 border-color: Theme.border;
                 VerticalLayout {
@@ -177,26 +167,26 @@ export component ProtectionScreen inherits Rectangle {
                     HorizontalLayout {
                         spacing: 8px;
                         alignment: start;
-                        Text { text: @tr("Your terms list"); font-size: 16px; font-weight: 600; vertical-alignment: center; }
-                        Text { text: @tr("optional"); font-size: 13px; color: Theme.muted; vertical-alignment: center; }
+                        Text { text: @tr("Your terms list"); font-size: Theme.text-heading; font-weight: 600; vertical-alignment: center; }
+                        Text { text: @tr("optional"); font-size: Theme.text-small; color: Theme.muted; vertical-alignment: center; }
                     }
                     Text {
                         text: @tr("A text file, one value per line.");
-                        font-size: 13px;
+                        font-size: Theme.text-body;
                         color: Theme.muted;
                         wrap: word-wrap;
                     }
                     HorizontalLayout {
                         spacing: 8px;
                         alignment: start;
-                        Text { text: @tr("Always protect"); font-size: 12px; font-weight: 600; color: Theme.text-soft; vertical-alignment: center; }
-                        Text { text: "person: Ana Zorbaldo"; font-family: "monospace"; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+                        Text { text: @tr("Always protect"); font-size: Theme.text-small; font-weight: 600; color: Theme.text-soft; vertical-alignment: center; }
+                        Text { text: "person: Ana Zorbaldo"; font-family: "monospace"; font-size: Theme.text-small; color: Theme.muted; vertical-alignment: center; }
                     }
                     HorizontalLayout {
                         spacing: 8px;
                         alignment: start;
-                        Text { text: @tr("Always leave as is"); font-size: 12px; font-weight: 600; color: Theme.text-soft; vertical-alignment: center; }
-                        Text { text: "keep: Camino Real"; font-family: "monospace"; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+                        Text { text: @tr("Always leave as is"); font-size: Theme.text-small; font-weight: 600; color: Theme.text-soft; vertical-alignment: center; }
+                        Text { text: "keep: Camino Real"; font-family: "monospace"; font-size: Theme.text-small; color: Theme.muted; vertical-alignment: center; }
                     }
                     HorizontalLayout {
                         height: 40px;
@@ -211,7 +201,7 @@ export component ProtectionScreen inherits Rectangle {
                     }
                     if AppState.terms-error != "": Text {
                         text: AppState.problem-text(AppState.terms-error-code, AppState.terms-error);
-                        font-size: 12px;
+                        font-size: Theme.text-body;
                         color: Theme.danger;
                         wrap: word-wrap;
                     }
@@ -219,7 +209,7 @@ export component ProtectionScreen inherits Rectangle {
                         text: AppState.terms-exists
                             ? @tr("Nemo reads this list in every run. It is only changed if you add terms while reviewing.")
                             : @tr("This list does not exist yet: it is created at the end, only if you add terms while reviewing.");
-                        font-size: 12px;
+                        font-size: Theme.text-small;
                         color: Theme.text-soft;
                         wrap: word-wrap;
                     }
@@ -229,11 +219,11 @@ export component ProtectionScreen inherits Rectangle {
             // Which models this run will use, and the way to change that.
             HorizontalLayout {
                 spacing: 6px;
-                alignment: center;
+                alignment: start;
                 Text {
                     text: @tr("Names and places: {}", root.ner-used ? @tr("model") : @tr("dictionary only"))
                         + " · " + @tr("Scanned pages and images: {}", root.ocr-used ? @tr("model") : @tr("not read"));
-                    font-size: 13px;
+                    font-size: Theme.text-body;
                     color: Theme.muted;
                     vertical-alignment: center;
                 }
@@ -241,7 +231,7 @@ export component ProtectionScreen inherits Rectangle {
                     text: @tr("Change in Models");
                     quiet: true;
                     control-height: 28px;
-                    font-size: 13px;
+                    font-size: Theme.text-body;
                     enabled: !AppState.busy;
                     clicked => { AppState.screen = 2; }
                 }
@@ -268,7 +258,7 @@ export component ProtectionScreen inherits Rectangle {
                 if !AppState.busy: NemoButton {
                     text: AppState.file-count > 0 ? @tr("Analyse {n} file" | "Analyse {n} files" % AppState.file-count) : @tr("Analyse");
                     primary: true;
-                    font-size: 15px;
+                    font-size: Theme.text-body;
                     enabled: AppState.can-analyze && AppState.model-busy < 0;
                     clicked => { AppState.analyze(); }
                 }

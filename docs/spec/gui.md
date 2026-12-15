@@ -21,6 +21,8 @@ Es un crate `gui` (Slint) que usa la misma API de `core` que la CLI y nunca depe
 - Las filas A (barra lateral) y B (asistente de un valor cada vez) quedan en el lienzo solo como comparación. La C junta el marco guiado de la B con la revisión de la A.
 - El lienzo muestra la estructura y el comportamiento. Sus textos en inglés son los que llevan los `@tr()`, y los datos que aparecen son inventados.
 - **Aspecto**: fondo neutro cálido, superficies blancas y un único color de acento (verde azulado) para las acciones. El color solo distingue **categorías de datos** (persona, identidad, contacto, lugar, salud…), nunca decora. Los tokens (colores, tipografía, radios, espacios) viven en `theme.slint`. No se incluye ninguna fuente: se usa la del sistema, y una monoespaciada para los códigos.
+- **Jerarquía del texto**: cuatro tamaños. 28 px en negrita para el título de la pantalla, uno por pantalla; 18 px en seminegrita para el título de un bloque (opciones, el paso abierto y secciones); 14 px para lo que se lee o se pulsa, incluidos los avisos; y 12 px para los datos secundarios. El texto de los documentos en la revisión va aparte, a 15 px. El título de cada pantalla y la línea que lo explica se alinean a la izquierda, con el contenido.
+- **Esquinas según la función**: 4 px en los controles (botones, campos y filas), 8 px en los paneles (tarjetas, menús, ventanas flotantes e iconos con fondo) y 2 px en los dos textos de la revisión. Los interruptores, las píldoras y los círculos son redondos.
 
 ## Marco
 
