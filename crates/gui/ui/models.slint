@@ -43,7 +43,7 @@ component ModelCard inherits Card {
     in property <string> description;
     // Shown in warning colour, for example what happens without the model.
     in property <string> caveat;
-    in property <string> shape;
+    in property <image> shape;
     in property <color> tint;
     in property <color> tint-bg;
     // 0 installed, 1 not installed, 2 not available, 3 damaged.
@@ -200,7 +200,7 @@ export component ModelsScreen inherits Rectangle {
             title: @tr("Names, organizations and places");
             description: @tr("Finds names the dictionary misses, such as foreign surnames, and organizations and places.");
             caveat: @tr("Without it, names are found with the dictionary only.");
-            shape: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M16 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0";
+            shape: @image-url("../assets/icons/user.svg");
             tint: Theme.cat-person;
             tint-bg: Theme.cat-person-bg;
             state: AppState.ner-state;
@@ -212,7 +212,7 @@ export component ModelsScreen inherits Rectangle {
             title: @tr("Scanned pages and images");
             description: @tr("Reads text from scanned PDFs and from PNG, JPG and TIFF images.");
             caveat: @tr("Without it, scanned PDFs are left pending and images are skipped.");
-            shape: "M4 8V5a1 1 0 0 1 1-1h3 M16 4h3a1 1 0 0 1 1 1v3 M20 16v3a1 1 0 0 1-1 1h-3 M8 20H5a1 1 0 0 1-1-1v-3 M4 12h16";
+            shape: @image-url("../assets/icons/scan.svg");
             tint: Theme.cat-location;
             tint-bg: Theme.cat-location-bg;
             state: AppState.ocr-state;
