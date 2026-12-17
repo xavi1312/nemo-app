@@ -126,10 +126,9 @@ export component SaveScreen inherits Rectangle {
                         spacing: 8px;
                         VCenter {
                             Icon {
-                                shape: AppState.output-hint >= 4 ? "M12 8v5 M12 16.5v.5 M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0" : "M5 12l5 5 9-10";
+                                shape: AppState.output-hint >= 4 ? @image-url("../assets/icons/alert-circle.svg") : @image-url("../assets/icons/check.svg");
                                 tint: AppState.output-hint >= 4 ? Theme.danger : Theme.ok;
                                 size: 16px;
-                                line: 2.5px;
                             }
                         }
                         Text {

@@ -8,13 +8,13 @@ import { AppState } from "state.slint";
 // A download arrow on a coloured circle, for the panel's heading.
 component RoundIcon inherits Rectangle {
     in property <color> tint-bg;
-    in property <string> shape;
+    in property <image> shape;
     in property <color> tint: Theme.accent-text;
     width: 30px;
     height: 30px;
     border-radius: 15px;
     background: root.tint-bg;
-    Icon { shape: root.shape; tint: root.tint; size: 16px; line: 2.2px; }
+    Icon { shape: root.shape; tint: root.tint; size: 16px; }
 }
 
 // What the panel shows for the current state. `close` is «Later» and the
@@ -29,7 +29,7 @@ component UpdatePanelContent inherits VerticalLayout {
         spacing: 14px;
         HorizontalLayout {
             spacing: 12px;
-            RoundIcon { tint-bg: Theme.update; shape: "M12 4v12M6 11l6 6 6-6M5 20h14"; }
+            RoundIcon { tint-bg: Theme.update; shape: @image-url("../assets/icons/download.svg"); }
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: 2px;
@@ -81,7 +81,7 @@ component UpdatePanelContent inherits VerticalLayout {
         spacing: 14px;
         HorizontalLayout {
             spacing: 12px;
-            RoundIcon { tint-bg: Theme.update; shape: "M12 4v12M6 11l6 6 6-6M5 20h14"; }
+            RoundIcon { tint-bg: Theme.update; shape: @image-url("../assets/icons/download.svg"); }
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: 2px;
@@ -116,7 +116,7 @@ component UpdatePanelContent inherits VerticalLayout {
         spacing: 14px;
         HorizontalLayout {
             spacing: 12px;
-            RoundIcon { tint-bg: Theme.ok-bg; tint: Theme.ok; shape: "M5 12l5 5 9-10"; }
+            RoundIcon { tint-bg: Theme.ok-bg; tint: Theme.ok; shape: @image-url("../assets/icons/check.svg"); }
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: 2px;
@@ -199,7 +199,7 @@ export component UpdateBadge inherits Rectangle {
             height: 26px;
             border-radius: 13px;
             background: Theme.update;
-            Icon { shape: "M12 4v12M6 11l6 6 6-6M5 20h14"; tint: #FFFFFF; size: 14px; line: 2.4px; }
+            Icon { shape: @image-url("../assets/icons/download.svg"); tint: #FFFFFF; size: 14px; }
         }
         TouchArea { enabled: AppState.update-state > 0; mouse-cursor: pointer; clicked => { panel.show(); } }
 
@@ -236,7 +236,7 @@ component Tick inherits Rectangle {
     accessible-label: root.label;
     accessible-checked: root.checked;
     accessible-action-default => { root.toggled(); }
-    if root.checked: Icon { shape: "M5 12l5 5 9-10"; tint: #FFFFFF; size: 12px; line: 3px; x: 3px; y: 3px; }
+    if root.checked: Icon { shape: @image-url("../assets/icons/check.svg"); tint: #FFFFFF; size: 12px; x: 3px; y: 3px; }
     TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
 }
 

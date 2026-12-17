@@ -73,7 +73,7 @@ component StepCard inherits Rectangle {
                     height: 28px;
                     border-radius: 14px;
                     background: root.state == 1 ? Theme.ok-bg : root.state == 2 ? Theme.accent : Theme.chip;
-                    if root.state == 1: Icon { shape: "M5 12l5 5 9-10"; tint: Theme.ok; size: 15px; line: 2.5px; }
+                    if root.state == 1: Icon { shape: @image-url("../assets/icons/check.svg"); tint: Theme.ok; size: 15px; }
                     if root.state != 1: Text {
                         text: root.number;
                         font-size: Theme.text-body;
@@ -158,7 +158,7 @@ export component RevertScreen inherits Rectangle {
                             height: 52px;
                             border-radius: 26px;
                             background: Theme.accent-soft;
-                            Icon { shape: "M5 12l5 5 9-10"; tint: Theme.accent; size: 26px; line: 2.5px; }
+                            Icon { shape: @image-url("../assets/icons/check.svg"); tint: Theme.accent; size: 26px; }
                         }
                     }
                     VerticalLayout {
@@ -316,7 +316,7 @@ export component RevertScreen inherits Rectangle {
                                     height: 44px;
                                     border-radius: Theme.radius;
                                     background: Theme.accent-soft;
-                                    Icon { shape: "M12 16V4M7 9l5-5 5 5 M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"; tint: Theme.accent; size: 22px; }
+                                    Icon { shape: @image-url("../assets/icons/upload.svg"); tint: Theme.accent; size: 22px; }
                                 }
                             }
                             VerticalLayout {

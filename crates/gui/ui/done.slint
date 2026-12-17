@@ -7,7 +7,7 @@ import { AppState } from "state.slint";
 component NextStep inherits Rectangle {
     in property <string> title;
     in property <string> hint;
-    in property <string> shape;
+    in property <image> shape;
     in property <color> tint;
     in property <color> tint-bg;
     callback clicked();
@@ -76,7 +76,7 @@ export component DoneScreen inherits Rectangle {
                             height: 48px;
                             border-radius: 24px;
                             background: Theme.accent-soft;
-                            Icon { shape: "M5 12l5 5 9-10"; tint: Theme.accent; size: 28px; line: 2.5px; }
+                            Icon { shape: @image-url("../assets/icons/check.svg"); tint: Theme.accent; size: 28px; }
                         }
                     }
                     VerticalLayout {
@@ -111,7 +111,7 @@ export component DoneScreen inherits Rectangle {
                     horizontal-stretch: 1;
                     title: @tr("When the AI answers, put the names back");
                     hint: @tr("Recover original data with your recovery file");
-                    shape: "M3 12a9 9 0 1 0 3-6.7L3 8 M3 3v5h5";
+                    shape: @image-url("../assets/icons/rotate.svg");
                     tint: Theme.cat-person;
                     tint-bg: Theme.cat-person-bg;
                     clicked => {
@@ -128,7 +128,7 @@ export component DoneScreen inherits Rectangle {
                     horizontal-stretch: 1;
                     title: @tr("Protect more documents");
                     hint: @tr("Start again with other files or folders");
-                    shape: "M12 5v14M5 12h14";
+                    shape: @image-url("../assets/icons/plus.svg");
                     tint: Theme.accent;
                     tint-bg: Theme.accent-soft;
                     clicked => { AppState.new-run(); }
