@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/xavi1312/nemo-app/compare/v0.8.0...v0.8.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **gui:** use Tabler icons instead of hand-drawn paths ([#88](https://github.com/xavi1312/nemo-app/issues/88)) ([e67ff2d](https://github.com/xavi1312/nemo-app/commit/e67ff2ddd37a9ceadb910f793617ad02f024f682))
+
 ## [0.8.0](https://github.com/xavi1312/nemo-app/compare/v0.7.0...v0.8.0) (2026-12-15)
 
 
