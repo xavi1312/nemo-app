@@ -28,17 +28,26 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
       # release-please bumps the version in Cargo.toml but cannot update
-      # Cargo.lock, so the open release pull request (labelled
-      # "autorelease: pending") gets it from cargo on every push to main,
+      # Cargo.lock, so the open release pull request
+      # gets it from cargo on every push to main,
       # whether or not release-please rewrote its branch this time.
       - name: Find the open release pull request
         id: release-pr
         if: ${{ steps.release.outputs.release_created != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          # Set when this run created or updated the release pull request.
+          CREATED_BRANCH: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).headBranchName || '' }}
+        # Do not filter by label: `gh pr list --label` uses the search index,
+        # which lags a few seconds behind, so it misses a release pull request
+        # opened in this same run. Filtering by head branch does not use search.
         run: |
-          branch=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
-            --label "autorelease: pending" --json headRefName --jq '.[0].headRefName // ""')
+          branch="$CREATED_BRANCH"
+          if [ -z "$branch" ]; then
+            branch=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+              --head "release-please--branches--main--components--nemo" \
+              --json headRefName --jq '.[0].headRefName // ""')
+          fi
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
       - name: Check out the release pull request
         if: ${{ steps.release-pr.outputs.branch != '' && steps.release.outputs.release_created != 'true' }}
